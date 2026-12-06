@@ -1,6 +1,6 @@
 # Gate 1 Go / No-Go report
 
-**2026-12-07 (Asia/Dhaka). Single-host live checks: GO. Full Gate 1: No-Go. The second-member CE image built successfully, but its Compose startup failed. Replica runtime checks and the named contract approvals still need evidence.** The two Owner signup, email confirmation, Inbox and restricted-role checks passed. The live password reset and disposable Account deletion have now passed as well.
+**2026-12-07 (Asia/Dhaka). Single-host live checks: GO. Full Gate 1: No-Go. The second member supplied a second CE image build, but the latest log still stops before Compose startup. Replica runtime checks and named contract approvals remain unverified.** The two Owner signup, email confirmation, Inbox and restricted-role checks passed. The live password reset and disposable Account deletion have now passed as well.
 
 ## Live sandbox evidence
 
@@ -29,20 +29,23 @@ The requester selected Docker Compose, native Chatwoot login, Rails membership c
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Pinned source commit | **Match** | The submitted build reported `bd8fd880b44165deb1e44b1e832764747929e88b`. It matches the GitHub commit for the Chatwoot `v4.20.3` tag. |
-| Built CE image | **Reported built** | Submitted local image ID `sha256:f2b5d4edd6d9984e7aa534dd9118d32d82a7ab67be1b2234e7fbca89ccc55704`. The supplied script reports the source SHA after checking CE mode and the absence of the Enterprise directory. This image ID is from the second member's log, not an independent daemon inspection. The ten Dockerfile warnings concern instruction casing and legacy ENV syntax. |
-| Compose startup on the replica | **Failed in submitted run** | Compose failed before startup: `GATE1_SOURCE_IMAGE` was missing for `migrate`, `rails` and `sidekiq` after the script selected sudo. The [rerun script](reproduce-source.sh) now supplies the non-secret image reference and port settings in an explicit second env file. The fix was checked with Compose under an environment where those shell variables are absent. |
-| Replica HTTP health | **Unverified** | The submitted log contains no HTTP 200 from the source-built replica. The original host's HTTP 200 on port 3300 is a separate result. |
+| Built CE image | **Reported built** | Latest reported local image ID: `sha256:7783e65ced4c2853a7e7adf67a311d78f994b83064799d0c16a6bf8a7ec2083a`. This is a log-reported image ID. The earlier report listed `sha256:f2b5d4edd6d9984e7aa534dd9118d32d82a7ab67be1b2234e7fbca89ccc55704`. The source SHA matches the pinned release in both logs. The Docker socket remains unavailable for independent image inspection. The ten Dockerfile warnings concern instruction casing and legacy ENV syntax. |
+| Compose startup on the replica | **Failed in submitted run** | Both runs failed before startup because `GATE1_SOURCE_IMAGE` was missing for `migrate`, `rails` and `sidekiq`. The latest transcript shows a Docker build/export, which the fixed `--reuse-image` path skips. The repository copy on `dev` at `68989b4` passes the image and ports in an explicit Compose env file. The planning workspace has a separate older script. Use the updated `dev` checkout below. |
+| Replica HTTP health | **Unverified** | Direct request to `http://localhost:3310/health` returned connection refused, and Mailpit on port 3812 was also unreachable. The original sandbox still returned HTTP 200 on port 3300. |
 | Replica runtime role and Inbox smoke | **Unverified** | No replica DB role or Inbox result followed the Compose errors. The restricted role and Inbox isolation on the original host remain passed. |
-| A/B/C/D contract sign-off | **Unverified** | The requester indicated they were supplying sign-off, but the submitted evidence contains only a build log. The [sign-off record](API-DB-SIGNOFF.md) has no names, dates or approvals for A/B/C/D. |
+| A/B/C/D contract sign-off | **Unverified** | The latest submission asks to reconcile sign-off, but its attached text is a build log without approvals. The [sign-off record](API-DB-SIGNOFF.md) has no names, dates or approvals for A/B/C/D. |
 
 ## Close the gate
 
-On the second member's host, resume with the already-built image:
+On the second member's host, first update the checkout of the repository's `dev` branch, then resume with the already-built image:
 
 ```bash
+git switch dev
+git pull --ff-only origin dev
+grep -n 'runtime.env' plan/gate-1/reproduce-source.sh
 bash plan/gate-1/reproduce-source.sh --reuse-image
 ```
 
-This mode rechecks the CE build commit and image ID before starting the isolated stack. Record HTTP 200, the restricted web/worker database role, and an own-account Inbox operation plus denied cross-account access. Attach the named A/B/C/D approvals to the contract before changing the full verdict.
+The grep must show the explicit runtime env file before running the script. This mode rechecks the CE build commit and image ID before starting the isolated stack. Record HTTP 200, the restricted web/worker database role, and an own-account Inbox operation plus denied cross-account access. Attach the named A/B/C/D approvals to the contract before changing the full verdict.
 
 [Compose and test runbook](README.md) · [API/DB contract](API-DB-SIGNOFF.md)

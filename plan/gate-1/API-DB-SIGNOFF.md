@@ -41,4 +41,4 @@ Expected list HTTP 200: `{"data":[<same item>],"meta":{"next_cursor":null}}`. An
 | C · Rails API | endpoint payloads, errors, validation and ownership handoff | Pending |
 | D · Vue/browser | mock fixture compatibility and real flow acceptance checkpoints | Pending |
 
-**Technical review:** Contract packet prepared from the selected architecture, source review and verified live evidence. Named team sign-offs are separate from technical review. The latest submission referred to A/B/C/D sign-off but included only source-build output, so the rows remain pending.
+**Technical review:** Contract packet prepared from the selected architecture, source review and verified live evidence. Named team sign-offs are separate from technical review. The latest submission requests reconciliation but contains only build output. No named approvals were supplied, so the rows remain pending.
