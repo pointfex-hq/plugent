@@ -30,7 +30,7 @@ Expected HTTP 201 (example ID):
 {"data":{"id":101,"kind":"product","name":"Cotton shirt","sku":"SHIRT-001","price_mode":"fixed","price_bdt":"650.00","stock":4,"revision":1}}
 ```
 
-Expected list HTTP 200: `{"data":[<same item>],"meta":{"next_cursor":null}}`. Another Account's credentials on the Account A URL have no access. The Phase 1 design in the planning workspace carries later setup, media, knowledge and CSV contract details. This freeze targets the first create/list slice and its tenant boundary.
+Expected list HTTP 200: `{"data":[<same item>],"meta":{"next_cursor":null}}`. Another Account's credentials on the Account A URL have no access. The [Phase 1 system design](../10-phase-1-system-design.md) carries later setup, media, knowledge and CSV contract details. This freeze targets the first create/list slice and its tenant boundary.
 
 ## Actual sign-off record
 
