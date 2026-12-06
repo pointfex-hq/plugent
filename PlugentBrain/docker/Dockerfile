@@ -74,30 +74,29 @@ COPY Gemfile Gemfile.lock ./
 # https://github.com/chatwoot/chatwoot/issues/4045
 RUN apk update && apk add --no-cache build-base musl ruby-full ruby-dev gcc make musl-dev openssl openssl-dev g++ linux-headers xz vips
 RUN bundle config set --local force_ruby_platform true
+ENV GRPC_RUBY_BUILD_PROCS=2 MAKEFLAGS="-j2"
 
 # Do not install development or test gems in production
 RUN if [ "$RAILS_ENV" = "production" ]; then \
-  bundle config set without 'development test'; bundle install -j 4 -r 3; \
-  else bundle install -j 4 -r 3; \
+  bundle config set without 'development test'; bundle install -j 1 -r 3; \
+  else bundle install -j 1 -r 3; \
   fi
 
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm i
 
 COPY . /app
+RUN find bin docker/entrypoints -type f -exec sed -i 's/\r$//' {} + && chmod +x bin/* docker/entrypoints/*.sh docker/entrypoints/helpers/*.rb
 
 # creating a log directory so that image wont fail when RAILS_LOG_TO_STDOUT is false
 # https://github.com/chatwoot/chatwoot/issues/701
 RUN mkdir -p /app/log
 
 # generate production assets if production environment
-RUN if [ "$RAILS_ENV" = "production" ]; then \
+RUN --network=none if [ "$RAILS_ENV" = "production" ]; then \
   SECRET_KEY_BASE=precompile_placeholder RAILS_LOG_TO_STDOUT=enabled bundle exec rake assets:precompile \
   && rm -rf spec tests node_modules tmp/cache; \
   fi
-
-# Generate .git_sha file with current commit hash
-RUN git rev-parse HEAD > /app/.git_sha
 
 # Remove unnecessary files
 RUN rm -rf /gems/ruby/3.4.0/cache/*.gem \
@@ -107,6 +106,7 @@ RUN rm -rf /gems/ruby/3.4.0/cache/*.gem \
 
 # final build stage
 FROM ruby:3.4.13-alpine3.23
+ENV CW_EDITION=ce
 
 ARG NODE_VERSION="24.22.1"
 ARG PNPM_VERSION="10.2.0"
@@ -158,8 +158,9 @@ RUN if [ "$RAILS_ENV" != "production" ]; then \
 COPY --from=pre-builder /gems/ /gems/
 COPY --from=pre-builder /app /app
 
-# Copy .git_sha file from pre-builder stage
-COPY --from=pre-builder /app/.git_sha /app/.git_sha
+# Stamp the revision after the application layers so revision-only builds reuse them.
+ARG PLUGENT_REVISION
+RUN test -n "$PLUGENT_REVISION" && printf '%s\n' "$PLUGENT_REVISION" > /app/.git_sha
 
 WORKDIR /app
 

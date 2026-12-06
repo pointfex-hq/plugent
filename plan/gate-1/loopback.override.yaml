@@ -1,0 +1,22 @@
+services:
+  rails:
+    ports: !reset []
+    entrypoint: ["bundle", "exec"]
+    command: ["rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+  mailpit:
+    ports: !reset []
+  postgres:
+    ports: !reset []
+  loopback:
+    image: ${GATE1_SOURCE_IMAGE:?build the local image first}
+    entrypoint: ["node", "/gate1/loopback.cjs"]
+    volumes:
+      - ./loopback.cjs:/gate1/loopback.cjs:ro
+    networks:
+      - default
+      - host_access
+    ports:
+      - "127.0.0.1:${GATE1_WEB_PORT:-3300}:3000"
+      - "127.0.0.1:${GATE1_MAIL_PORT:-3802}:8025"
+networks:
+  host_access: {}

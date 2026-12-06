@@ -1,5 +1,13 @@
 # ফেজ ২ · AI Sales Assistant ও Product Discovery
 
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+**SRS acceptance for this phase.** Verify dashboard Test Chat and its safe preview under FR-08, grounded multilingual behavior under FR-10–16 where applicable, FR-17–20, FR-25 and FR-27. Record AC-03/04 and grounded-answer evidence toward AC-02. Full three-channel delivery belongs to Phase 3.
+
+## Current scope for review
+
+Deliver a grounded Plugent assistant in dashboard Test Chat first. Retain catalogue photo matching and in-catalogue suggestions. Virtual try-on is dropped. Use request-scoped verified tools, a provider adapter and a frozen multilingual evaluation set before integrating real channels. [Scope decisions](README.md) · [SRS changes](09-requirements-traceability.md)
+
 Owner Dashboard Test Chat-এ বাংলা, ইংরেজি ও Banglish দিয়ে প্রশ্ন ও ছবি পাঠাতে পারবেন। ফল আসবে নিজের দোকানের সক্রিয় FAQ এবং visible catalogue থেকে। একই assistant interface ফেজ ৩-এ live messaging adapter ব্যবহার করবে।
 
 **Word plan-এর scope।** §1.2, §2, §8.1 ও §8.5। Requirement থেকে ticket ও test-এর [mapping](09-requirements-traceability.md) দেখুন।

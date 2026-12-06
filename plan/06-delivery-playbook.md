@@ -1,5 +1,11 @@
 # Team Delivery Playbook
 
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+## Current review baseline
+
+Start with the [four-phase roadmap](README.md), [Phase 1 assignments](01-foundation.md) and [independent Gate 1 setup](gate-1/README.md). Review the named personal branch before merging to dev.
+
 ## প্রথম কাজগুলো board-এ খুলুন
 
 | Ticket | দায়িত্ব | Done evidence |

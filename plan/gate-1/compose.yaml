@@ -9,6 +9,8 @@ x-chatwoot: &chatwoot
     FRONTEND_URL: http://localhost:${GATE1_WEB_PORT:-3300}
     ENABLE_ACCOUNT_SIGNUP: "true"
     DISABLE_TELEMETRY: "true"
+    ENABLE_PUSH_RELAY_SERVER: "false"
+    PLUGENT_ISOLATED_TEST: "true"
     ACTIVE_STORAGE_SERVICE: local
     POSTGRES_HOST: postgres
     POSTGRES_PORT: "5432"
@@ -88,3 +90,7 @@ services:
 volumes:
   postgres:
   storage:
+
+networks:
+  default:
+    internal: true

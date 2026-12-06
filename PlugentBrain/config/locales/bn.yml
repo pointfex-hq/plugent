@@ -823,7 +823,7 @@ bn:
       default_locale: 'The default locale cannot be removed'
   installation:
     onboarding:
-      heading: 'Howdy, Welcome to Chatwoot 👋'
+      heading: 'Howdy, Welcome to Plugent 👋'
       name: 'নাম'
       name_placeholder: 'Enter your full name. eg: Bruce Wayne'
       company: 'কোম্পানির নাম'

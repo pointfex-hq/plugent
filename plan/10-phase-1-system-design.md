@@ -1,5 +1,11 @@
 # Phase 1 system design
 
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+## Current review baseline
+
+Build from the checked-in PlugentBrain tree using the [local Gate 1 guide](gate-1/README.md). The first slice uses native Account membership and PostgreSQL RLS for new tenant tables. One independent rerun closes Gate 1. A/B resolve the first-slice design during Phase 1. See the [track handoff](01-foundation.md).
+
 **Status:** Review draft for the four-member team. This design extends the pinned Chatwoot Community Edition fork in one Rails application. It keeps the outcome from the [Word requirements map](09-requirements-traceability.md): two independent businesses can sign in, resume setup, manage their catalogue and private knowledge, and import Bangla CSV without access crossing accounts.
 
 ## Scope and boundaries
@@ -7,7 +13,7 @@
 - **In scope:** Native signup/session/reset (explicitly enable signup in the intended environment and verify SMTP; audit optional branding enrichment); existing Account and AccountUser membership; Owner/Staff access; four-step setup; six business templates; product/service CRUD, variants, visibility and readiness; private catalogue pictures; Bangla CSV preview and confirm; FAQs, policy, hours, delivery, and assistant preferences; desktop and 360 px.
 - **Foundation work:** Team-owned CE build and staging; one source baseline; security and restore evidence; Meta admin preparation in parallel. The native Inbox smoke verifies the baseline. Plugent live channel integration remains Phase 3.
 - **Later phases:** AI inference, product photo search, live messaging, calling, orders, bookings and payment. Phase 1 stores source data and settings for those features. No Enterprise dependency, paid Chatwoot activation, or Gemini key needed for Phase 1.
-- **Proposal to freeze at Gate 1:** Native Rails identity and a PostgreSQL RLS layer on new business-owned tables. Word §7.4 also specifies user JWT. Native session/DB context is a deviation from that authentication prescription. A and B must record acceptance of this adaptation, or replan the gate. Until decided, team can do baseline/source work and contract-backed mock work. The production tenant data path and Phase 1 release remain gated.
+- **Contract to review before implementing the first Phase 1 slice:** Native Rails identity and a PostgreSQL RLS layer on new business-owned tables. Word §7.4 also specifies user JWT. Native session/DB context is a deviation from that authentication prescription. A and B record the Phase 1 contract decision. Until decided, team can do baseline/source work and contract-backed mock work. The production tenant data path and Phase 1 release remain gated.
 
 ## Logical architecture and deployment
 

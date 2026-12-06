@@ -1,49 +1,67 @@
-# Gate 1 local Compose runbook
+# Reproduce Plugent Gate 1 locally
 
-Use an authorized Docker host with Compose and available local ports. The file pins the upstream CE image plus PostgreSQL, Redis and Mailpit. This is a disposable sandbox. Mail goes to its local Mailpit only. Database is bound to loopback for verification; Redis has no host port. Never point this configuration at an existing database.
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<../Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
-Run `bash bootstrap.sh` from this directory on the Docker host. It uses your normal Docker access or asks for sudo in the invoking terminal. It preserves sandbox secrets in a private user state file.
+Use the shared review branch when available. Build from its checked-in `PlugentBrain` tree and record the full Git commit and resulting image ID. The documented run uses Docker Desktop on Windows with its image disk on D:. On another PC, substitute that machine's paths. Use a quiet host with available disk for native gem compilation and frontend assets. Use Docker Compose with support for the `!reset` override.
 
-For a manual sequence, create a private environment file outside the checkout:
+## Pre-build checklist
 
-```sh
-gate1_env=$(mktemp)
-chmod 600 "$gate1_env"
-for key in SECRET_KEY_BASE MIGRATOR_PASSWORD RUNTIME_PASSWORD REDIS_PASSWORD; do
-  printf 'GATE1_%s=%s\n' "$key" "$(openssl rand -hex 32)" >> "$gate1_env"
-done
-docker compose --env-file "$gate1_env" -p plugent-gate1 config --quiet
-docker compose --env-file "$gate1_env" -p plugent-gate1 up -d --wait postgres redis mailpit
-docker compose --env-file "$gate1_env" -p plugent-gate1 run --rm migrate
-docker compose --env-file "$gate1_env" -p plugent-gate1 exec -T postgres psql -X -U gate1_migrator -d plugent_gate1 -f /gate1/restricted-runtime.sql
-docker compose --env-file "$gate1_env" -p plugent-gate1 up -d rails sidekiq
+Run these checks before building on Windows. Record the result for each item and resolve any failure before retrying.
+
+| Check | How to check | What to do if it fails |
+| --- | --- | --- |
+| Docker engine and Compose | Run `docker version`, `docker compose version`, and `docker info --format '{{.OSType}} {{.Architecture}}'`. Confirm the server responds and reports Linux. The verified run used Linux amd64. | Start Docker Desktop and wait for the engine. If it still times out, check whether a restart would interrupt other active containers. If Compose rejects `!reset`, update Compose and rerun the check. |
+| RAM | Check available memory in Task Manager and Docker's memory view. `docker info --format '{{.MemTotal}}'` reports the engine's total allocation in bytes. | If the build is killed or Docker stops responding during native compilation, close unused apps or workloads you own and check the WSL or Docker memory limit. Keep the Dockerfile's existing low compiler parallelism. |
+| Disk | Find Docker Desktop's disk image location in its settings. Run `Get-PSDrive -PSProvider FileSystem` and check free space on that drive and on the checkout drive. | If space runs low, free or move files you own, or move Docker's disk image using Docker Desktop settings. Ask before removing shared images, volumes, or build caches. |
+| Loopback ports | Run `Get-NetTCPConnection -State Listen -LocalPort 3310,3812 -ErrorAction SilentlyContinue` and check `docker ps` for published ports. | Stop your own previous sandbox or choose unused ports in `GATE1_WEB_PORT` and `GATE1_MAIL_PORT` in the private env file. Use the new ports for the browser, Mailpit, and health checks. |
+
+If the build fails, record the exact commit, failing build step and first error. A registry timeout calls for checking access to the base-image and package registries, then rerunning the same build to reuse completed layers. If the image builds but localhost fails, run `docker compose @c ps` and `docker compose @c logs --tail 80 rails loopback mailpit` using the Compose arguments below. Check Rails readiness and confirm the loopback override is loaded. Keep the internal network and browser egress restrictions in place. Redact credentials and confirmation or reset links before sharing logs.
+
+## Setup
+
+From the repository root in PowerShell, choose a new Compose project and keep its state directory outside the checkout. Restrict access to the state directory before generating the sandbox credentials. The commands below use cryptographically random local test credentials.
+
+```powershell
+$state = 'D:/Temp/plugent-team-gate1'
+New-Item -ItemType Directory -Force $state | Out-Null
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+icacls $state /inheritance:r /grant:r ("*$($sid):(OI)(CI)F") | Out-Null
+if ($LASTEXITCODE) { throw 'State directory permissions failed' }
+$envFile = Join-Path $state 'compose.env'
+if (!(Test-Path $envFile)) {
+  $entries = foreach ($key in 'SECRET_KEY_BASE','MIGRATOR_PASSWORD','RUNTIME_PASSWORD','REDIS_PASSWORD') {
+    $bytes = New-Object byte[] 32
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    "GATE1_$key=" + [BitConverter]::ToString($bytes).Replace('-','')
+  }
+  $entries + @('GATE1_SOURCE_IMAGE=plugentbrain:gate1','GATE1_WEB_PORT=3310','GATE1_MAIL_PORT=3812') |
+    Set-Content -Encoding ascii $envFile
+}
+$revision = git rev-parse HEAD
+docker build --build-arg "PLUGENT_REVISION=$revision" -f PlugentBrain/docker/Dockerfile -t plugentbrain:gate1 PlugentBrain
+if ($LASTEXITCODE) { throw 'Image build failed' }
+docker image inspect plugentbrain:gate1 --format '{{.Id}}'
+
+$c = @('-p','plugent-team-gate1','--env-file',$envFile,
+  '-f','plan/gate-1/compose.yaml','-f','plan/gate-1/source-repro.override.yaml',
+  '-f','plan/gate-1/loopback.override.yaml')
+docker compose @c up --pull never -d --wait postgres redis mailpit
+if ($LASTEXITCODE) { throw 'Dependency startup failed' }
+docker compose @c run --pull never --rm migrate
+if ($LASTEXITCODE) { throw 'Migration failed' }
+docker compose @c exec -T postgres psql -X -U gate1_migrator -d plugent_gate1 -f /gate1/restricted-runtime.sql
+if ($LASTEXITCODE) { throw 'Runtime role setup failed' }
+docker compose @c up --pull never -d rails sidekiq loopback
+if ($LASTEXITCODE) { throw 'Application startup failed' }
 ```
 
-Verify Rails health at `http://localhost:3300/health` and actual DB/Sidekiq activity. Finish first-run admin setup using test-only identities and avoid optional marketing registration. Register distinct Owner A and Owner B by the real browser signup UI. Open their confirmation messages in Mailpit at `http://localhost:3802` and verify that each browser session belongs to its own Account. Use an isolated browser profile per Owner, verify native Inbox test conversations in both accounts, then use the supported disposable-account deletion path on a third scratch account. Check that the matching display sequences are created, used and removed. Record whether confirm/reset via the local mail worker succeeds. Capture only status, safe account IDs and test outcomes. Do not save passwords, login headers or token-bearing confirmation links to the report.
+Preload the PostgreSQL/pgvector, Redis and Mailpit images by their digests in `compose.yaml` if missing. Build dependencies come from the base image and package registries. Asset compilation is network-disabled. Keep the internal application network and fixed-target loopback relay. The historical source recreation script is for the old upstream release. The walkthrough above is for PlugentBrain.
 
-For native isolation, call account and conversation endpoints from each session and exercise both allowed own-account access and denied other-account access. Native core tables are still protected by Rails policy. Demonstrate database RLS separately on a disposable new Plugent-style tenant table using the runtime role and real account/member IDs. Test read scope, incorrect insert/update, Staff write rejection and connection reuse with cleared context. Do not describe a probe policy as installed application RLS.
+## Walkthrough and evidence
 
-Record the exact image digests, platform, runtime role flags, test statuses and blockers. A team-owned build from the approved source SHA and a second-member repeat are distinct checks from running the official image. The sandbox role has CREATE only in the native schema for its display sequences. Before a non-sandbox design is accepted, record whether native schema CREATE is acceptable or implement a narrower lifecycle adapter. The restricted app role cannot own or create in the separate Plugent probe schema.
+1. Wait for `http://localhost:3310/health` to return 200. Use a disposable browser profile configured to block non-loopback requests before opening the app. Record attempted external hosts and the block result. Open installation onboarding, confirm Plugent branding, and create the local test administrator.
+2. Enable signup temporarily in the sandbox's persisted installation configuration. Create and confirm two synthetic Owners through Mailpit at `http://localhost:3812`, and reach their separate dashboards. Verify unauthenticated or unconfirmed access is denied. Verify reset and invalidation of old credentials and sessions. Restore signup to false after tests.
+3. Create a test Inbox and conversation per account. Record own-account access and cross-account denial in both directions. Verify Rails and Sidekiq sessions use `gate1_runtime`. Verify RLS against a disposable probe with absent, own and foreign tenant context and denied foreign writes. Drop or roll back the probe. Test worker deletion with a separate disposable account and verify its two display sequences are removed.
+4. Record the reviewer, date/time, exact commit and image ID, browser result, safe statuses and failures in the [evidence report](GO-NO-GO.md). Keep sign-in credentials, API tokens and confirmation/reset links private. One successful independent clean run is sufficient for the lead to record Gate 1 Go. Record Phase 1 contract decisions separately in the [review packet](API-DB-SIGNOFF.md).
 
-
-## Independent source build and contract acceptance
-
-Ask a second team member to run this from an up-to-date checkout of `dev` on a Docker-enabled host:
-
-```bash
-bash plan/gate-1/reproduce-source.sh
-```
-
-The script clones pinned upstream `v4.20.3` into its own private working directory, applies the upstream CE build procedure, checks the CE image commit, and runs it as the separate project `plugent-gate1-repro`. The replica uses its own secrets and volumes and listens on `3310` for Chatwoot, `3812` for Mailpit and `35442` for loopback PostgreSQL. It does not replace the original sandbox. If the team fork preserves the verified release tag and commit, the teammate may use `GATE1_SOURCE_REMOTE` to point the clone at that repo.
-
-If the pinned CE image already built and Compose stopped with `GATE1_SOURCE_IMAGE` missing, resume without rebuilding:
-
-```bash
-bash plan/gate-1/reproduce-source.sh --reuse-image
-```
-
-The runner uses explicit Compose env files for credentials, image selection and replica ports. Its readiness check requires HTTP 200 and the Chatwoot health response on the loopback replica port.
-
-Record the runner name/date, `Verified CE build commit`, `Built image ID`, and `Source-built CE /health: HTTP 200`. Then run a test-only signup and Inbox smoke on the replica, verify the web/worker DB role, and attach status evidence to [Go/No-Go](GO-NO-GO.md). The signup setting can be false on a fresh install despite the Compose variable; temporarily enable it in local Super Admin settings and restore it after the smoke.
-
-Accept the first-slice API/DB rules using the named track rows in the [sign-off packet](API-DB-SIGNOFF.md). Record any change with its owner rather than marking a disagreement accepted.
+Use a unique project name and fresh volumes for an independent clean run. To stop your sandbox and preserve its fixtures, use `docker compose @c stop`.

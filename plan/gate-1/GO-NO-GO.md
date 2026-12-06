@@ -1,5 +1,26 @@
 # Gate 1 Go / No-Go report
 
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<../Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+## Current result · 7 December 2026, Asia/Dhaka
+
+**Local technical run passed on the PlugentBrain working tree. Formal decision remains No-Go pending one successful independent rerun of the published review commit.** The run used the edited working tree based on `0fe17c1`, fresh PostgreSQL and storage volumes in `plugent-final-gate1`, and image `sha256:b5c54c2b729c827f9a5b29dfb195526a424fc3ce52ba5afcb299580aad8c2be7`. A published review commit will have its own identity and must be reproduced.
+
+| Check | Observed result |
+| --- | --- |
+| Build and startup | Production image built on D:, with asset compilation on a network-disabled build step. PostgreSQL, Redis, Mailpit, Rails and Sidekiq started. Loopback `/health` returned 200. An AI SDK warning appeared before the installation config table existed, and migration completed. |
+| Real browser | Edge showed Plugent onboarding and submitted the admin form. Browser signup and confirmation returned 200, the message arrived in Mailpit, and the authenticated dashboard opened. Browser interception blocked external requests by policy and recorded zero attempted external hosts in the final walkthrough. |
+| Accounts and sessions | Two synthetic owners confirmed email, signed in, created and read their own inboxes and conversations. Six foreign-account requests returned 401. Both resets invalidated old passwords and sessions and rejected reset replay with 422. Signup restored to false. |
+| Database and worker | Rails and Sidekiq sessions used `gate1_runtime`. The disposable RLS probe passed missing context, tenant A/B read scope, foreign insert denial and schema CREATE denial. Sidekiq removed a disposable Account and both display sequences. This probe covers policy mechanics. Catalogue RLS still needs Phase 1 implementation and tests. |
+| Isolation and branding fixes | The internal network kept the app and its dependencies isolated. A fixed-target relay exposed only Rails and Mailpit on host loopback. The test-only browser CSP was adjusted for the dashboard's script runtime. Signup heading, logos and installation title use Plugent. Known Hub registration, version, relay and support paths were removed or replaced with local behavior. |
+| Rebuild | Locked Ruby and pnpm dependency layers were reused on source rebuild. Changing only the revision took 1.83 seconds and reused compiled assets too. Gate 1 starts Rails from baked gems. |
+
+One other teammate completes and records the clean rerun. A can then record Go. B, C and D review tenancy, interfaces and browser acceptance as Phase 1 work. Use the [sign-off record](API-DB-SIGNOFF.md) and [local setup](README.md).
+
+## Historical upstream reference evidence
+
+The report below describes the earlier upstream release and replica. Keep it as reference evidence for those images.
+
 **2026-12-07 (Asia/Dhaka). Technical checks passed on the original sandbox and the source-built replica. Full Gate 1 remains No-Go pending the named A/B/C/D approvals and confirmation of the independent rerun.** The replica startup error is resolved. Codex ran the follow-up on the current Docker host using the image from the submitted build log.
 
 ## Live sandbox evidence
@@ -37,7 +58,7 @@ The requester selected Docker Compose, native Chatwoot login, Rails membership c
 
 The submitted Dockerfile build emitted ten instruction-format warnings. On an empty database the pinned image logged an AI Agents SDK initializer error about the `installation_configs` table before schema load. Migration completed and the repeat run and live web and worker checks passed.
 
-## Close the gate
+## Historical closure criteria (superseded)
 
 Record the independent runner's name, date and confirmation of their successful live run. The submitted transcript ends before Compose startup, and Codex performed the successful follow-up above. Record the four named approvals and A/B's acceptance of the Word §7.4 adaptation in the [API/DB sign-off record](API-DB-SIGNOFF.md) before changing the verdict.
 

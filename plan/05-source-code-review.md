@@ -1,5 +1,11 @@
 # Source ও Codebase Review
 
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+## Current review baseline
+
+The checked-in PlugentBrain fork is the candidate. Read the [current clean run](gate-1/GO-NO-GO.md) and [working SRS changes](09-requirements-traceability.md) before using this historical audit.
+
 ## সরবরাহ করা কথোপকথন
 
 Shared link sign-in screen দেখিয়েছে। ব্যবহারকারীর দেওয়া [পেস্ট করা পূর্ণ লেখা](/home/naiminator/.codex/attachments/5887fa93-daeb-459e-8afb-6d9c9813bc23/Pasted%20text.txt) সরাসরি পড়া হয়েছে। ওই লেখায় Chatwoot-এর Rails application ও Vue dashboard-এই Plugent module বসানোর প্রস্তাব। একটি Chatwoot Account একটি ব্যবসা হবে। মূল sequence হলো business data → dashboard AI → live channels → orders। প্রথম engineering proof হলো দুই account-এর isolation সহ একটি product save ও list করা। সরাসরি [shared chat](https://chatgpt.com/share/e/6b15af6d-5ce0-8003-bf32-23563456e46e) ঠিকানা reference হিসেবে আছে।
