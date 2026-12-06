@@ -70,7 +70,8 @@ compose exec -T postgres psql -X -U gate1_migrator -d plugent_gate1 -f /gate1/re
 compose up -d rails sidekiq
 compose ps
 for attempt in {1..45}; do
-  if curl -fsS http://localhost:3310/health >/dev/null 2>&1; then
+  if health=$(curl -fsS --max-time 2 --write-out '\n%{http_code}' http://127.0.0.1:3310/health 2>/dev/null) &&
+    [[ "$health" == $'{"status":"woot"}\n200' ]]; then
     printf '%s\n' 'Source-built CE /health: HTTP 200' 'Chatwoot: http://localhost:3310' 'Mailpit: http://localhost:3812'
     exit 0
   fi

@@ -1,6 +1,6 @@
 # Phase 1 first-slice API and database contract
 
-**Status: ready for team review.** The requester selected native Chatwoot login plus PostgreSQL RLS. The runtime evidence supports that architecture for the tested paths. This document records the proposed first-slice contract for A/B/C/D to approve, with its effect on Word plan §7.4 visible. It does not claim those people have signed.
+**Status pending A/B/C/D approval.** The requester selected native Chatwoot login plus PostgreSQL RLS. The proposed first-slice contract below records the Word plan §7.4 adaptation for A/B to approve.
 
 ## Contract to approve
 
@@ -41,4 +41,4 @@ Expected list HTTP 200: `{"data":[<same item>],"meta":{"next_cursor":null}}`. An
 | C · Rails API | endpoint payloads, errors, validation and ownership handoff | Pending |
 | D · Vue/browser | mock fixture compatibility and real flow acceptance checkpoints | Pending |
 
-**Technical review:** Contract packet prepared from the selected architecture, source review and verified live evidence. Named team sign-offs are separate from technical review. The latest submission requests reconciliation but contains only build output. No named approvals were supplied, so the rows remain pending.
+The original sandbox and source-built replica passed the native Inbox isolation and restricted runtime DB checks. The original sandbox also passed the disposable RLS prototype. The first-slice catalogue implementation and its acceptance checks are future Phase 1 work. The submitted build transcript and the repository review record contain no named approvals. [Gate 1 evidence](GO-NO-GO.md) · [Repository review](https://github.com/pointfex-hq/plugent/pull/1)

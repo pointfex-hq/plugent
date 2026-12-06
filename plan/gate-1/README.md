@@ -28,7 +28,7 @@ Record the exact image digests, platform, runtime role flags, test statuses and 
 
 ## Independent source build and contract acceptance
 
-Ask a second team member to run this from the workspace on a Docker-enabled host:
+Ask a second team member to run this from an up-to-date checkout of `dev` on a Docker-enabled host:
 
 ```bash
 bash plan/gate-1/reproduce-source.sh
@@ -42,7 +42,7 @@ If the pinned CE image already built and Compose stopped with `GATE1_SOURCE_IMAG
 bash plan/gate-1/reproduce-source.sh --reuse-image
 ```
 
-The script reads the secrets and non-secret runtime settings through explicit Compose env files, so sudo does not need to preserve exported shell variables.
+The runner uses explicit Compose env files for credentials, image selection and replica ports. Its readiness check requires HTTP 200 and the Chatwoot health response on the loopback replica port.
 
 Record the runner name/date, `Verified CE build commit`, `Built image ID`, and `Source-built CE /health: HTTP 200`. Then run a test-only signup and Inbox smoke on the replica, verify the web/worker DB role, and attach status evidence to [Go/No-Go](GO-NO-GO.md). The signup setting can be false on a fresh install despite the Compose variable; temporarily enable it in local Super Admin settings and restore it after the smoke.
 
