@@ -1,5 +1,23 @@
 # Plugent delivery plan
 
+## Cleanup report and release decisions
+
+**Current decision: local Gate 1 passed. Formal Go awaits one independent clean run.** B is the assigned runner, Pramit (A) records the verdict. The [team workflow](team-workflow.md) gives the exact candidate, assignments, dependencies and merge order. When briefing a teammate, give the recorded verdict, their next task and its evidence first.
+
+This register covers the known fork findings and the checks due on newly built features. Each owner updates their row in the implementation PR with the tested commit, result and evidence link. A verifies the evidence on integration before marking it closed. A phase milestone alone never closes a row.
+
+| ID and deadline | Finding and decision | Owner and evidence needed to close |
+| --- | --- | --- |
+| C01 · Phase 1 | **Open.** The [Dockerfile](../PlugentBrain/docker/Dockerfile) requires `PLUGENT_REVISION`. The development and test Compose builds omit it. Gate 1 passes it explicitly. | A supplies the checkout SHA in both build workflows. B verifies both build entry points and the revision in the resulting images. |
+| C02 · Phase 1 | **Open.** The [Hub spec](../PlugentBrain/spec/lib/chatwoot_hub_spec.rb) expects removed network methods. Known registration, version check, hosted support and push relay paths were removed from the candidate. | C replaces stale expectations with tests of retained local behavior and zero hosted calls on affected paths. A reviews test results with external requests blocked. |
+| C03 · Phase 1 | **Partial.** Gate 1 verified Plugent onboarding and signup. Check sign-in, reset, email sender, catalogue, navigation, help links and upgrade prompts as Phase 1 screens land. | D records browser and mail evidence plus attempted external hosts. A reviews. Route any newly found channel-specific link to C06 with its location. |
+| C04 · Phase 1 baseline, recheck at release | **Retain deliberately.** The fork excludes enterprise sources and preserves original notices. Existing task names such as `db:chatwoot_prepare` have callers. | B inventories compatibility names and preserves notices. A checks the CE image and successful migrations. A renamed entry point needs an alias and fresh-install and upgrade checks. [Import record](../PlugentBrain/SOURCE-IMPORT.md) |
+| C05 · Phase 2 | **Planned.** Build the SRS assistant with Plugent's provider adapter and a team-managed Gemini key. Keep paid assistant features, hosted AI and generated try-on outside the product. | C owns adapter and fallback. B verifies tenant-scoped tools, D tests Test Chat and quota failure, A reviews provider usage and permitted destinations. |
+| C06 · Phase 3 | **Open.** The [dashboard URL constants](../PlugentBrain/app/javascript/dashboard/constants/globals.js) point Meta restriction screens to a Chatwoot status page. | D replaces destinations with Plugent guidance. C reviews channel errors. D exercises the setup and restricted states on each supported channel with external requests recorded. |
+| C07 · Before first shared deployment, at latest Phase 3 staging | **Open.** The [inherited production manifest](../PlugentBrain/docker-compose.production.yaml) selects an upstream app image. | A prepares a release manifest using the team-built image pinned by digest. B verifies rendered config, identical running Rails/Sidekiq digest, private services, and team control of secrets. Pull this task forward if staging starts earlier. |
+| C08 · Phase 3 | **Planned.** Plugent must operate Meta integrations and handoff with team-managed provider credentials and client-authorized assets. | A owns credentials and approval evidence, B verifies signatures and account isolation, C verifies manual/AI sends and handoff races, D demonstrates the three channel journeys. Keep credentials outside Git. |
+| C09 · Phase 4 | **Planned release verification.** Check pilot-facing order screens, status history and receipts for Plugent branding. Recheck image provenance, paid-feature exclusion and permitted network destinations on the release candidate. | D checks UI and receipts, C verifies order/booking retries, B verifies restore and tenant boundaries, A records the release digest, rollback rehearsal and two-business pilot evidence. |
+
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
 ## Decisions to report first
@@ -24,11 +42,11 @@ Choose dates after checking Gate 1 closure, four members' availability, and chan
 
 ## Review and integration
 
-Proposed personal review branch name: `pramit/plugent-gate1-phase1-handoff`. Create it from the current `dev` baseline when ready to publish. Include reviewed source changes and tracked documentation. Keep local secrets, credentials, test fixtures containing user data, and raw logs out of Git. If the team needs the original SRS and it is still untracked, share the approved copy separately or explicitly approve including it.
+The published review branch is `pramit/plugent-gate1-phase1-handoff`. Keep credentials, private fixtures and raw logs out of Git. The Main SRS Markdown file is the shared baseline.
 
 Reviewers fetch the named branch, check out its exact commit or an isolated worktree, and follow the [local Gate 1 guide](gate-1/README.md). Attach safe evidence and record approval or requested changes. Open a draft PR from the review branch into `dev` when ready. Merge to `dev` only after team acceptance. Leave `main` out of this review and integration sequence.
 
-After Pramit publishes the branch, a reviewer with repository access can clone it directly:
+Reviewers can clone the branch directly. For the Gate 1 run, check out the candidate pinned in the team workflow after cloning:
 
 ```powershell
 git clone --branch pramit/plugent-gate1-phase1-handoff --single-branch https://github.com/pointfex-hq/plugent.git

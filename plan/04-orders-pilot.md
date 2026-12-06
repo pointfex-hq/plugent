@@ -2,6 +2,8 @@
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
+**Cleanup due for Phase 4:** A owns C09 for release and pilot evidence. B rechecks C04 and recovery, C verifies transaction and receipt retries, and D checks customer-visible branding and receipt amounts. Review all due rows before release. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
+
 **SRS acceptance for this phase.** Verify FR-28–35 and AC-05, then run the two-business pilot for AC-11 and the remaining release checks in SRS §8. When follow-up ships, FR-46/47 require channel windows, approved templates when needed, opt-in, opt-out, stop on order or booking, and audit logging. Full AC-08 evidence is conditional on the functions enabled.
 
 ## Current review baseline

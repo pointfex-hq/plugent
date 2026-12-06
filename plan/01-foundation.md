@@ -2,6 +2,8 @@
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
+**Cleanup due for Phase 1:** A owns C01 (build revision), C owns C02 (Hub tests), D owns C03 (onboarding, mail and UI), and B owns C04 (compatibility and notices). Verify on the integrated catalogue build. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
+
 **SRS acceptance for this phase.** Verify FR-01–05, the Phase 1 settings in FR-07, catalogue and knowledge management in FR-38, applicable FR-43 roles and NFR-07/08. Demonstrate the four-step setup and tenant checks. Channel connection, live enablement and full AC-01 are completed in later phases.
 
 ## Phase 1 handoff for the four team members

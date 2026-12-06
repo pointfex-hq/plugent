@@ -2,6 +2,8 @@
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
+**Cleanup due for Phase 3:** A owns C07 before the first shared deployment and C08 for Meta access. D owns C06 (status links), B checks signatures and isolation, and C proves handoff and retry behavior. Record evidence per channel. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
+
 **SRS acceptance for this phase.** Verify FR-06, live enable/disable and Test Chat under FR-08, FR-09, channel rendering under FR-13, disclosure under FR-16, FR-36 and FR-39–41. Complete the channel portions of AC-01/02 and all AC-07. Signatures, consent, window handling and safe retries apply to live messaging.
 
 ## Current review baseline

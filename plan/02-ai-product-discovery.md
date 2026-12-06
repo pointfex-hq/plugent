@@ -2,6 +2,8 @@
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
+**Cleanup due for Phase 2:** C owns C05 (Plugent assistant and Gemini fallback). B checks tenant retrieval, D checks Test Chat and A reviews provider access and usage before accepting the demo. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
+
 **SRS acceptance for this phase.** Verify dashboard Test Chat and its safe preview under FR-08, grounded multilingual behavior under FR-10–16 where applicable, FR-17–20, FR-25 and FR-27. Record AC-03/04 and grounded-answer evidence toward AC-02. Full three-channel delivery belongs to Phase 3.
 
 ## Current scope for review
