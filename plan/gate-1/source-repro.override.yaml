@@ -1,0 +1,8 @@
+# Apply with compose.yaml only in the independent source-build project.
+services:
+  migrate:
+    image: ${GATE1_SOURCE_IMAGE:?build the pinned source image first}
+  rails:
+    image: ${GATE1_SOURCE_IMAGE:?build the pinned source image first}
+  sidekiq:
+    image: ${GATE1_SOURCE_IMAGE:?build the pinned source image first}

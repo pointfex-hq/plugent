@@ -1,0 +1,90 @@
+# Local Gate 1 sandbox. Use a dedicated Compose project and generated secrets.
+x-chatwoot: &chatwoot
+  image: chatwoot/chatwoot:v4.20.3-ce@sha256:eda5a2836db540b421d9f6ab16b89d6d7efe60e8ebf9e8c7331cc13190a29013
+  environment: &chatwoot-env
+    NODE_ENV: production
+    RAILS_ENV: production
+    INSTALLATION_ENV: docker
+    SECRET_KEY_BASE: ${GATE1_SECRET_KEY_BASE:?generate a local secret}
+    FRONTEND_URL: http://localhost:${GATE1_WEB_PORT:-3300}
+    ENABLE_ACCOUNT_SIGNUP: "true"
+    DISABLE_TELEMETRY: "true"
+    ACTIVE_STORAGE_SERVICE: local
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_DATABASE: plugent_gate1
+    POSTGRES_USERNAME: gate1_runtime
+    POSTGRES_PASSWORD: ${GATE1_RUNTIME_PASSWORD:?generate a sandbox password}
+    REDIS_URL: redis://redis:6379
+    REDIS_PASSWORD: ${GATE1_REDIS_PASSWORD:?generate a sandbox password}
+    SMTP_ADDRESS: mailpit
+    SMTP_PORT: "1025"
+    SMTP_DOMAIN: example.test
+    SMTP_ENABLE_STARTTLS_AUTO: "false"
+    MAILER_SENDER_EMAIL: Gate One <no-reply@example.test>
+  volumes:
+    - storage:/app/storage
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    mailpit: { condition: service_started }
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    environment:
+      POSTGRES_DB: plugent_gate1
+      POSTGRES_USER: gate1_migrator
+      POSTGRES_PASSWORD: ${GATE1_MIGRATOR_PASSWORD:?generate a sandbox password}
+      GATE1_RUNTIME_PASSWORD: ${GATE1_RUNTIME_PASSWORD:?generate a sandbox password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./restricted-runtime.sql:/gate1/restricted-runtime.sql:ro
+    ports:
+      - "127.0.0.1:${GATE1_DB_PORT:-35432}:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "gate1_migrator", "-d", "plugent_gate1"]
+      interval: 3s
+      timeout: 2s
+      retries: 25
+
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    environment:
+      REDIS_PASSWORD: ${GATE1_REDIS_PASSWORD:?generate a sandbox password}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 3s
+      timeout: 2s
+      retries: 25
+
+  mailpit:
+    image: axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    ports:
+      - "127.0.0.1:${GATE1_MAIL_PORT:-3802}:8025"
+
+  migrate:
+    <<: *chatwoot
+    profiles: ["setup"]
+    environment:
+      <<: *chatwoot-env
+      POSTGRES_USERNAME: gate1_migrator
+      POSTGRES_PASSWORD: ${GATE1_MIGRATOR_PASSWORD:?generate a sandbox password}
+    entrypoint: ["bundle", "exec", "rails"]
+    command: ["db:chatwoot_prepare"]
+
+  rails:
+    <<: *chatwoot
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:${GATE1_WEB_PORT:-3300}:3000"
+
+  sidekiq:
+    <<: *chatwoot
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+
+volumes:
+  postgres:
+  storage:
