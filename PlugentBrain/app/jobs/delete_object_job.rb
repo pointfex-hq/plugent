@@ -4,16 +4,26 @@ class DeleteObjectJob < ApplicationJob
   BATCH_SIZE = 5_000
 
   def perform(object, user = nil, ip = nil)
+    if object.is_a?(Account)
+      object.with_lock do
+        delete_object(object, user, ip) unless object.plugent_catalogue_started?
+      end
+    else
+      delete_object(object, user, ip)
+    end
+  end
+
+  def process_post_deletion_tasks(object, user, ip); end
+
+  private
+
+  def delete_object(object, user, ip)
     # Pre-purge heavy associations for large objects to avoid
     # timeouts & race conditions due to destroy_async fan-out.
     purge_heavy_associations(object)
     object.destroy!
     process_post_deletion_tasks(object, user, ip)
   end
-
-  def process_post_deletion_tasks(object, user, ip); end
-
-  private
 
   def heavy_associations
     {

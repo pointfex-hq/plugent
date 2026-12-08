@@ -24,6 +24,9 @@
 # Instead, surround them with single quotes.
 #
 # en:
+  plugent:
+    catalogue:
+      deletion_paused: "This account has a Plugent catalogue. Contact the installation administrator before deleting it."
 #   'true': 'foo'
 #
 # To learn more, please read the Rails Internationalization guide

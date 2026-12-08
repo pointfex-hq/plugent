@@ -72,7 +72,12 @@ class SuperAdmin::AccountsController < SuperAdmin::ApplicationController
   def destroy
     account = Account.find(params[:id])
 
-    DeleteObjectJob.perform_later(account) if account.present?
+    if account.plugent_catalogue_started?
+      redirect_back(fallback_location: [namespace, account], alert: I18n.t('plugent.catalogue.deletion_paused'))
+      return
+    end
+
+    DeleteObjectJob.perform_later(account)
     # rubocop:disable Rails/I18nLocaleTexts
     redirect_back(fallback_location: [namespace, requested_resource], notice: 'Account deletion is in progress.')
     # rubocop:enable Rails/I18nLocaleTexts

@@ -13,6 +13,14 @@ module ActiveRecord
 
         private
 
+        def trailer(stream)
+          if @connection.data_source_exists?('plugent.catalogue_items')
+            stream.puts "  require_relative 'plugent/catalogue_schema_v1'"
+            stream.puts '  PlugentCatalogueSchemaV1.install(connection, force: :cascade)'
+          end
+          super
+        end
+
         def extensions(stream)
           extensions = @connection.extensions
           return unless extensions.any?
