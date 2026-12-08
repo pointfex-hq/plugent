@@ -5,6 +5,13 @@ export const setupRoute = {
   meta: { permissions: ['administrator'] },
 };
 
+export const catalogueImportRoute = {
+  path: 'plugent/catalogue/import',
+  name: 'plugent_catalogue_import',
+  component: () => import('./CatalogueImport.vue'),
+  meta: { permissions: ['administrator'] },
+};
+
 export const catalogueRoute = {
   path: 'plugent/catalogue',
   name: 'plugent_catalogue',

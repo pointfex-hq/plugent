@@ -55,10 +55,16 @@ class Api::V1::Accounts::Plugent::SetupController < Api::V1::Accounts::Plugent::
   end
 
   def validate_step!(profile, step, completed, account)
-    invalid!('step') unless step.is_a?(Integer) && (1..4).cover?(step) && step <= profile.step + 1
+    invalid!('step') unless valid_step?(step, profile.step)
     invalid!('completed') unless [true, false].include?(completed) && (!completed || step == 4)
-    return if step <= 2
+    validate_readiness!(account, step) if step > 2
+  end
 
+  def valid_step?(step, previous)
+    step.is_a?(Integer) && (1..4).cover?(step) && step <= previous + 1
+  end
+
+  def validate_readiness!(account, step)
     progress = readiness(account)
     invalid!('settings') unless progress[:settings]
     invalid!('catalogue', 'knowledge') if step == 4 && !(progress[:catalogue] && progress[:knowledge])

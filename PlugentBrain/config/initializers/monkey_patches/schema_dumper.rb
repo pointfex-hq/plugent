@@ -22,6 +22,10 @@ module ActiveRecord
             stream.puts "  require_relative 'plugent/setup_schema_v1'"
             stream.puts '  PlugentSetupSchemaV1.install(connection, force: :cascade)'
           end
+          if @connection.data_source_exists?('plugent.import_previews')
+            stream.puts "  require_relative 'plugent/import_schema_v1'"
+            stream.puts '  PlugentImportSchemaV1.install(connection, force: :cascade)'
+          end
           super
         end
 

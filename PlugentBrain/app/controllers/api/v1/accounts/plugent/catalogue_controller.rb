@@ -3,7 +3,6 @@
 class Api::V1::Accounts::Plugent::CatalogueController < Api::BaseController
   PAGE_SIZE = 50
   CURSOR = /\A[1-9]\d{0,18}\z/
-  AMOUNT = /\A\d{1,10}(?:\.\d{1,2})?\z/
   ITEM_FIELDS = %w[kind name sku price_mode price_bdt stock].freeze
 
   wrap_parameters false
@@ -73,7 +72,7 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::BaseController
   end
 
   def valid_amount?(amount)
-    amount.nil? || (amount.is_a?(String) && AMOUNT.match?(amount))
+    amount.nil? || ::Plugent::Money.valid?(amount)
   end
 
   def valid_stock?(stock)
@@ -82,14 +81,7 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::BaseController
 
   def serialize_item(item)
     data = item.as_json(only: %i[id kind name sku price_mode stock status revision])
-    data.merge('price_bdt' => decimal_price(item.price_bdt))
-  end
-
-  def decimal_price(price)
-    return if price.nil?
-
-    whole, fractional = price.to_s('F').split('.')
-    "#{whole}.#{fractional.ljust(2, '0')}"
+    data.merge('price_bdt' => item.price_bdt && ::Plugent::Money.format(item.price_bdt))
   end
 
   def catalogue_error(status, code, fields = [])

@@ -8,7 +8,7 @@ import en from 'dashboard/i18n/locale/en/plugentCatalogue.json';
 import bn from './bn.json';
 import { addCatalogueItem, listCatalogue } from './catalogueApi';
 
-const { accountId } = useAccount();
+const { accountId, accountScopedRoute } = useAccount();
 const { isAdmin } = useAdmin();
 const { t, te, locale } = useI18n({
   inheritLocale: false,
@@ -120,6 +120,12 @@ const fieldClass =
           <h1 class="text-2xl font-semibold text-n-slate-12">
             {{ t('PLUGENT_CATALOGUE.title') }}
           </h1>
+          <RouterLink
+            v-if="isAdmin"
+            class="text-sm text-n-brand underline"
+            :to="accountScopedRoute('plugent_catalogue_import')"
+            >{{ t('PLUGENT_IMPORT.title') }}</RouterLink
+          >
           <p class="mt-1 text-sm text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.description') }}
           </p>
@@ -127,8 +133,12 @@ const fieldClass =
         <label class="grid gap-1 text-sm text-n-slate-11">
           {{ t('PLUGENT_CATALOGUE.language') }}
           <select v-model="locale" :class="fieldClass">
-            <option value="en">English</option>
-            <option value="bn" lang="bn">বাংলা</option>
+            <option value="en">
+              {{ t('PLUGENT_CATALOGUE.languageEnglish') }}
+            </option>
+            <option value="bn" lang="bn">
+              {{ t('PLUGENT_CATALOGUE.languageBangla') }}
+            </option>
           </select>
         </label>
       </header>
@@ -144,7 +154,12 @@ const fieldClass =
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <label class="grid gap-1 text-sm text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.name') }}
-            <input v-model="form.name" :class="fieldClass" required maxlength="255" />
+            <input
+              v-model="form.name"
+              :class="fieldClass"
+              required
+              maxlength="255"
+            />
           </label>
           <label class="grid gap-1 text-sm text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.sku') }}
@@ -153,8 +168,12 @@ const fieldClass =
           <label class="grid gap-1 text-sm text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.kind') }}
             <select v-model="form.kind" :class="fieldClass">
-              <option value="product">{{ t('PLUGENT_CATALOGUE.product') }}</option>
-              <option value="service">{{ t('PLUGENT_CATALOGUE.service') }}</option>
+              <option value="product">
+                {{ t('PLUGENT_CATALOGUE.product') }}
+              </option>
+              <option value="service">
+                {{ t('PLUGENT_CATALOGUE.service') }}
+              </option>
             </select>
           </label>
           <label class="grid gap-1 text-sm text-n-slate-11">
@@ -204,7 +223,9 @@ const fieldClass =
         {{ t('PLUGENT_CATALOGUE.readonly') }}
       </p>
 
-      <section class="overflow-x-auto rounded-xl border border-n-weak bg-n-solid-1">
+      <section
+        class="overflow-x-auto rounded-xl border border-n-weak bg-n-solid-1"
+      >
         <p v-if="listError" role="alert" class="p-4 text-sm text-n-ruby-11">
           {{ t(listError) }}
           <Button
@@ -225,21 +246,37 @@ const fieldClass =
         <table v-if="items.length" class="w-full text-sm text-n-slate-12">
           <thead class="border-b border-n-weak text-n-slate-11">
             <tr>
-              <th scope="col" class="px-4 py-3 text-start">{{ t('PLUGENT_CATALOGUE.name') }}</th>
-              <th scope="col" class="px-4 py-3 text-start">{{ t('PLUGENT_CATALOGUE.kind') }}</th>
-              <th scope="col" class="px-4 py-3 text-start">{{ t('PLUGENT_CATALOGUE.price') }}</th>
-              <th scope="col" class="px-4 py-3 text-start">{{ t('PLUGENT_CATALOGUE.stock') }}</th>
+              <th scope="col" class="px-4 py-3 text-start">
+                {{ t('PLUGENT_CATALOGUE.name') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-start">
+                {{ t('PLUGENT_CATALOGUE.kind') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-start">
+                {{ t('PLUGENT_CATALOGUE.price') }}
+              </th>
+              <th scope="col" class="px-4 py-3 text-start">
+                {{ t('PLUGENT_CATALOGUE.stock') }}
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-n-weak">
             <tr v-for="item in items" :key="item.id">
               <td class="px-4 py-3">
                 {{ item.name }}
-                <span v-if="item.sku" class="block text-xs text-n-slate-11">{{ item.sku }}</span>
+                <span v-if="item.sku" class="block text-xs text-n-slate-11">{{
+                  item.sku
+                }}</span>
               </td>
-              <td class="px-4 py-3">{{ t(`PLUGENT_CATALOGUE.${item.kind}`) }}</td>
-              <td class="px-4 py-3">{{ item.price_bdt ?? t('PLUGENT_CATALOGUE.quote') }}</td>
-              <td class="px-4 py-3">{{ item.stock ?? t('PLUGENT_CATALOGUE.untracked') }}</td>
+              <td class="px-4 py-3">
+                {{ t(`PLUGENT_CATALOGUE.${item.kind}`) }}
+              </td>
+              <td class="px-4 py-3">
+                {{ item.price_bdt ?? t('PLUGENT_CATALOGUE.quote') }}
+              </td>
+              <td class="px-4 py-3">
+                {{ item.stock ?? t('PLUGENT_CATALOGUE.untracked') }}
+              </td>
             </tr>
           </tbody>
         </table>

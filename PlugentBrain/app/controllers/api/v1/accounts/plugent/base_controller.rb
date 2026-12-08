@@ -13,8 +13,8 @@ class Api::V1::Accounts::Plugent::BaseController < Api::BaseController
 
   private
 
-  def with_shop(write: false, owner: true, &block)
-    ::Plugent::ShopContext.with(account_id: params[:account_id], actor: current_user, write: write, owner: owner, &block)
+  def with_shop(write: false, owner: true, &)
+    ::Plugent::ShopContext.with(account_id: params[:account_id], actor: current_user, write: write, owner: owner, &)
   end
 
   def require_dashboard_user

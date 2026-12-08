@@ -61,6 +61,10 @@ Rails.application.routes.draw do
             get 'templates', to: 'setup#templates'
             resource :settings, only: [:show, :update], controller: 'settings'
             resources :knowledge, only: [:index, :create, :update], controller: 'knowledge'
+            get 'catalogue/import/template', to: 'catalogue_imports#template'
+            get 'catalogue/import/preview/:id', to: 'catalogue_imports#show'
+            post 'catalogue/import/preview', to: 'catalogue_imports#preview'
+            post 'catalogue/import/confirm', to: 'catalogue_imports#confirm'
             get 'catalogue', to: 'catalogue#index'
             post 'catalogue', to: 'catalogue#create'
           end

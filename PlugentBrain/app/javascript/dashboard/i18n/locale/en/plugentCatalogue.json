@@ -18,6 +18,8 @@
     "empty": "This shop has no catalogue items yet.",
     "readonly": "You can view this catalogue. Shop owners can add items.",
     "more": "Load more items",
+    "languageEnglish": "English",
+    "languageBangla": "বাংলা",
     "language": "Catalogue language",
     "saved": "Item saved.",
     "untracked": "Untracked",
