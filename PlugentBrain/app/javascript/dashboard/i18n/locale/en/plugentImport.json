@@ -1,7 +1,7 @@
 {
   "PLUGENT_IMPORT": {
     "title": "Import catalogue CSV",
-    "help": "Download the CSV for your saved business template. Bangla text and Bengali digits are supported. Leave image references empty for this phase.",
+    "help": "Download the CSV for your saved business template. Bangla text and Bengali digits are supported. Leave image references empty. Upload private images from the item after importing.",
     "download": "Download my CSV template",
     "file": "CSV file",
     "preview": "Preview file",
@@ -15,7 +15,7 @@
     "notes": {
       "invalid_row": "The row does not match the template.",
       "invalid_value": "Check the value in this field.",
-      "image_not_supported": "Remove the image reference. Private uploads are planned separately.",
+      "image_not_supported": "Remove the image reference. Upload private images from the item after importing.",
       "image_missing": "No image attached. This row can still be imported.",
       "duplicate_sku": "This SKU is already in use."
     }

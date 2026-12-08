@@ -48,6 +48,11 @@ en:
         no_valid_rows: "Fix the file or choose a different file before importing."
         stale_revision: "This was changed in another tab. Reload and try again."
         record_not_found: "This record is unavailable."
+        variant_limit: "This item has reached the variant limit."
+        duplicate_options: "A variant already uses those options."
+        invalid_image: "Choose a valid single-frame JPEG, PNG or WebP image."
+        image_limit: "This image exceeds the file size or pixel limit."
+        image_count_limit: "Each catalogue item can have up to four images."
         duplicate_sku: "This shop already has an item with that SKU."
       deletion_paused: "This account has a Plugent catalogue. Contact the installation administrator before deleting it."
   instagram:

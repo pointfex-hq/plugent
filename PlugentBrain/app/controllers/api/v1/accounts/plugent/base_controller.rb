@@ -40,6 +40,14 @@ class Api::V1::Accounts::Plugent::BaseController < Api::BaseController
     raise ::Plugent::RequestError.new(:conflict, 'stale_revision', ['revision'])
   end
 
+  def catalogue_item!(account, id)
+    ::Plugent::CatalogueItem.where(account_id: account.id).where.not(status: 'archived').find_by(id: id) || missing_resource!
+  end
+
+  def serialize_variant(variant)
+    variant.slice(:id, :options, :stock, :revision).merge('price_bdt' => variant.price_bdt && ::Plugent::Money.format(variant.price_bdt))
+  end
+
   def missing_resource!
     raise ::Plugent::RequestError.new(:not_found, 'record_not_found')
   end

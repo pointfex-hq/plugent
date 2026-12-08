@@ -1,5 +1,10 @@
 import settings from './settings/settings.routes';
-import { catalogueImportRoute, catalogueRoute, setupRoute } from './plugent/routes';
+import {
+  catalogueDetailsRoute,
+  catalogueImportRoute,
+  catalogueRoute,
+  setupRoute,
+} from './plugent/routes';
 import conversation from './conversation/conversation.routes';
 import { routes as searchRoutes } from '../../modules/search/search.routes';
 import { routes as callRoutes } from './calls/routes';
@@ -31,6 +36,7 @@ export default {
       children: [
         catalogueRoute,
         catalogueImportRoute,
+        catalogueDetailsRoute,
         setupRoute,
         ...captainRoutes,
         ...copilotRoutes,

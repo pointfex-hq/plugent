@@ -1,6 +1,6 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
-import { useI18n } from 'vue-i18n';
+import { usePlugentLocale } from './usePlugentLocale';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import {
@@ -9,7 +9,7 @@ import {
   updateWorkspace,
 } from './workspaceApi';
 
-const { t } = useI18n();
+const { t } = usePlugentLocale();
 const { accountId, accountScopedRoute } = useAccount();
 const profile = ref(null);
 const settings = ref(null);
@@ -198,7 +198,10 @@ onBeforeUnmount(() => {
                     .join(', ')
                 }}
               </p>
-              <p>{{ selectedTemplate(templateKey).sample_reply }}</p>
+              <p>
+                {{ t(`PLUGENT_SETUP.templateWorkflow.${templateKey}`) }}
+              </p>
+              <p>{{ t(`PLUGENT_SETUP.templateSample.${templateKey}`) }}</p>
             </div>
             <Button
               type="submit"
@@ -280,7 +283,9 @@ onBeforeUnmount(() => {
               {{ t('PLUGENT_SETUP.entryKind') }}
               <select v-model="entry.kind" :class="fieldClass">
                 <option v-for="kind in kinds" :key="kind" :value="kind">
-                  {{ t(`PLUGENT_SETUP.${kind}`) }}
+                  {{
+                    t(`PLUGENT_SETUP.${kind === 'other' ? 'otherEntry' : kind}`)
+                  }}
                 </option>
               </select>
             </label>

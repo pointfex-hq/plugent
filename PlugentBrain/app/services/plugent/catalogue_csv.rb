@@ -88,7 +88,7 @@ class Plugent::CatalogueCsv
     errors = item.errors.attribute_names.map { |field| [field.to_s, 'invalid_value'] }
     errors.concat(numeric_errors(money, stock))
     errors << %w[image_reference image_not_supported] if fields.fetch('image_reference').present?
-    errors << %w[duration_minutes invalid_value] if info.key?('duration_minutes') && info['duration_minutes'].nil?
+    info.each { |field, value| errors << [field, 'invalid_value'] if value.nil? }
     errors.uniq
   end
 
@@ -100,13 +100,18 @@ class Plugent::CatalogueCsv
   end
 
   def template_fields(fields)
-    fields.slice(*@template.fetch(:fields)).compact_blank.transform_keys(&:to_s).tap do |info|
-      if info.key?('duration_minutes')
-        duration = numeric_text(info.fetch('duration_minutes'))
-        info['duration_minutes'] = duration.to_i if INTEGER.match?(duration) && duration.to_i.between?(1, 1_440)
-        info['duration_minutes'] = nil unless info['duration_minutes'].is_a?(Integer)
-      end
+    fields.slice(*@template.fetch(:fields)).compact_blank.to_h do |field, value|
+      [field, typed_value(field, value)]
     end
+  end
+
+  def typed_value(field, value)
+    range = Plugent::Templates::INTEGER_FIELDS[field]
+    return value if !range && value.length <= 500
+    return unless range
+
+    numeric = numeric_text(value)
+    numeric.to_i if INTEGER.match?(numeric) && range.cover?(numeric.to_i)
   end
 
   def numeric_text(value)

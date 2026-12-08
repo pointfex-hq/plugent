@@ -65,8 +65,10 @@ Rails.application.routes.draw do
             get 'catalogue/import/preview/:id', to: 'catalogue_imports#show'
             post 'catalogue/import/preview', to: 'catalogue_imports#preview'
             post 'catalogue/import/confirm', to: 'catalogue_imports#confirm'
-            get 'catalogue', to: 'catalogue#index'
-            post 'catalogue', to: 'catalogue#create'
+            resources :catalogue, only: [:index, :show, :create, :update, :destroy], controller: 'catalogue' do
+              resources :variants, only: [:create, :update, :destroy], controller: 'catalogue_variants'
+              resources :media, only: [:show, :create, :destroy], controller: 'catalogue_images'
+            end
           end
 
           if ChatwootApp.enterprise?

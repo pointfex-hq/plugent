@@ -1,6 +1,7 @@
 {
   "PLUGENT_CATALOGUE": {
     "title": "Catalogue",
+    "hidden": "Hidden",
     "description": "Add products and services for this shop.",
     "newItem": "Add catalogue item",
     "save": "Save item",

@@ -1,12 +1,12 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
-import { useI18n } from 'vue-i18n';
+import { usePlugentLocale } from './usePlugentLocale';
 import { useRouter } from 'vue-router';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
 
-const { t } = useI18n();
+const { t } = usePlugentLocale();
 const { accountId, route, accountScopedRoute } = useAccount();
 const router = useRouter();
 const file = ref(null);

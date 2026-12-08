@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_08_192625) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_08_194726) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -1954,4 +1954,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_08_192625) do
   PlugentSetupSchemaV1.install(connection, force: :cascade)
   require_relative 'plugent/import_schema_v1'
   PlugentImportSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/catalogue_details_schema_v1'
+  require_relative 'plugent/import_retention_v1'
+  PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)
+  PlugentImportRetentionV1.install(connection)
 end

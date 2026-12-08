@@ -26,6 +26,12 @@ module ActiveRecord
             stream.puts "  require_relative 'plugent/import_schema_v1'"
             stream.puts '  PlugentImportSchemaV1.install(connection, force: :cascade)'
           end
+          if @connection.data_source_exists?('plugent.catalogue_images')
+            stream.puts "  require_relative 'plugent/catalogue_details_schema_v1'"
+            stream.puts "  require_relative 'plugent/import_retention_v1'"
+            stream.puts '  PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)'
+            stream.puts '  PlugentImportRetentionV1.install(connection)'
+          end
           super
         end
 

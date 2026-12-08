@@ -6,6 +6,9 @@ class Plugent::CatalogueItem < ApplicationRecord
   belongs_to :account
   before_validation :normalize_sku
 
+  validates :description, length: { maximum: 4_000 }
+  validates :category, length: { maximum: 100 }, allow_nil: true
+  validates :status, inclusion: { in: %w[visible hidden archived] }
   validates :kind, inclusion: { in: %w[product service] }
   validates :name, presence: true, length: { maximum: 255 }
   validates :sku, length: { maximum: 80 }, allow_nil: true

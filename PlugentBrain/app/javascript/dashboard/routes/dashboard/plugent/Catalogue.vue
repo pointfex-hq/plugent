@@ -1,21 +1,14 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
-import { useI18n } from 'vue-i18n';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useAdmin } from 'dashboard/composables/useAdmin';
-import en from 'dashboard/i18n/locale/en/plugentCatalogue.json';
-import bn from './bn.json';
+import { usePlugentLocale } from './usePlugentLocale';
 import { addCatalogueItem, listCatalogue } from './catalogueApi';
 
 const { accountId, accountScopedRoute } = useAccount();
 const { isAdmin } = useAdmin();
-const { t, te, locale } = useI18n({
-  inheritLocale: false,
-  locale: 'en',
-  fallbackLocale: 'en',
-  messages: { en, bn },
-});
+const { t, te, locale } = usePlugentLocale();
 
 const emptyForm = () => ({
   kind: 'product',
@@ -263,7 +256,18 @@ const fieldClass =
           <tbody class="divide-y divide-n-weak">
             <tr v-for="item in items" :key="item.id">
               <td class="px-4 py-3">
-                {{ item.name }}
+                <RouterLink
+                  class="underline"
+                  :to="
+                    accountScopedRoute('plugent_catalogue_details', {
+                      itemId: item.id,
+                    })
+                  "
+                  >{{ item.name }}</RouterLink
+                >
+                <span v-if="item.status === 'hidden'" class="block text-xs">{{
+                  t('PLUGENT_CATALOGUE.hidden')
+                }}</span>
                 <span v-if="item.sku" class="block text-xs text-n-slate-11">{{
                   item.sku
                 }}</span>
