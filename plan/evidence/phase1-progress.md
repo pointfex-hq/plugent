@@ -53,15 +53,36 @@ Use [local sign-in](http://localhost:3336/app/login) and the private synthetic a
 | P1-07 | Scoped catalogue create and list verified. |
 | P1-08 | Catalogue screen verified with the real API. |
 | P1-09 | First browser product demo verified and approved by Orion. |
-| P1-10 | Variants, item lifecycle and private media remain. |
-| P1-11 | Fashion and services verified. Four templates remain. |
+| P1-10 | Catalogue details, variants, visibility, archive and private images verified locally. Storage choice awaits review. |
+| P1-11 | Six templates and all six generated CSV formats verified. Fashion and services completed the full browser setup. |
 | P1-12 | Saved setup, settings, knowledge, stale-tab handling and owner-only access verified locally. |
-| P1-13 | Import verified for two templates. The wider template matrix, full image handling and production retention remain. |
-| P1-14 | Desktop setup and import verified for two shops. Full 360 px and deferred feature checks remain. |
-| P1-15 | Two-shop staging acceptance, restore rehearsal and team release evidence remain. |
+| P1-13 | Six-template import, simultaneous confirms, Excel round trip and background retention verified locally. |
+| P1-14 | Edge verified the full desktop and 360 px flow across two shops. Additional SRS browser/device coverage remains for release. |
+| P1-15 | Fresh local install, two-shop rehearsal and separate recovery passed. Team staging, compatibility sign-off and release acceptance remain. |
 
-The local demonstrations cover the isolation part of FR-01, two templates under FR-02, the create/list part of FR-03 and FR-38, and two-template CSV under FR-04. Knowledge storage and editing cover the Phase 1 part of FR-05. Language, tone, delivery fee and instructions cover part of FR-07. Owner and Staff checks cover the implemented paths of FR-43. The PostgreSQL and request tests provide local evidence for NFR-07 and part of NFR-08. Full SRS acceptance also needs the deferred features, staging, and team evidence. [Main SRS](<../Plugent Main SRS by Team Pointfex.md>)
+Local evidence maps to account isolation (FR-01 and NFR-07), templates (FR-02), catalogue and images (FR-03 and FR-38), CSV (FR-04), stored knowledge (Phase 1 of FR-05), language, tone, delivery fee and instructions (Phase 1 of FR-07), and Owner/Staff permissions (FR-43). The restricted database and private routes cover part of NFR-08. The 360 px Edge run and local restore support parts of NFR-12 and NFR-15. The later-phase assistant and order behavior and full staged SRS acceptance still need their own tests. [Main SRS](<../Plugent Main SRS by Team Pointfex.md>)
 
-## Remaining scope
+## Local Phase 1 completion work
 
-Finish item editing and archiving, variants, private images, four additional templates, full 360 px and integration checks, production import retention, restore and release rehearsal. Complete the cold development Compose check and carry remaining branding and channel setup links into their assigned cleanup rows. Orion deferred the independent Gate 1 check until Phase 1 is fully complete. This branch is `pramit/phase1-catalogue` and remains local.
+The catalogue now has item editing, visibility, archiving, variants and authenticated image upload and removal. Archived items stay off the active list, their image bytes are removed and their SKU stays reserved. The six setup templates offer starting fields, default tone, workflow guidance and sample replies. All six generated files passed a real Rails/PostgreSQL API import with Bangla text and digits. The catalogue, details, setup and import screens share the English/Bangla selector on Catalogue.
+
+A source build using the production Dockerfile passed, stamped its source commit, reported Community Edition, excluded the enterprise directory and included the original license. A fresh PostgreSQL install showed forced row-level security on all seven Plugent tables. The restricted role had no bypass or role-creation privilege. For the local signup rehearsal, enable account signup in Installation Config after the schema load. The installer seeds the native setting to false, which can take precedence over the environment variable. Two synthetic owners confirmed their accounts through local mail, created inboxes and conversations, reset passwords and were refused access to the other shop's native records.
+
+The real API passed stale product and variant updates, image type and size validation, private reads and foreign and anonymous denial, removal, archiving and reserved SKU behavior. A real Sidekiq worker trimmed an expired CSV payload, kept the tombstone, removed a very old preview and preserved a current one. Two concurrent confirmations through separate PostgreSQL connections returned one receipt. When a manual save competed with an import for the same SKU, one write won and the losing import left no partial rows. RuboCop found no offenses in 30 Plugent Ruby files. The frontend formatter, lint and two Vue component checks passed. The three focused Hub and version-job RSpec cases passed. These are local tests with synthetic data.
+
+Edge completed the fashion shop at desktop width and the service business at 360 px, with saved setup, stale-tab rejection, Bangla knowledge, CSV preview and confirmation, and receipt recovery after refresh. The Owner saved a variant and private image, changed visibility, switched the screen to Bangla and archived a separate item through the UI. Staff could read permitted catalogue images and had no edit actions. The browser recorded zero attempted external hosts. Application containers used an internal-only network. Windows Excel opened the downloaded CSV, edited a Bangla product and saved a UTF-8 CSV that imported with the original name, colour, price and stock.
+
+The normal test Compose image also built successfully and reported the supplied source SHA. The final production-style image was built from `6555a8c13944299f07f95d044c052f5393c66733`, with image ID `sha256:1094e784349e5afc5da257a764c8527cc843638579a7eec4de11004ae991143d` and migration `20261208194726`. In a separate local project, recovery took 19 seconds to a native attachment read. The restored app also served the expected private image bytes to its Owner and denied foreign and anonymous requests. On the recovered copy, the older Stage 6 image passed health and a database read before the current image was restarted. The rehearsal changed neither the live application database schema nor its deployment. Small synthetic data on a local disk gives no production recovery time or backup frequency guarantee.
+
+The cold development build was stopped while compiling native gRPC after the machine ran low on memory. A separate production rebuild stalled with both local stacks running, and passed after Docker Desktop recovered and those stacks were stopped for the build. The full repository test suite and the fresh cold development Compose build remain unverified in this run.
+
+### Rehearse a local restore
+
+1. Use a separate Compose project, loopback ports, database and Redis namespace. Start PostgreSQL, Redis and the local mailbox. Prepare a fresh database with the tested CE image and verify the migration version and runtime grants.
+2. Pause writes in the synthetic source environment. Capture a PostgreSQL custom-format dump and a separate archive of `/app/storage` for native attachments. Keep both artifacts outside Git. Resume source services.
+3. Restore the dump into a new empty database with the appropriate migration owner and runtime role already present. Restore native attachments to the rehearsal volume. The SQL dump also contains the private Plugent catalogue images.
+4. Boot Rails and Sidekiq against the recovered database and isolated queue. Sign in as the Owner, open a restored product, compare image bytes, and verify an anonymous session and an Owner of another shop cannot load it. Read a restored native attachment, record elapsed time and keep the source database available.
+
+### Team release evidence
+
+The local candidate keeps bounded image bytes in PostgreSQL. A and B review that storage decision, backup retention and staging capacity. A chooses and verifies HTTPS staging, owns the release decision and records approvals. B verifies the restricted role and recovery in staging. C signs off role, catalogue and import behavior. D signs off the browser matrix. Staged rollback, production-scale recovery targets and additional browsers/devices remain open. Screenshots or test results from Orion's PC cannot provide independent evidence. Orion asked to defer the independent Gate 1 check until Phase 1 is fully complete. This branch is `pramit/phase1-catalogue` and remains local.

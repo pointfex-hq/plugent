@@ -83,7 +83,7 @@ This is the Word plan's **target**, assuming four members available throughout. 
 
 | ID | Lead | Needs | Deliverable and receiver |
 | --- | --- | --- | --- |
-| P1-10 | B | P1-06, P1-09 | Variant/item constraints and media service with private read and cleanup. C owns API wrappers, item edit/hide/remove and readiness response. D gets authorized media client behavior. |
+| P1-10 | B | P1-06, P1-09 | Variant/item constraints and media service with private read and cleanup. Review the local candidate's bounded PostgreSQL image storage before release. C owns API wrappers, item edit/hide/remove and readiness response. D gets authorized media client behavior. |
 | P1-11 | A | Gate 1 contract | Six documented template definitions and Excel-ready sample files validated with C/D. C exposes definitions and D renders them. This can start in Wave 1. |
 | P1-12 | C | P1-06, P1-09, Gate 1 contract | Knowledge/settings and wizard state, revision handling and backend auth. D integrates these as soon as each endpoint is available. |
 | P1-13 | C | P1-07, P1-09, P1-11, final SKU/template contract | Import template/preview/confirm with replay and concurrent conflict evidence. B reviews transactional writes. A supplies raw and edge-case fixture CSVs. D owns preview and recovery screens. |
