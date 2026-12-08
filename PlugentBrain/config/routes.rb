@@ -56,6 +56,11 @@ Rails.application.routes.draw do
         end
 
         scope module: :accounts do
+          namespace :plugent do
+            get 'catalogue', to: 'catalogue#index'
+            post 'catalogue', to: 'catalogue#create'
+          end
+
           if ChatwootApp.enterprise?
             resources :monitors, only: [:index, :show, :create, :update, :destroy] do
               collection do

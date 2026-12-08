@@ -9,6 +9,7 @@ class Plugent::CatalogueItem < ApplicationRecord
   validates :kind, inclusion: { in: %w[product service] }
   validates :name, presence: true, length: { maximum: 255 }
   validates :sku, length: { maximum: 80 }, allow_nil: true
+  validates :normalized_sku, length: { maximum: 240 }, allow_nil: true
   validates :price_mode, inclusion: { in: %w[fixed quote] }
   validates :price_bdt, numericality: { greater_than_or_equal_to: 0 }, if: -> { price_mode == 'fixed' }
   validates :price_bdt, absence: true, if: -> { price_mode == 'quote' }

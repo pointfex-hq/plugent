@@ -26,6 +26,14 @@
 # en:
   plugent:
     catalogue:
+      errors:
+        authentication_required: "Sign in to open the catalogue."
+        account_not_found: "This catalogue is unavailable."
+        owner_required: "Only the shop owner can add items."
+        account_pending_deletion: "This shop is scheduled for deletion."
+        invalid_cursor: "Refresh the catalogue to load the first page."
+        invalid_fields: "Check the highlighted catalogue fields."
+        duplicate_sku: "This shop already has an item with that SKU."
       deletion_paused: "This account has a Plugent catalogue. Contact the installation administrator before deleting it."
 #   'true': 'foo'
 #
