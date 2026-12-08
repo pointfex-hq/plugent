@@ -24,6 +24,12 @@
 # Instead, surround them with single quotes.
 #
 # en:
+#   'true': 'foo'
+#
+# To learn more, please read the Rails Internationalization guide
+# available at https://guides.rubyonrails.org/i18n.html.
+
+en:
   plugent:
     catalogue:
       errors:
@@ -44,12 +50,6 @@
         record_not_found: "This record is unavailable."
         duplicate_sku: "This shop already has an item with that SKU."
       deletion_paused: "This account has a Plugent catalogue. Contact the installation administrator before deleting it."
-#   'true': 'foo'
-#
-# To learn more, please read the Rails Internationalization guide
-# available at https://guides.rubyonrails.org/i18n.html.
-
-en:
   instagram:
     no_accounts: 'No Instagram accounts were shared. Connect again and select an Instagram professional account.'
     connection_expired: 'This Instagram connection has expired. Please start again.'
