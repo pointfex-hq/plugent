@@ -21,11 +21,7 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::BaseController
     return catalogue_error(:unprocessable_entity, 'invalid_cursor', ['cursor']) unless valid_cursor?(cursor)
 
     payload = ::Plugent::ShopContext.with(account_id: params[:account_id], actor: current_user) do |account|
-      scope = ::Plugent::CatalogueItem.where(account_id: account.id).where.not(status: 'archived')
-      scope = scope.where(id: (cursor.to_i + 1)..) if cursor
-      items = scope.order(:id).limit(PAGE_SIZE + 1).to_a
-      page = items.first(PAGE_SIZE)
-      { data: page.map { |item| serialize_item(item) }, meta: { next_cursor: items.size > PAGE_SIZE ? page.last.id.to_s : nil } }
+      catalogue_page(account, cursor)
     end
     render json: payload
   end
@@ -52,21 +48,36 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::BaseController
     catalogue_error(:unauthorized, 'authentication_required')
   end
 
+  def catalogue_page(account, cursor)
+    scope = ::Plugent::CatalogueItem.where(account_id: account.id).where.not(status: 'archived')
+    scope = scope.where(id: (cursor.to_i + 1)..) if cursor
+    items = scope.order(:id).limit(PAGE_SIZE + 1).to_a
+    page = items.first(PAGE_SIZE)
+    next_cursor = page.last.id.to_s if items.size > PAGE_SIZE
+
+    { data: page.map { |item| serialize_item(item) }, meta: { next_cursor: next_cursor } }
+  end
+
   def valid_cursor?(cursor)
-    cursor.nil? || (cursor.is_a?(String) && CURSOR.match?(cursor) && cursor.to_i < 2**63 - 1)
+    cursor.nil? || (cursor.is_a?(String) && CURSOR.match?(cursor) && cursor.to_i < ((2**63) - 1))
   end
 
   def invalid_item_fields(attributes)
-    unexpected = attributes.keys - ITEM_FIELDS
-    return ['request'] if unexpected.any?
+    return ['request'] if (attributes.keys - ITEM_FIELDS).any?
 
     errors = %w[kind name price_mode].reject { |field| attributes[field].is_a?(String) }
     errors << 'sku' unless attributes['sku'].nil? || attributes['sku'].is_a?(String)
-    amount = attributes['price_bdt']
-    errors << 'price_bdt' unless amount.nil? || (amount.is_a?(String) && AMOUNT.match?(amount))
-    stock = attributes['stock']
-    errors << 'stock' unless stock.nil? || (stock.is_a?(Integer) && stock.between?(0, 2_147_483_647))
+    errors << 'price_bdt' unless valid_amount?(attributes['price_bdt'])
+    errors << 'stock' unless valid_stock?(attributes['stock'])
     errors
+  end
+
+  def valid_amount?(amount)
+    amount.nil? || (amount.is_a?(String) && AMOUNT.match?(amount))
+  end
+
+  def valid_stock?(stock)
+    stock.nil? || (stock.is_a?(Integer) && stock.between?(0, 2_147_483_647))
   end
 
   def serialize_item(item)

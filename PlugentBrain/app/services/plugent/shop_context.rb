@@ -22,12 +22,18 @@ class Plugent::ShopContext
 
   def self.resolve_account(account_id, actor_id, write)
     account = Account.where(status: :active).lock(write ? 'FOR UPDATE' : 'FOR SHARE').find_by(id: account_id)
-    membership = account&.account_users&.lock('FOR SHARE')&.find_by(user_id: actor_id)
-    raise MissingMembership unless membership && (membership.administrator? || membership.agent?)
-    raise WriteDenied if write && !membership.administrator?
-    raise DeletionPending if write && account.custom_attributes['marked_for_deletion_at'].present?
+    raise MissingMembership unless account
 
+    membership = account.account_users.lock('FOR SHARE').find_by(user_id: actor_id)
+    raise MissingMembership unless membership&.role.in?(%w[administrator agent])
+
+    require_write_access(account, membership) if write
     account
+  end
+
+  def self.require_write_access(account, membership)
+    raise WriteDenied unless membership.administrator?
+    raise DeletionPending if account.custom_attributes['marked_for_deletion_at'].present?
   end
 
   def self.set_local(connection, key, value)
@@ -36,5 +42,5 @@ class Plugent::ShopContext
     connection.select_value(Arel::SelectManager.new.project(call))
   end
 
-  private_class_method :resolve_account, :set_local
+  private_class_method :resolve_account, :require_write_access, :set_local
 end
