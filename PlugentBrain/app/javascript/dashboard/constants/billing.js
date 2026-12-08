@@ -36,5 +36,5 @@ export const formatCurrencyAmount = (amount, code, options = {}) => {
 
 // External legal and compliance resources linked from the billing page.
 export const LEGAL_COMPLIANCE_LINKS = {
-  TRUST_CENTER_URL: 'https://trust.chatwoot.com',
+  TRUST_CENTER_URL: '/plugent-help.html',
 };

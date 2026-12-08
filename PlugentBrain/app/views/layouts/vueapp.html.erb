@@ -56,7 +56,7 @@
       }
       window.errorLoggingConfig = '<%= ENV.fetch('SENTRY_FRONTEND_DSN', '') || ENV.fetch('SENTRY_DSN', '') %>'
     </script>
-    <% if @global_config['CLOUD_ANALYTICS_TOKEN'].present? %>
+    <% if ENV['PLUGENT_DISABLE_HOSTED_SERVICES'] != 'true' && @global_config['CLOUD_ANALYTICS_TOKEN'].present? %>
     <script>
       window.analyticsConfig = {
         token: '<%= @global_config['CLOUD_ANALYTICS_TOKEN'] %>',

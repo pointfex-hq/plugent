@@ -2,6 +2,8 @@ class Account::BrandingEnrichmentJob < ApplicationJob
   queue_as :low
 
   def perform(account_id, email)
+    return if ENV['PLUGENT_DISABLE_HOSTED_SERVICES'] == 'true'
+
     result = WebsiteBrandingService.new(email).perform
     if result.blank?
       Rails.logger.info "[BrandingEnrichment] Enrichment failed for account=#{account_id} email=#{email}"

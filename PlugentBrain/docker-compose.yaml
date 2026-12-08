@@ -6,6 +6,7 @@ services:
       context: .
       dockerfile: ./docker/Dockerfile
       args:
+        PLUGENT_REVISION: ${PLUGENT_REVISION:-}
         BUNDLE_WITHOUT: ''
         EXECJS_RUNTIME: 'Node'
         RAILS_ENV: 'development'

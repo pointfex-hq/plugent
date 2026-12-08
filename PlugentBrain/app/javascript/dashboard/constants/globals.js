@@ -40,9 +40,9 @@ export default {
     CONDENSED: 'condensed',
     EXPANDED: 'expanded',
   },
-  DOCS_URL: 'https://www.chatwoot.com/docs/product/',
+  DOCS_URL: '/plugent-help.html',
   HELP_CENTER_DOCS_URL:
-    'https://www.chatwoot.com/docs/product/others/help-center',
+    '/plugent-help.html',
   TESTIMONIAL_URL:
     '/plugent-testimonials.json',
   WHATSAPP_EMBEDDED_SIGNUP_DOCS_URL:

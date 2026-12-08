@@ -2,6 +2,7 @@ class Avatar::AvatarFromGravatarJob < ApplicationJob
   queue_as :purgable
 
   def perform(avatarable, email)
+    return if ENV['PLUGENT_DISABLE_HOSTED_SERVICES'] == 'true'
     return if GlobalConfigService.load('DISABLE_GRAVATAR', '').present?
     return if email.blank?
     return if avatarable.avatar_url.present?

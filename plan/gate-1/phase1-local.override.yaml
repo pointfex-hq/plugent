@@ -1,0 +1,15 @@
+# Use with the source image and loopback overrides on a separate local project.
+x-plugent-local: &plugent-local
+  DISABLE_ENTERPRISE: "true"
+  PLUGENT_DISABLE_HOSTED_SERVICES: "true"
+  SENTRY_DSN: ""
+  SENTRY_FRONTEND_DSN: ""
+  MAILER_SENDER_EMAIL: Plugent <no-reply@example.test>
+
+services:
+  migrate:
+    environment: *plugent-local
+  rails:
+    environment: *plugent-local
+  sidekiq:
+    environment: *plugent-local
