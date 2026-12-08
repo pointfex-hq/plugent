@@ -18,6 +18,10 @@ module ActiveRecord
             stream.puts "  require_relative 'plugent/catalogue_schema_v1'"
             stream.puts '  PlugentCatalogueSchemaV1.install(connection, force: :cascade)'
           end
+          if @connection.data_source_exists?('plugent.setup_profiles')
+            stream.puts "  require_relative 'plugent/setup_schema_v1'"
+            stream.puts '  PlugentSetupSchemaV1.install(connection, force: :cascade)'
+          end
           super
         end
 

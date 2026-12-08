@@ -57,6 +57,10 @@ Rails.application.routes.draw do
 
         scope module: :accounts do
           namespace :plugent do
+            resource :setup, only: [:show, :update], controller: 'setup'
+            get 'templates', to: 'setup#templates'
+            resource :settings, only: [:show, :update], controller: 'settings'
+            resources :knowledge, only: [:index, :create, :update], controller: 'knowledge'
             get 'catalogue', to: 'catalogue#index'
             post 'catalogue', to: 'catalogue#create'
           end

@@ -618,6 +618,13 @@ const menuItems = computed(() => {
         ]
       : []),
     {
+      name: 'Plugent Setup',
+      label: t('PLUGENT_SETUP.title'),
+      icon: 'i-lucide-list-checks',
+      to: accountScopedRoute('plugent_setup'),
+      activeOn: ['plugent_setup'],
+    },
+    {
       name: 'Plugent Catalogue',
       label: t('PLUGENT_CATALOGUE.title'),
       icon: 'i-lucide-package',

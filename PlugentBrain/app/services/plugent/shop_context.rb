@@ -5,13 +5,13 @@ class Plugent::ShopContext
   class WriteDenied < StandardError; end
   class DeletionPending < StandardError; end
 
-  def self.with(account_id:, actor:, write: false)
+  def self.with(account_id:, actor:, write: false, owner: false)
     Account.connection_pool.with_connection do |connection|
       raise 'Plugent shop context requires a top-level transaction' if connection.transaction_open?
 
       Account.uncached do
         Account.transaction do
-          account = resolve_account(account_id, actor.id, write)
+          account = resolve_account(account_id, actor.id, write, owner)
           set_local(connection, 'plugent.account_id', account.id)
           set_local(connection, 'plugent.actor_id', actor.id)
           yield account
@@ -20,13 +20,18 @@ class Plugent::ShopContext
     end
   end
 
-  def self.resolve_account(account_id, actor_id, write)
+  def self.mark_data_started!(account)
+    account.update!(plugent_catalogue_started: true) unless account.plugent_catalogue_started?
+  end
+
+  def self.resolve_account(account_id, actor_id, write, owner)
     account = Account.where(status: :active).lock(write ? 'FOR UPDATE' : 'FOR SHARE').find_by(id: account_id)
     raise MissingMembership unless account
 
     membership = account.account_users.lock('FOR SHARE').find_by(user_id: actor_id)
     raise MissingMembership unless membership&.role.in?(%w[administrator agent])
 
+    raise WriteDenied if owner && !membership.administrator?
     require_write_access(account, membership) if write
     account
   end

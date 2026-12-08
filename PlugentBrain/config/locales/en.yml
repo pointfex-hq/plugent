@@ -33,6 +33,8 @@
         account_pending_deletion: "This shop is scheduled for deletion."
         invalid_cursor: "Refresh the catalogue to load the first page."
         invalid_fields: "Check the highlighted catalogue fields."
+        stale_revision: "This was changed in another tab. Reload and try again."
+        record_not_found: "This record is unavailable."
         duplicate_sku: "This shop already has an item with that SKU."
       deletion_paused: "This account has a Plugent catalogue. Contact the installation administrator before deleting it."
 #   'true': 'foo'

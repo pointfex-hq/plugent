@@ -1,0 +1,238 @@
+<script setup>
+import { onBeforeUnmount, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import Button from 'dashboard/components-next/button/Button.vue';
+import { useAccount } from 'dashboard/composables/useAccount';
+import { createWorkspaceRecord, getWorkspace, updateWorkspace } from './workspaceApi';
+
+const { t } = useI18n();
+const { accountId, accountScopedRoute } = useAccount();
+const profile = ref(null);
+const settings = ref(null);
+const templates = ref([]);
+const entries = ref([]);
+const nextKnowledgeCursor = ref(null);
+const templateKey = ref('');
+const errorMessage = ref('');
+const saved = ref(false);
+const loading = ref(true);
+const working = ref(false);
+const emptyEntry = () => ({ kind: 'faq', title: '', body: '', active: true });
+const entry = ref(emptyEntry());
+let generation = 0;
+
+const fieldClass = 'w-full rounded-lg border border-n-weak bg-n-solid-1 px-3 py-2 text-n-slate-12';
+const kinds = ['faq', 'policy', 'hours', 'delivery', 'other'];
+const selectedTemplate = key => templates.value.find(template => template.key === key);
+
+function showError(error) {
+  errorMessage.value = error.response?.data?.error?.message || t('PLUGENT_SETUP.requestFailed');
+}
+
+async function load() {
+  const shop = accountId.value;
+  const request = ++generation;
+  loading.value = true;
+  working.value = false;
+  saved.value = false;
+  errorMessage.value = '';
+  profile.value = null;
+  settings.value = null;
+  templates.value = [];
+  entries.value = [];
+  nextKnowledgeCursor.value = null;
+  entry.value = emptyEntry();
+
+  try {
+    const [setup, available, preferences, knowledge] = await Promise.all(
+      ['setup', 'templates', 'settings', 'knowledge'].map(path => getWorkspace(shop, path))
+    );
+    if (request !== generation) return;
+    profile.value = setup.data.data;
+    templates.value = available.data.data;
+    templateKey.value = profile.value.template_key || '';
+    settings.value = preferences.data.data;
+    entries.value = knowledge.data.data;
+    nextKnowledgeCursor.value = knowledge.data.meta.next_cursor;
+  } catch (error) {
+    if (request === generation) showError(error);
+  } finally {
+    if (request === generation) loading.value = false;
+  }
+}
+
+async function save(action) {
+  if (working.value) return;
+  const shop = accountId.value;
+  const request = generation;
+  const isCurrent = () => request === generation;
+  working.value = true;
+  errorMessage.value = '';
+  saved.value = false;
+  try {
+    await action(shop, isCurrent);
+    if (isCurrent()) saved.value = true;
+  } catch (error) {
+    if (isCurrent()) showError(error);
+  } finally {
+    if (isCurrent()) working.value = false;
+  }
+}
+
+const goTo = (step, completed = false) =>
+  save(async (shop, isCurrent) => {
+    const { data } = await updateWorkspace(shop, 'setup', {
+      revision: profile.value.revision,
+      template_key: templateKey.value,
+      step,
+      completed,
+    });
+    if (!isCurrent()) return;
+    profile.value = data.data;
+    if (!settings.value.revision) {
+      settings.value.tone = selectedTemplate(profile.value.template_key).tone;
+    }
+  });
+
+const saveSettings = () =>
+  save(async (shop, isCurrent) => {
+    const { data } = await updateWorkspace(shop, 'settings', settings.value);
+    if (isCurrent()) settings.value = data.data;
+  });
+
+const saveEntry = () =>
+  save(async (shop, isCurrent) => {
+    const { id, ...fields } = entry.value;
+    const { data } = id
+      ? await updateWorkspace(shop, `knowledge/${id}`, fields)
+      : await createWorkspaceRecord(shop, 'knowledge', fields);
+    if (!isCurrent()) return;
+    entries.value = id
+      ? entries.value.map(item => (item.id === id ? data.data : item))
+      : [...entries.value, data.data];
+    entry.value = emptyEntry();
+  });
+
+const loadMore = () =>
+  save(async (shop, isCurrent) => {
+    const { data } = await getWorkspace(shop, 'knowledge', { params: { cursor: nextKnowledgeCursor.value } });
+    if (!isCurrent()) return;
+    const rows = data.data.filter(item => !entries.value.some(row => row.id === item.id));
+    entries.value = [...entries.value, ...rows];
+    nextKnowledgeCursor.value = data.meta.next_cursor;
+  });
+
+watch(accountId, load, { immediate: true, flush: 'sync' });
+onBeforeUnmount(() => { generation += 1; });
+</script>
+
+<template>
+  <main class="flex-1 overflow-auto bg-n-background px-4 py-6 md:px-8">
+    <div class="mx-auto max-w-3xl space-y-6">
+      <header>
+        <h1 class="text-2xl font-semibold text-n-slate-12">{{ t('PLUGENT_SETUP.title') }}</h1>
+        <p v-if="profile" class="mt-1 text-sm text-n-slate-11">{{ t('PLUGENT_SETUP.progress', { step: profile.step }) }}</p>
+      </header>
+      <p v-if="loading" role="status">{{ t('PLUGENT_SETUP.loading') }}</p>
+      <div v-if="errorMessage" class="flex flex-wrap items-center gap-3">
+        <p role="alert" class="text-sm text-n-ruby-11">{{ errorMessage }}</p>
+        <Button type="button" variant="ghost" :label="t('PLUGENT_SETUP.reload')" @click="load" />
+      </div>
+      <p v-if="saved" role="status" class="text-sm text-n-slate-11">{{ t('PLUGENT_SETUP.saved') }}</p>
+
+      <section v-if="profile" class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4">
+        <template v-if="profile.step === 1">
+          <h2 class="font-semibold">{{ t('PLUGENT_SETUP.template') }}</h2>
+          <form class="space-y-4" @submit.prevent="goTo(2)">
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.businessType') }}
+              <select v-model="templateKey" :class="fieldClass" required>
+                <option value="" disabled>{{ t('PLUGENT_SETUP.selectTemplate') }}</option>
+                <option v-for="item in templates" :key="item.key" :value="item.key">{{ t(`PLUGENT_SETUP.${item.key}`) }}</option>
+              </select>
+            </label>
+            <div v-if="selectedTemplate(templateKey)" class="space-y-1 text-sm">
+              <p>{{ t('PLUGENT_SETUP.fields') }} {{ selectedTemplate(templateKey).fields.map(field => t(`PLUGENT_SETUP.${field}`)).join(', ') }}</p>
+              <p>{{ selectedTemplate(templateKey).sample_reply }}</p>
+            </div>
+            <Button type="submit" :disabled="working" :label="t('PLUGENT_SETUP.continue')" />
+          </form>
+        </template>
+
+        <template v-else-if="profile.step === 2">
+          <h2 class="font-semibold">{{ t('PLUGENT_SETUP.settings') }}</h2>
+          <form class="grid gap-4" @submit.prevent="saveSettings">
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.language') }}
+              <select v-model="settings.language" :class="fieldClass"><option value="en">English</option><option value="bn" lang="bn">বাংলা</option></select>
+            </label>
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.tone') }}
+              <select v-model="settings.tone" :class="fieldClass">
+                <option value="friendly">{{ t('PLUGENT_SETUP.friendly') }}</option>
+                <option value="professional">{{ t('PLUGENT_SETUP.professional') }}</option>
+              </select>
+            </label>
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.deliveryFee') }}
+              <input v-model="settings.delivery_fee_bdt" :class="fieldClass" inputmode="decimal" pattern="[0-9]{1,10}([.][0-9]{1,2})?" required />
+            </label>
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.instructions') }}
+              <textarea v-model="settings.instructions" :class="fieldClass" rows="3" maxlength="4000" />
+            </label>
+            <Button type="submit" :disabled="working" :label="t('PLUGENT_SETUP.saveSettings')" />
+          </form>
+          <Button type="button" :disabled="working || !settings.revision" :label="t('PLUGENT_SETUP.continue')" @click="goTo(3)" />
+        </template>
+
+        <template v-else-if="profile.step === 3">
+          <h2 class="font-semibold">{{ t('PLUGENT_SETUP.catalogueAndKnowledge') }}</h2>
+          <RouterLink class="text-n-brand underline" :to="accountScopedRoute('plugent_catalogue')">{{ t('PLUGENT_SETUP.openCatalogue') }}</RouterLink>
+          <form class="grid gap-4" @submit.prevent="saveEntry">
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.entryKind') }}
+              <select v-model="entry.kind" :class="fieldClass">
+                <option v-for="kind in kinds" :key="kind" :value="kind">{{ t(`PLUGENT_SETUP.${kind}`) }}</option>
+              </select>
+            </label>
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.entryTitle') }}
+              <input v-model="entry.title" :class="fieldClass" maxlength="200" required />
+            </label>
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.entryBody') }}
+              <textarea v-model="entry.body" :class="fieldClass" rows="4" maxlength="8000" required />
+            </label>
+            <label class="flex items-center gap-2">
+              <input v-model="entry.active" type="checkbox" />
+              {{ t('PLUGENT_SETUP.active') }}
+            </label>
+            <div class="flex gap-2">
+              <Button type="submit" :disabled="working" :label="t('PLUGENT_SETUP.saveEntry')" />
+              <Button v-if="entry.id" type="button" variant="ghost" :label="t('PLUGENT_SETUP.cancelEdit')" @click="entry = emptyEntry()" />
+            </div>
+          </form>
+          <ul v-if="entries.length" class="divide-y divide-n-weak">
+            <li v-for="item in entries" :key="item.id" class="flex items-center justify-between gap-3 py-2">
+              <span>{{ item.title }} · {{ t(item.active ? 'PLUGENT_SETUP.active' : 'PLUGENT_SETUP.inactive') }}</span>
+              <Button type="button" variant="ghost" :disabled="working" :label="t('PLUGENT_SETUP.editEntry')" @click="entry = { ...item }" />
+            </li>
+          </ul>
+          <Button v-if="nextKnowledgeCursor" type="button" variant="ghost" :disabled="working" :label="t('PLUGENT_SETUP.loadMore')" @click="loadMore" />
+          <p class="text-sm text-n-slate-11">{{ t('PLUGENT_SETUP.readiness') }}</p>
+          <Button type="button" :disabled="working" :label="t('PLUGENT_SETUP.continue')" @click="goTo(4)" />
+        </template>
+
+        <template v-else>
+          <h2 class="font-semibold">{{ t('PLUGENT_SETUP.review') }}</h2>
+          <p>{{ t('PLUGENT_SETUP.future') }}</p>
+          <p v-if="profile.completed" role="status">{{ t('PLUGENT_SETUP.completed') }}</p>
+          <Button v-else type="button" :disabled="working" :label="t('PLUGENT_SETUP.finish')" @click="goTo(4, true)" />
+        </template>
+
+        <Button v-if="profile.step > 1" type="button" variant="ghost" :disabled="working" :label="t('PLUGENT_SETUP.back')" @click="goTo(profile.step - 1)" />
+      </section>
+    </div>
+  </main>
+</template>
