@@ -618,6 +618,13 @@ const menuItems = computed(() => {
         ]
       : []),
     {
+      name: 'Plugent Catalogue',
+      label: t('PLUGENT_CATALOGUE.title'),
+      icon: 'i-lucide-package',
+      to: accountScopedRoute('plugent_catalogue'),
+      activeOn: ['plugent_catalogue'],
+    },
+    {
       name: 'Contacts',
       label: t('SIDEBAR.CONTACTS'),
       icon: 'i-lucide-contact',

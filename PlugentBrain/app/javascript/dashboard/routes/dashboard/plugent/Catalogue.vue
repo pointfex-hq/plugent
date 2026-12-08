@@ -1,0 +1,257 @@
+<script setup>
+import { onBeforeUnmount, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import Button from 'dashboard/components-next/button/Button.vue';
+import { useAccount } from 'dashboard/composables/useAccount';
+import { useAdmin } from 'dashboard/composables/useAdmin';
+import en from 'dashboard/i18n/locale/en/plugentCatalogue.json';
+import bn from './bn.json';
+import { addCatalogueItem, listCatalogue } from './catalogueApi';
+
+const { accountId } = useAccount();
+const { isAdmin } = useAdmin();
+const { t, te, locale } = useI18n({
+  inheritLocale: false,
+  locale: 'en',
+  fallbackLocale: 'en',
+  messages: { en, bn },
+});
+
+const emptyForm = () => ({
+  kind: 'product',
+  name: '',
+  sku: '',
+  price_mode: 'fixed',
+  price_bdt: '',
+  stock: '',
+});
+
+const items = ref([]);
+const nextCursor = ref(null);
+const form = ref(emptyForm());
+const listError = ref('');
+const saveError = ref('');
+const saved = ref(false);
+const loading = ref(false);
+const saving = ref(false);
+let generation = 0;
+
+function errorKey(error) {
+  const code = error.response?.data?.error?.code;
+  const key = `PLUGENT_CATALOGUE.errors.${code}`;
+  return te(key) ? key : 'PLUGENT_CATALOGUE.errors.unavailable';
+}
+
+async function refresh(cursor = null) {
+  const shop = accountId.value;
+  const requestGeneration = generation;
+  loading.value = true;
+  listError.value = '';
+
+  try {
+    const { data } = await listCatalogue(shop, cursor);
+    if (requestGeneration !== generation) return;
+    items.value = cursor ? [...items.value, ...data.data] : data.data;
+    nextCursor.value = data.meta.next_cursor;
+  } catch (error) {
+    if (requestGeneration === generation) listError.value = errorKey(error);
+  } finally {
+    if (requestGeneration === generation) loading.value = false;
+  }
+}
+
+async function save() {
+  if (!isAdmin.value || saving.value) return;
+
+  const shop = accountId.value;
+  const requestGeneration = generation;
+  const { kind, name, sku, price_mode, price_bdt, stock } = form.value;
+  saving.value = true;
+  saveError.value = '';
+  saved.value = false;
+  try {
+    await addCatalogueItem(shop, {
+      kind,
+      name: name.trim(),
+      sku: sku.trim() || null,
+      price_mode,
+      price_bdt: price_mode === 'fixed' ? price_bdt.trim() : null,
+      stock: stock === '' ? null : Number(stock),
+    });
+    if (requestGeneration !== generation) return;
+    form.value = emptyForm();
+    saved.value = true;
+    await refresh();
+  } catch (error) {
+    if (requestGeneration === generation) saveError.value = errorKey(error);
+  } finally {
+    if (requestGeneration === generation) saving.value = false;
+  }
+}
+
+watch(
+  accountId,
+  () => {
+    generation += 1;
+    items.value = [];
+    nextCursor.value = null;
+    form.value = emptyForm();
+    saveError.value = '';
+    saved.value = false;
+    saving.value = false;
+    refresh();
+  },
+  { immediate: true, flush: 'sync' }
+);
+
+onBeforeUnmount(() => {
+  generation += 1;
+});
+
+const fieldClass =
+  'w-full rounded-lg border border-n-weak bg-n-solid-1 px-3 py-2 text-n-slate-12';
+</script>
+
+<template>
+  <main class="flex-1 overflow-auto bg-n-background px-4 py-6 md:px-8">
+    <div class="mx-auto max-w-5xl space-y-6">
+      <header class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-semibold text-n-slate-12">
+            {{ t('PLUGENT_CATALOGUE.title') }}
+          </h1>
+          <p class="mt-1 text-sm text-n-slate-11">
+            {{ t('PLUGENT_CATALOGUE.description') }}
+          </p>
+        </div>
+        <label class="grid gap-1 text-sm text-n-slate-11">
+          {{ t('PLUGENT_CATALOGUE.language') }}
+          <select v-model="locale" :class="fieldClass">
+            <option value="en">English</option>
+            <option value="bn" lang="bn">বাংলা</option>
+          </select>
+        </label>
+      </header>
+
+      <form
+        v-if="isAdmin"
+        class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        @submit.prevent="save"
+      >
+        <h2 class="text-base font-semibold text-n-slate-12">
+          {{ t('PLUGENT_CATALOGUE.newItem') }}
+        </h2>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <label class="grid gap-1 text-sm text-n-slate-11">
+            {{ t('PLUGENT_CATALOGUE.name') }}
+            <input v-model="form.name" :class="fieldClass" required maxlength="255" />
+          </label>
+          <label class="grid gap-1 text-sm text-n-slate-11">
+            {{ t('PLUGENT_CATALOGUE.sku') }}
+            <input v-model="form.sku" :class="fieldClass" maxlength="80" />
+          </label>
+          <label class="grid gap-1 text-sm text-n-slate-11">
+            {{ t('PLUGENT_CATALOGUE.kind') }}
+            <select v-model="form.kind" :class="fieldClass">
+              <option value="product">{{ t('PLUGENT_CATALOGUE.product') }}</option>
+              <option value="service">{{ t('PLUGENT_CATALOGUE.service') }}</option>
+            </select>
+          </label>
+          <label class="grid gap-1 text-sm text-n-slate-11">
+            {{ t('PLUGENT_CATALOGUE.priceMode') }}
+            <select v-model="form.price_mode" :class="fieldClass">
+              <option value="fixed">{{ t('PLUGENT_CATALOGUE.fixed') }}</option>
+              <option value="quote">{{ t('PLUGENT_CATALOGUE.quote') }}</option>
+            </select>
+          </label>
+          <label
+            v-if="form.price_mode === 'fixed'"
+            class="grid gap-1 text-sm text-n-slate-11"
+          >
+            {{ t('PLUGENT_CATALOGUE.price') }}
+            <input
+              v-model="form.price_bdt"
+              :class="fieldClass"
+              inputmode="decimal"
+              pattern="[0-9]{1,10}([.][0-9]{1,2})?"
+              required
+            />
+          </label>
+          <label class="grid gap-1 text-sm text-n-slate-11">
+            {{ t('PLUGENT_CATALOGUE.stock') }}
+            <input
+              v-model="form.stock"
+              :class="fieldClass"
+              inputmode="numeric"
+              pattern="[0-9]{1,10}"
+            />
+          </label>
+        </div>
+        <Button
+          type="submit"
+          :label="t('PLUGENT_CATALOGUE.save')"
+          :is-loading="saving"
+          :disabled="saving"
+        />
+        <p v-if="saveError" role="alert" class="text-sm text-n-ruby-11">
+          {{ t(saveError) }}
+        </p>
+        <p v-if="saved" role="status" class="text-sm text-n-slate-11">
+          {{ t('PLUGENT_CATALOGUE.saved') }}
+        </p>
+      </form>
+      <p v-else class="text-sm text-n-slate-11">
+        {{ t('PLUGENT_CATALOGUE.readonly') }}
+      </p>
+
+      <section class="overflow-x-auto rounded-xl border border-n-weak bg-n-solid-1">
+        <p v-if="listError" role="alert" class="p-4 text-sm text-n-ruby-11">
+          {{ t(listError) }}
+          <Button
+            variant="ghost"
+            :label="t('PLUGENT_CATALOGUE.retry')"
+            @click="refresh()"
+          />
+        </p>
+        <p v-if="loading" role="status" class="p-4 text-sm text-n-slate-11">
+          {{ t('PLUGENT_CATALOGUE.loading') }}
+        </p>
+        <p
+          v-if="!items.length && !loading && !listError"
+          class="p-4 text-sm text-n-slate-11"
+        >
+          {{ t('PLUGENT_CATALOGUE.empty') }}
+        </p>
+        <table v-if="items.length" class="w-full text-sm text-n-slate-12">
+          <thead class="border-b border-n-weak text-n-slate-11">
+            <tr>
+              <th scope="col" class="px-4 py-3 text-start">{{ t('PLUGENT_CATALOGUE.name') }}</th>
+              <th scope="col" class="px-4 py-3 text-start">{{ t('PLUGENT_CATALOGUE.kind') }}</th>
+              <th scope="col" class="px-4 py-3 text-start">{{ t('PLUGENT_CATALOGUE.price') }}</th>
+              <th scope="col" class="px-4 py-3 text-start">{{ t('PLUGENT_CATALOGUE.stock') }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-n-weak">
+            <tr v-for="item in items" :key="item.id">
+              <td class="px-4 py-3">
+                {{ item.name }}
+                <span v-if="item.sku" class="block text-xs text-n-slate-11">{{ item.sku }}</span>
+              </td>
+              <td class="px-4 py-3">{{ t(`PLUGENT_CATALOGUE.${item.kind}`) }}</td>
+              <td class="px-4 py-3">{{ item.price_bdt ?? t('PLUGENT_CATALOGUE.quote') }}</td>
+              <td class="px-4 py-3">{{ item.stock ?? t('PLUGENT_CATALOGUE.untracked') }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <Button
+          v-if="nextCursor"
+          class="m-3"
+          variant="ghost"
+          :label="t('PLUGENT_CATALOGUE.more')"
+          :disabled="loading"
+          @click="refresh(nextCursor)"
+        />
+      </section>
+    </div>
+  </main>
+</template>
