@@ -139,13 +139,13 @@ describe('LegalComplianceCard', () => {
     expect(findButton(wrapper, 'Sign DPA')).toBeUndefined();
   });
 
-  it('opens the Trust Center in a new tab', async () => {
+  it('opens local Plugent help in a new tab', async () => {
     const wrapper = await mountComponent();
 
     await findButton(wrapper, 'Trust Center').trigger('click');
 
     expect(window.open).toHaveBeenCalledWith(
-      'https://trust.chatwoot.com',
+      '/plugent-help.html',
       '_blank',
       'noopener,noreferrer'
     );
