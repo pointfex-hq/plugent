@@ -4,6 +4,7 @@ RSpec.describe WebsiteBrandingService do
   describe '#perform' do
     let(:email) { 'user@example.com' }
     let(:url) { 'https://example.com' }
+    let(:dns) { instance_double(Resolv::DNS, getresources: []) }
     let(:html_body) do
       <<~HTML
         <html lang="en">
@@ -38,6 +39,9 @@ RSpec.describe WebsiteBrandingService do
     end
 
     before do
+      allow(Resolv).to receive(:getaddresses).with('example.com').and_return(['93.184.216.34'])
+      allow(Resolv::DNS).to receive(:open).and_yield(dns)
+      allow(dns).to receive(:timeouts=).with(5)
       stub_request(:get, url).to_return(status: 200, body: html_body, headers: { 'content-type' => 'text/html' })
     end
 
