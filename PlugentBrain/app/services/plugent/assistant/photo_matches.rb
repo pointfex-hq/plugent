@@ -2,15 +2,20 @@
 
 module Plugent::Assistant
   class PhotoMatches
-    MIN_SIMILARITY = 0.80
+    MIN_SIMILARITY = 0.77
+    CORROBORATED_MIN_SIMILARITY = 0.67
     CLOSE_GAP = 0.04
     MAX_CARDS = 3
 
     REPLIES = {
-      'bn' => ['ছবির সঙ্গে মিল আছে। কোন পণ্যটি খুঁজছেন?', 'নিশ্চিত মিল পাইনি। পরিষ্কার ছবি, নাম বা পণ্য কোড পাঠান।'],
-      'banglish' => ['Chobir sathe mil ache. Kon product ta khujchen?', 'Nishchit mil pai nai. Clear chobi, naam ba SKU pathan.'],
-      'mixed' => ['ছবির সঙ্গে মিল আছে। কোন product খুঁজছেন?', 'নিশ্চিত মিল পাইনি। পরিষ্কার ছবি, নাম বা SKU পাঠান।'],
-      'en' => ['I found possible matches. Which item do you mean?', 'I couldn’t find a reliable match. Send a clearer photo, name, or SKU.']
+      'bn' => ['ছবির সঙ্গে মিল আছে। কোন পণ্যটি খুঁজছেন?',
+               'নিশ্চিত মিল পাইনি। ছবির কোন পণ্যটি খুঁজছেন? নাম, কোড বা কাছ থেকে তোলা ছবি পাঠান।'],
+      'banglish' => ['Chobir sathe mil ache. Kon product ta khujchen?',
+                     'Nishchit mil pai nai. Chobir kon product ta khujchen? Naam, SKU ba close-up pathan.'],
+      'mixed' => ['ছবির সঙ্গে মিল আছে। কোন product খুঁজছেন?',
+                  'নিশ্চিত মিল পাইনি। ছবির কোন product খুঁজছেন? নাম, SKU বা কাছের ছবি পাঠান।'],
+      'en' => ['I found possible matches. Which item do you mean?',
+               'I couldn’t find a reliable match. Which item in the photo do you mean? Send its name, SKU, or a closer photo.']
     }.freeze
     LIMIT_REPLIES = {
       'bn' => 'এখন আর ছবি খোঁজা যাচ্ছে না। পণ্যের নাম বা কোড লিখুন।',
@@ -36,7 +41,7 @@ module Plugent::Assistant
                    sources: [], cards: [] }
         end
 
-        cards = ranked_cards(@encoder.call(bytes))
+        cards = ranked_cards(@encoder.query(bytes), PhotoColourHint.from_caption(text))
       end
       { outcome: cards.empty? ? 'clarify' : 'answer', reason_code: cards.empty? ? 'photo_no_match' : 'photo_candidates',
         language: language, reply_text: labels.fetch(cards.empty? ? 1 : 0), cards: cards, sources: cards.map { |entry| entry.fetch(:source) } }
@@ -71,25 +76,42 @@ module Plugent::Assistant
       end
     end
 
-    def ranked_cards(vector)
+    def ranked_cards(vectors, requested_colour)
       in_shop do
-        ids = eligible_items.select(:id)
-        candidates = Plugent::CatalogueImage.where(account_id: @account_id, catalogue_item_id: ids, photo_embedding_version: PhotoEncoder::VERSION)
-                                           .nearest_neighbors(:photo_embedding, vector, distance: 'cosine').limit(4 * MAX_CARDS)
-        distance = candidates.select_values.last
-        candidates = candidates.reselect(:id, :catalogue_item_id, distance).map { |row| [row.id, row.catalogue_item_id, row.neighbor_distance.to_f] }
-        eligible_cards(candidates)
+        scope = Plugent::CatalogueImage.where(account_id: @account_id, catalogue_item_id: eligible_items.select(:id),
+                                              photo_embedding_version: PhotoEncoder::VERSION)
+        candidates = vectors.flat_map { |vector| nearest_references(scope, vector) }
+                            .sort_by { |image_id, item_id, distance| [distance, item_id, image_id] }
+        records = eligible_items.where(id: candidates.map(&:second)).index_by(&:id)
+        eligible_cards(candidates, records, requested_colour)
       end
     end
 
-    def eligible_cards(candidates)
-      ranked = candidates.uniq { |(_, item_id, _)| item_id }.select { |(_, _, distance)| 1 - distance >= MIN_SIMILARITY }
+    def nearest_references(scope, vector)
+      query = scope.nearest_neighbors(:photo_embedding, vector, distance: 'cosine').limit(4 * MAX_CARDS)
+      query.reselect(:id, :catalogue_item_id, query.select_values.last).map do |row|
+        [row.id, row.catalogue_item_id, row.neighbor_distance.to_f]
+      end
+    end
+
+    def eligible_cards(candidates, records, requested_colour)
+      ranked = candidates.uniq(&:second).select do |(_, item_id, distance)|
+        item = records[item_id]
+        item && acceptable?(item, requested_colour, 1 - distance)
+      end
       return [] if ranked.empty?
 
       best = ranked.first.last
       shortlist = ranked.take_while { |(_, _, distance)| distance - best <= CLOSE_GAP }.first(MAX_CARDS)
-      records = eligible_items.where(id: shortlist.map(&:second)).index_by(&:id)
-      shortlist.filter_map { |image_id, item_id, _| card(records[item_id], image_id) if records[item_id] }
+      shortlist.map { |image_id, item_id, _| card(records.fetch(item_id), image_id) }
+    end
+
+    def acceptable?(item, requested_colour, similarity)
+      recorded = PhotoColourHint.from_catalogue(item.custom_fields['colour']) if requested_colour
+      return similarity >= MIN_SIMILARITY unless recorded
+      return false if recorded != requested_colour
+
+      similarity >= CORROBORATED_MIN_SIMILARITY
     end
 
     def eligible_items

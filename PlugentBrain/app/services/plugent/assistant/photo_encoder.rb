@@ -5,6 +5,7 @@ require 'net/http'
 module Plugent::Assistant
   class PhotoEncoder
     VERSION = 'clip-vit-b32-e8518f8b-center-v1'
+    MAX_QUERY_VIEWS = 10
     class Unavailable < StandardError; end
 
     def self.configured?
@@ -12,9 +13,26 @@ module Plugent::Assistant
     end
 
     def call(bytes)
+      vector = fetch_embeddings(bytes, query: false)['embedding']
+      raise Unavailable unless valid_vector?(vector)
+
+      vector
+    end
+
+    def query(bytes)
+      vectors = fetch_embeddings(bytes, query: true)['embeddings']
+      raise Unavailable unless vectors.is_a?(Array) && vectors.size.between?(1, MAX_QUERY_VIEWS) && vectors.all? { |vector| valid_vector?(vector) }
+
+      vectors
+    end
+
+    private
+
+    def fetch_embeddings(bytes, query:)
       uri = URI.parse(ENV.fetch('PLUGENT_PHOTO_ENCODER_URL', ''))
       raise Unavailable unless uri.is_a?(URI::HTTP) && uri.host && uri.userinfo.nil?
 
+      uri.path = "#{uri.path.delete_suffix('/')}/query" if query
       request = Net::HTTP::Post.new(uri, 'Content-Type' => 'image/webp')
       request.body = bytes
       http = Net::HTTP.new(uri.host, uri.port, nil)
@@ -24,18 +42,16 @@ module Plugent::Assistant
       http.read_timeout = 8
       http.max_retries = 0
       response = http.request(request)
-      raise Unavailable unless response.is_a?(Net::HTTPOK) && response.body.bytesize <= 16.kilobytes
+      limit = (query ? MAX_QUERY_VIEWS : 1) * 16.kilobytes
+      raise Unavailable unless response.is_a?(Net::HTTPOK) && response.body.bytesize <= limit
 
       payload = JSON.parse(response.body)
-      vector = payload['embedding']
-      raise Unavailable unless payload['version'] == VERSION && valid_vector?(vector)
+      raise Unavailable unless payload.is_a?(Hash) && payload['version'] == VERSION
 
-      vector
+      payload
     rescue JSON::ParserError, URI::InvalidURIError, IOError, SystemCallError, SocketError, Timeout::Error, OpenSSL::SSL::SSLError
       raise Unavailable
     end
-
-    private
 
     def valid_vector?(vector)
       vector.is_a?(Array) && vector.length == 512 &&

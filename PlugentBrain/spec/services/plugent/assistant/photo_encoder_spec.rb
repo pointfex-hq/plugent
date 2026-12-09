@@ -37,4 +37,16 @@ RSpec.describe Plugent::Assistant::PhotoEncoder do
 
     expect { described_class.new.call(image) }.to raise_error(described_class::Unavailable)
   end
+
+  it 'accepts several normalized query views without changing the reference endpoint' do
+    stub_request(:post, "#{endpoint}/query").to_return(body: { version: version, embeddings: [valid_vector, valid_vector] }.to_json)
+
+    expect(described_class.new.query(image)).to eq([valid_vector, valid_vector])
+  end
+
+  it 'rejects an oversized set of query views' do
+    stub_request(:post, "#{endpoint}/query").to_return(body: { version: version, embeddings: Array.new(11, valid_vector) }.to_json)
+
+    expect { described_class.new.query(image) }.to raise_error(described_class::Unavailable)
+  end
 end

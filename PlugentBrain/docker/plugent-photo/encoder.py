@@ -30,20 +30,43 @@ def load_model():
     return ort.InferenceSession(filename, options, providers=["CPUExecutionProvider"])
 
 
-def encode(body, model):
+def image_for(body):
     with Image.open(io.BytesIO(body), formats=["WEBP"]) as image:
         if image.width * image.height > Image.MAX_IMAGE_PIXELS or image.n_frames != 1:
             raise ValueError("Unsupported image dimensions or frame count")
-        width, height = image.size
-        side = min(width, height)
-        left = (width - side) / 2
-        top = (height - side) / 2
-        cropped = image.convert("RGB").resize(
-            (SIZE, SIZE), Image.Resampling.BICUBIC, box=(left, top, left + side, top + side)
-        )
-        pixels = (np.asarray(cropped, dtype=np.float32) / 255 - MEAN) / STD
+        return image.convert("RGB")
+
+
+def embed(image, box, model):
+    resized = image.resize((SIZE, SIZE), Image.Resampling.BICUBIC, box=box)
+    pixels = (np.asarray(resized, dtype=np.float32) / 255 - MEAN) / STD
     vector = model.run(["image_embeds"], {"pixel_values": pixels.transpose(2, 0, 1)[None]})[0][0]
     return (vector / np.linalg.norm(vector)).tolist()
+
+
+def center_box(image):
+    width, height = image.size
+    side = min(width, height)
+    left = (width - side) / 2
+    top = (height - side) / 2
+    return left, top, left + side, top + side
+
+
+def encode(body, model):
+    image = image_for(body)
+    return embed(image, center_box(image), model)
+
+
+def encode_query(body, model):
+    image = image_for(body)
+    width, height = image.size
+    side = max(1, round(min(width, height) * 0.65))
+    boxes = [center_box(image)]
+    for y in (0, 0.5, 1):
+        for x in (0, 0.5, 1):
+            left, top = round((width - side) * x), round((height - side) * y)
+            boxes.append((left, top, left + side, top + side))
+    return [embed(image, box, model) for box in dict.fromkeys(boxes)]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -52,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
 
     def do_POST(self):
-        if self.path != "/embed":
+        if self.path not in ("/embed", "/embed/query"):
             self.send_error(404)
             return
         try:
@@ -60,11 +83,15 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= MAX_BYTES or self.headers.get_content_type() != "image/webp":
                 self.send_error(400)
                 return
-            result = encode(self.rfile.read(length), self.server.model)
+            body = self.rfile.read(length)
+            if self.path == "/embed/query":
+                result = {"embeddings": encode_query(body, self.server.model)}
+            else:
+                result = {"embedding": encode(body, self.server.model)}
         except (ValueError, OSError, socket.timeout, Image.DecompressionBombError, UnidentifiedImageError):
             self.send_error(422)
             return
-        data = json.dumps({"version": VERSION, "embedding": result}, allow_nan=False).encode()
+        data = json.dumps({"version": VERSION, **result}, allow_nan=False).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
