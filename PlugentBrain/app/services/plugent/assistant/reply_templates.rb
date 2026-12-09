@@ -37,8 +37,9 @@ module Plugent::Assistant
       options = options || {}
       dictionary = words(language)
       attributes = options.map { |key, value| "#{key == 'size' ? value : dictionary.fetch(key.to_sym, key)} #{key == 'size' ? dictionary[:size] : value}" }
-      if language == 'banglish' && options['color']
-        attributes = [options.fetch('color'), *attributes.reject { |value| value.start_with?('color ') }]
+      if %w[banglish en].include?(language) && options['color']
+        colour = options.fetch('color')
+        attributes = [colour, *attributes.reject { |value| value.start_with?("#{dictionary.fetch(:color)} ") }]
       end
       ([name(item, language)] + attributes).join(' ')
     end
@@ -62,6 +63,61 @@ module Plugent::Assistant
       context = area.present? ? format(dictionary.fetch(:area), name: area) : ''
       reply = format(dictionary.fetch(:fee), area: context, price: taka(value))
       reply.sub(/\A[a-z]/) { |char| char.upcase }
+    end
+
+    def list_intro(language, count, intent)
+      return words(language).fetch(:compare) if intent == 'compare'
+
+      if intent == 'category_search'
+        return { 'bn' => 'কাছাকাছি পাওয়া যায়: ', 'mixed' => 'কাছাকাছি পাওয়া যায়: ',
+                 'banglish' => 'Kachakachi paben: ', 'en' => 'Closest available: ' }.fetch(language)
+      end
+      return words(language).fetch(:matches) if count > 1
+
+      { 'bn' => 'এই পণ্যটি দেখতে পারেন: ', 'mixed' => 'এই পণ্যটি দেখতে পারেন: ',
+        'banglish' => 'Ei option-ta dekhte paren: ', 'en' => 'Here is an available option: ' }.fetch(language)
+    end
+
+    def price_difference(language, cheaper, amount, equal)
+      return { 'bn' => 'দুটির দাম সমান', 'mixed' => 'দুটির দাম সমান',
+               'banglish' => 'Duitor daam shoman', 'en' => 'Both cost the same' }.fetch(language) if equal
+
+      case language
+      when 'banglish' then "#{cheaper} #{amount} kom"
+      when 'en' then "#{cheaper} costs #{amount} less"
+      else "#{cheaper} #{amount} কম"
+      end
+    end
+
+    def item_unavailable(language, item, reason)
+      lang = language == 'mixed' ? 'bn' : language
+      detail = {
+        'item_option_unavailable' => ['এই সাইজ বা রঙটির তথ্য তালিকায় নেই', 'Ei size ba color-er info catalogue-e nei', 'The requested size or colour is not listed'],
+        'item_stock_unavailable' => ['বর্তমান স্টকের সংখ্যা দেওয়া নেই', 'Ekhonkar stock-er shonkha deya nei', 'The current stock count is not listed'],
+        'item_price_unavailable' => ['এই বিকল্পের দাম দেওয়া নেই', 'Ei option-er dam deya nei', 'The price for this option is not listed']
+      }.fetch(reason).fetch(%w[bn banglish en].index(lang))
+      "#{item} — #{detail}#{lang == 'bn' ? '।' : '.'}"
+    end
+
+    def disclosure(language, shop_name)
+      name = shop_name.to_s.squish
+      return if name.blank?
+
+      { 'bn' => "আমি #{name}-এর এআই সহকারী।",
+        'mixed' => "আমি #{name}-এর এআই সহকারী।",
+        'banglish' => "Ami #{name}-er AI assistant.",
+        'en' => "I’m the AI assistant for #{name}." }.fetch(language)
+    end
+
+    def next_step(language)
+      { 'bn' => 'আর কিছু জানতে চাইলে বলুন।', 'mixed' => 'আর কিছু জানতে চাইলে বলুন।',
+        'banglish' => 'Aro kichu jante chaile bolben.', 'en' => 'Ask me if you’d like another detail.' }.fetch(language)
+    end
+
+    def finish_sentence(text, language)
+      return text unless %w[bn mixed].include?(language)
+
+      text.sub(/[.?!।]?\z/, '।')
     end
 
     def missing(language, sku)

@@ -5,6 +5,7 @@ module Plugent::Assistant
     LIMIT = 5
     VARIANT_LIMIT = 12
     QUERY_LIMIT = 120
+    RELATED_CATEGORY = { 'coats' => 'jackets', 'jackets' => 'coats' }.freeze
 
     def initialize(account_id:, actor:)
       @account_id = account_id
@@ -45,6 +46,15 @@ module Plugent::Assistant
 
     def sales_rows(route, account_id, available)
       case route[:intent]
+      when 'category_search'
+        exact = lexical_items(available, route.fetch(:lexical))
+        return exact if exact.any?
+
+        category = route.fetch(:category)
+        related = RELATED_CATEGORY[category]
+        available.where(category: [category, related].compact)
+                 .order(Arel.sql(available.klass.sanitize_sql_array(['CASE WHEN category = ? THEN 0 ELSE 1 END', category])), :price_bdt, :id)
+                 .limit(LIMIT)
       when 'budget'
         return unless route[:limit] && route[:category]
 
@@ -106,16 +116,24 @@ module Plugent::Assistant
       candidates = scope.where(terms.map { |word| contains(name, word) }.reduce(&:or)).order(:id).limit(51).to_a
       return [] if candidates.size > 50
 
-      candidates.select do |item|
+      exact = matching_names(candidates, words)
+      return exact.take(LIMIT) if exact.any?
+
+      modifiers = /\A(?:size|সাইজ|xs|s|m|l|xl|xxl|black|white|navy|red|blue|কালো|সাদা|লাল|নীল)\z/
+      matching_names(candidates, words.reject { |word| modifiers.match?(word) }).take(LIMIT)
+    end
+
+    def matching_names(items, words)
+      items.select do |item|
         item.name.unicode_normalize(:nfkc).downcase.split('/').any? do |name_part|
           phrase = words_for_phrase(name_part)
           phrase.any? && words.each_cons(phrase.length).any? { |window| window == phrase }
         end
-      end.take(LIMIT)
+      end
     end
 
     def words_for_phrase(text)
-      text.scan(/[\p{L}\p{M}\p{N}]+/).map { |word| word.sub(/ের\z/, '') }
+      text.scan(/[\p{L}\p{M}\p{N}]+/).map { |word| word.sub(/(?:ের|টার|টির|টা|টি|গুলো)\z/, '') }
     end
 
     def catalogue_facts(account_id, items)

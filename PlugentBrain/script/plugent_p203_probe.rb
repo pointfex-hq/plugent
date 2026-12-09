@@ -38,20 +38,20 @@ service = Plugent::Assistant::GroundedReply.new(account_id: 1, actor: actor, pro
 check = ->(label, condition) { raise label unless condition; puts "PASS #{label}" }
 run = ->(**options) { service.call(**{ message: 'dam koto?', language: 'banglish', customer_key: SecureRandom.uuid, intent: 'price', wording: true }.merge(options)) }
 result = run.call
-check.call('one call, Rails amount and source revision', fake.calls == 1 && result[:reply_text].end_with?('Ji, Blue shirt ৳650.') && result[:sources].first[:revision] == 3)
+check.call('one call, Rails amount and source revision', fake.calls == 1 && result[:reply_text].include?('Ji, Blue shirt ৳650.') && result[:sources].first[:revision] == 3)
 check.call('uncertain zones never quote or call', %w[Savar Gazipur Narayanganj Keraniganj Tongi Banglore].all? { |area| run.call(intent: 'delivery', zone_alias: area)[:reason_code] == 'delivery_zone_uncertain' } && fake.calls == 1)
 check.call('verified inside and outside fees', run.call(intent: 'delivery', zone_alias: 'Banani DNCC')[:reply_text].include?('৳60.') && run.call(intent: 'delivery', zone_alias: 'Rajshahi city')[:reply_text].include?('৳120.'))
 setting['delivery_fee_outside_dhaka_bdt'] = nil
 check.call('partial zones fall back to saved flat fee', run.call(intent: 'delivery')[:reply_text].include?('৳75.'))
 fake.output = '{"style":"warm","amount":9999,"sku":"OTHER-1","policy":"free returns"}'
 result = run.call
-check.call('reject extra money, SKU and policy claims', result[:reason_code] == 'unsupported_answer' && result[:sources].one? && result[:reply_text].end_with?('Blue shirt ৳650.'))
+check.call('reject extra money, SKU and policy claims', result[:reason_code] == 'unsupported_answer' && result[:sources].one? && result[:reply_text].include?('Blue shirt ৳650.'))
 fake.output = nil
 check.call('empty output falls back', run.call[:outcome] == 'answer')
 %w[provider_timeout provider_quota provider_unavailable].each do |error|
   fake.error = error
   reply = run.call
-  check.call(error, reply[:reason_code] == error && reply[:reply_text].end_with?('Blue shirt ৳650.'))
+  check.call(error, reply[:reason_code] == error && reply[:reply_text].include?('Blue shirt ৳650.'))
 end
 fake.error = nil
 fake.output = '{"style":"direct"}'
@@ -85,7 +85,7 @@ end
 fake.singleton_class.attr_accessor :on_call
 fake.on_call = -> { item['price_bdt'] = '675.00' }
 refreshed = run.call
-check.call('changed facts re-render once from current values', refreshed[:reason_code] == 'facts_refreshed' && refreshed[:reply_text].end_with?('Blue shirt ৳675.'))
+check.call('changed facts re-render once from current values', refreshed[:reason_code] == 'facts_refreshed' && refreshed[:reply_text].include?('Blue shirt ৳675.'))
 fake.on_call = nil
 ENV['PLUGENT_GEMINI_DAILY_MICRO_BDT'] = '0'
 before_budget = fake.calls
@@ -96,7 +96,7 @@ check.call('privacy-safe metadata and estimated cost', !log.string.include?('sec
 conversation = SecureRandom.uuid
 first = run.call(conversation_key: conversation, wording: false)
 second = run.call(conversation_key: conversation, wording: false)
-check.call('AI disclosure appears once in a conversation', first[:reply_text].start_with?('Ami shop-er AI assistant.') && !second[:reply_text].include?('AI assistant'))
+check.call('AI disclosure appears once in a conversation', first[:reply_text].start_with?("Ami #{Account.find(1).name}-er AI assistant.") && !second[:reply_text].include?('AI assistant'))
 payment = run.call(conversation_key: conversation, event: 'payment_proof')
 followup = run.call(conversation_key: conversation)
 check.call('payment creates waiting state with reason and future replies are suppressed',

@@ -2,7 +2,7 @@
 
 module Plugent::Assistant
   class GroundedReply
-    HANDOFF = /refund|complaint|human|manager|broken|damaged|trx\s?id|transaction\s?id|payment proof|paid via|বিকাশ|নগদ|রিফান্ড|অভিযোগ|মানুষের সাথে|ট্রানজেকশন|টাকা পাঠিয়েছি|bkash|nagad|manusher sathe|tk pathaisi|taka pathaisi|ferot|টাকা ফেরত চাই|পেমেন্ট|real person|unacceptable|faltu kaj/i
+    HANDOFF = /refund|complaint|human|manager|broken|damaged|trx\s?id|transaction\s?id|payment proof|paid via|বিকাশ|নগদ|রিফান্ড|অভিযোগ|মানুষের সাথে|ট্রানজেকশন|টাকা পাঠিয়েছি|bkash|nagad|manusher sathe|tk pathaisi|taka pathaisi|ferot|টাকা ফেরত চাই|পেমেন্ট|real person|talk to (?:someone real|a person|an agent)|speak (?:to|with) (?:someone real|a person|an agent)|technician (?:never showed|did not show)|unacceptable|faltu kaj/i
     PAYMENT = /trx\s?id|txn\s?id|transaction\s?id|payment proof|payment screenshot|paid via|বিকাশ|নগদ|ট্রানজেকশন|টাকা পাঠি[য়য়]েছি|bkash|nagad|tk pathaisi|taka pathaisi/i
     DISCLOSURE = { 'bn' => 'আমি দোকানের এআই সহকারী।', 'banglish' => 'Ami shop-er AI assistant.',
                    'en' => 'I’m the shop’s AI assistant.', 'mixed' => 'আমি shop-এর AI assistant।' }.freeze
@@ -66,7 +66,7 @@ module Plugent::Assistant
     # Context values are issued by Rails after validating the conversation and shop.
     def call(message:, customer_key:, event: 'text', context: {}, wording: false, synthetic_extraction: false,
              language: nil, conversation_key: customer_key, intent: nil, query: nil, item_id: nil, variant_id: nil, zone_alias: nil)
-      Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) { nil }
+      shop_name = Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true, &:name)
       router = Router.new
       language = router.language_for(message) unless LANGUAGES.include?(language)
       labels = FALLBACK.fetch(language)
@@ -78,6 +78,7 @@ module Plugent::Assistant
       return complete(run, started, 'suppressed', 'invalid_conversation_scope', nil) unless conversation_key.is_a?(String) && conversation_key.bytesize.between?(1, 200)
 
       run[:conversation_key] = conversation_key
+      run[:shop_name] = shop_name
       if (waiting_reason = @state.waiting_reason(@account_id, conversation_key))
         run[:handoff] = { state: 'waiting_for_human', reason: waiting_reason }
         return complete(run, started, 'suppressed', 'waiting_for_human', nil)
@@ -94,8 +95,9 @@ module Plugent::Assistant
                 router.call(message, context: context)
               end
       run[:intent] = route[:intent]
-      digit_style = /[০-৯]/.match?(message) || (language == 'bn' && !/[0-9]/.match?(message))
-      if %w[budget cheaper compare].include?(route[:intent])
+      digit = message[/[0-9০-৯]/]
+      digit_style = digit ? /[০-৯]/.match?(digit) : /[\u0985-\u09B9]/.match?(message)
+      if %w[budget cheaper compare category_search].include?(route[:intent])
         return sales_reply(run, started, route, language, digit_style)
       end
       forced = local_route(route[:intent], language)
@@ -130,11 +132,14 @@ module Plugent::Assistant
       rows = @retrieval.sales(route)
       dictionary = ReplyTemplates.words(language)
       if rows.nil?
-        question = if route[:intent] == 'budget'
-                     { 'bn' => 'কোন পণ্য খুঁজছেন আর বাজেট কত?', 'mixed' => 'কোন পণ্য খুঁজছেন আর budget কত?',
-                       'banglish' => 'Kon product khujchen, ar budget koto?', 'en' => 'What product and maximum price do you have in mind?' }.fetch(language)
-                   else
+        question = if route[:intent] != 'budget'
                      missing_text('price', language, true)
+                   elsif route[:category]
+                     { 'bn' => 'সর্বোচ্চ বাজেটটা অঙ্কে লিখবেন।', 'mixed' => 'সর্বোচ্চ বাজেটটা অঙ্কে লিখবেন।',
+                       'banglish' => 'Maximum budget-ta digit-e bolben?', 'en' => 'What is your maximum budget in digits?' }.fetch(language)
+                   else
+                     { 'bn' => 'কোন পণ্য খুঁজছেন, সেটি একটু বলবেন।', 'mixed' => 'কোন পণ্য খুঁজছেন, সেটি একটু বলবেন।',
+                       'banglish' => 'Kon product khujchen, ektu bolben?', 'en' => 'Which product should I check first?' }.fetch(language)
                    end
         return complete(run, started, 'clarify', 'sales_context_needed', question)
       end
@@ -167,17 +172,16 @@ module Plugent::Assistant
                   'en' => 'Nothing fits that budget. The lowest-priced option is ',
                   'mixed' => 'Budget-এর মধ্যে কিছু নেই। সবচেয়ে কম দামের পণ্যটি: ' }.fetch(language)
       else
-        intro = dictionary.fetch(comparison ? :compare : :matches)
+        intro = ReplyTemplates.list_intro(language, rows.length, route[:intent])
       end
       if comparison
         gap = (BigDecimal(rows[0].fetch('price_bdt')) - BigDecimal(rows[1].fetch('price_bdt'))).abs
         value = ReplyTemplates.taka(Plugent::Money.format(gap))
         value = value.tr('0-9', '০১২৩৪৫৬৭৮৯') if local_digits
-        gap_label = { 'bn' => 'দামের পার্থক্য', 'mixed' => 'দামের পার্থক্য',
-                      'banglish' => 'Daamer parthokko', 'en' => 'Price difference' }.fetch(language)
-        lines << "#{gap_label} #{value}"
+        cheaper = rows.min_by { |row| BigDecimal(row.fetch('price_bdt')) }
+        lines << ReplyTemplates.price_difference(language, ReplyTemplates.name(cheaper, language), value, gap.zero?)
       end
-      reply = intro + lines.join('. ') + (%w[bn mixed].include?(language) ? '।' : '.')
+      reply = intro + lines.join(' · ') + (%w[bn mixed].include?(language) ? '।' : '.')
       complete(run, started, 'answer', 'grounded_sales', reply, refs)
     end
 
@@ -238,6 +242,13 @@ module Plugent::Assistant
           return complete(run, started, 'would_handoff', 'delivery_zone_unresolved', text)
         end
         return complete(run, started, 'clarify', 'delivery_zone_uncertain', labels[1])
+      end
+      if selected.is_a?(Hash)
+        item = selected.fetch(:item)
+        name = ReplyTemplates.name(item, language)
+        reason = selected.fetch(:reason)
+        reply = ReplyTemplates.item_unavailable(language, name, reason)
+        return complete(run, started, 'no_match', reason, reply, [source('item', item, name, 'name')])
       end
       unless selected
         if %w[price stock variant_price variant_stock].include?(route[:intent]) && !route[:query] && !route[:item_id] && !route[:named_lookup]
@@ -321,16 +332,19 @@ module Plugent::Assistant
         }.fetch(language)
         return [source('item', item, labels[0], 'name'), { field: 'name', available: true }, match]
       end
-      variant = intent.start_with?('variant_')
+      options = relevant_variant_options(item, options)
+      variant = intent.start_with?('variant_') || options.present?
       record = variant ? select_variant(item.fetch('variants'), variant_id, options) : item
-      return unless record
+      return { item: item, reason: 'item_option_unavailable' } unless record
 
       field = intent.end_with?('stock') ? 'stock' : 'price_bdt'
       value = record[field]
       source_label = ReplyTemplates.item_label(item, variant ? record['options'] : nil, language)
       ref = source(variant ? 'variant' : 'item', record, source_label, field)
       if value.nil?
-        return unless field == 'price_bdt' && !variant && item['price_mode'] == 'quote'
+        unless field == 'price_bdt' && !variant && item['price_mode'] == 'quote'
+          return { item: item, reason: field == 'stock' ? 'item_stock_unavailable' : 'item_price_unavailable' }
+        end
 
         return [source('item', item, source_label, 'price_mode'), { price_mode: 'quote' }, format(ReplyTemplates.words(language).fetch(:quote), item: ReplyTemplates.name(item, language))]
       end
@@ -338,6 +352,17 @@ module Plugent::Assistant
       ref[:fields_used] += ['name'] unless variant
       ref[:fields_used] += ['options'] if variant
       [ref, { field => value }, ReplyTemplates.item_reply(field, item, record, variant, language)]
+    end
+
+    def relevant_variant_options(item, options)
+      return options if options.blank? || options[:color].blank?
+
+      color = options[:color]
+      colour_in_name = item.fetch('name').split('/').any? do |part|
+        part.downcase.scan(Router::COLORS).any? { |value| Router::COLOR_NAMES.fetch(value, value) == color }
+      end
+      explicit_variant_colours = item.fetch('variants').any? { |variant| variant.fetch('options').key?('color') }
+      colour_in_name && !explicit_variant_colours ? options.except(:color) : options
     end
 
     def select_variant(variants, variant_id, options)
@@ -416,6 +441,7 @@ module Plugent::Assistant
 
     def complete(run, started, outcome, reason, reply, sources = [])
       conversation_key = run.delete(:conversation_key)
+      shop_name = run.delete(:shop_name)
       if reply && conversation_key
         handoff_reason = reason if outcome == 'would_handoff'
         state = @state.apply(@account_id, conversation_key, handoff_reason)
@@ -424,7 +450,13 @@ module Plugent::Assistant
           outcome, reason, reply, sources = ['suppressed', 'waiting_for_human', nil, []]
         else
           run[:handoff] = { state: 'waiting_for_human', reason: handoff_reason } if handoff_reason
-          reply = "#{DISCLOSURE.fetch(run[:language])} #{reply}" if state[:first]
+          language = run.fetch(:language)
+          reply = ReplyTemplates.finish_sentence(reply, language)
+          reply = "#{reply} #{ReplyTemplates.next_step(language)}" if outcome == 'answer'
+          if state[:first]
+            disclosure = ReplyTemplates.disclosure(language, shop_name) || DISCLOSURE.fetch(language)
+            reply = "#{disclosure} #{reply}"
+          end
         end
       end
       run.merge!(outcome: outcome, reason_code: reason, source_refs: sources.map { |ref| ref.except(:label) },

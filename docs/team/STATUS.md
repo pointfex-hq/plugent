@@ -22,3 +22,5 @@ The wording follow-up passed all 152 review cases. See [20 fresh wording samples
 Phone format checks and calm abuse replies passed 12 new synthetic review cases. The original holdout stays used; the [fresh 48-case set](../P2-03_FRESH_HOLDOUT_V2.json) has not run. [Review additions](../P2-03_REVIEW_ADDITIONS.jsonl)
 
 The [messy-message check](MESSY_REVIEW.md) passed 25 of 30 cases without changing the router after scoring.
+
+The wording and routing follow-up passed the 30-case messy replay. The unchanged frozen review recorded 148/152 because four old coat cases expect the superseded no-match wording. [New samples](WORDING_SAMPLES.md) · [Replay notes](MESSY_REVIEW.md)

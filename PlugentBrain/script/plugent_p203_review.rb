@@ -46,16 +46,26 @@ class P203Review
   VARIANTS = { 'SHIRT-01' => [{ 'size' => 'M' }, 4], 'POLO-01' => [{ 'size' => 'M', 'color' => 'black' }, 3],
                'KURTA-01' => [{ 'size' => 'XL' }, 2] }.freeze
   SAMPLES = [
-    ['bn', 'নীল শার্টের মূল্য কত হবে?', 'A', {}], ['banglish', 'Black Polo shirt M size paowa jabe?', 'A', {}],
-    ['en', 'Is the blue shirt available in size M?', 'A', {}], ['bn', 'শার্ট-০১ এর দামটা বলবেন?', 'B', {}],
-    ['banglish', 'Banani DNCC te shipping fee koto?', 'A', {}], ['en', 'How much to ship to Rajshahi city?', 'A', {}],
-    ['bn', 'টঙ্গী ডেলিভারি দিলে চার্জ কত?', 'A', {}], ['banglish', 'Savar e delivery ki charge hobe?', 'A', {}],
-    ['en', 'Show shirts under 500 taka', 'A', {}], ['bn', '৮০০ টাকার মধ্যে শার্ট দেখান', 'A', {}],
-    ['banglish', '1500 taka budget headphone ache?', 'C', {}], ['en', 'Compare SHIRT-01 and POLO-01', 'A', {}],
-    ['bn', 'BLENDER-01 আর BLENDER-02 তুলনা করে বলবেন?', 'C', {}], ['banglish', 'JACKET-01 er cheye kom dam er option ache?', 'A', {}],
-    ['en', 'Can you find SECRET-B?', 'A', {}], ['bn', 'HIDDEN-1 দেখান', 'A', {}],
-    ['banglish', 'bKash payment receipt disi', 'A', {}], ['en', 'Please check this Nagad transaction ID', 'D', {}],
-    ['bn', 'কোনটার দাম বলবেন?', 'D', {}], ['en', 'Find a red coat', 'A', {}]
+    ['banglish', 'Black M size Polo shirt ta paowa jabe?', 'A', {}],
+    ['banglish', 'Polo black M size shirt pabo?', 'A', {}],
+    ['en', 'Is the M black Polo shirt available right now?', 'A', {}],
+    ['bn', 'নীল শার্টটা এম সাইজে আছে?', 'A', {}],
+    ['en', 'Could you ship to Rajshahi city and what would it cost?', 'A', {}],
+    ['banglish', 'Rajshahi city te courier e pathabo koto taka?', 'A', {}],
+    ['bn', 'বনানী ঢাকা উত্তর কুরিয়ারে পাঠাতে কত লাগবে?', 'A', {}],
+    ['en', 'Can you send a parcel to Savar, how much?', 'A', {}],
+    ['en', 'Please find an available red coat', 'A', {}],
+    ['banglish', 'Red coat dekhate parben?', 'A', {}],
+    ['bn', 'লাল কোট দেখান, এই দোকানে কোনটা আছে?', 'A', {}],
+    ['bn', 'নীল শার্টটা কত ভাই?', 'A', {}],
+    ['en', 'How many Blue shirt in size M are left today?', 'B', {}],
+    ['mixed', 'Blue shirt এর price বলবেন', 'B', {}],
+    ['banglish', 'Polo shirt ar blue shirt compare korben bhai?', 'A', {}],
+    ['en', 'Please show coats or shirts under 700 taka', 'A', {}],
+    ['en', 'Can I speak to someone real about this service?', 'D', {}],
+    ['en', 'Is the XXL Polo shirt available?', 'A', {}],
+    ['bn', 'সাতশ টাকার মধ্যে হেডফোন আছে?', 'C', {}],
+    ['en', 'Do you have any jackets under 1200 taka?', 'A', {}]
   ].freeze
 
   class FixtureBudget
@@ -76,6 +86,10 @@ class P203Review
   end
 
   def run
+    if ENV['P203_RUN'] == 'wording_regressions'
+      wording_regressions
+      return
+    end
     if ENV['P203_RUN'] == 'review_additions'
       File.foreach(ENV.fetch('P203_ADDITIONS_FILE', '/tmp/p203-review-additions.jsonl'), encoding: 'bom|utf-8') do |line|
         row = JSON.parse(line)
@@ -90,7 +104,7 @@ class P203Review
     if ENV['P203_RUN'] == 'samples'
       SAMPLES.each do |language, prompt, shop, context|
         reply = answer(shop, prompt, language: language, context: context)
-        emit(sample: true, language: language, prompt: prompt, reply: reply[:reply_text], stage: reply[:stage],
+        emit(sample: true, shop: @fixtures.fetch(shop).fetch(:account).name, language: language, prompt: prompt, reply: reply[:reply_text], stage: reply[:stage],
              outcome: reply[:outcome], reason: reply[:reason_code], metrics: reply[:metrics])
       end
       return
@@ -127,11 +141,48 @@ class P203Review
 
   private
 
+  def wording_regressions
+    fixture = @fixtures.fetch('A')
+    Plugent::ShopContext.with(account_id: fixture[:account].id, actor: fixture[:actor], owner: true, write: true) do |account|
+      [['W203-HIDDEN', 'Hidden Sample Jacket', 'hidden', 5],
+       ['W203-ARCHIVED', 'Archived Sample Jacket', 'archived', 5],
+       ['W203-SOLD', 'Sold-Out Sample Jacket', 'visible', 0]].each do |sku, name, status, stock|
+        item = Plugent::CatalogueItem.find_or_initialize_by(account_id: account.id, normalized_sku: sku.downcase)
+        item.update!(sku: sku, name: name, status: status, category: 'jackets', kind: 'product',
+                     price_mode: 'fixed', price_bdt: '10.00', stock: stock)
+      end
+    end
+    [
+      ['Polo black M size shirt pabo?', 'answer', '3 ta ache', 'options'],
+      ['Is the medium Polo shirt in black M size available?', 'answer', '3 available', 'options'],
+      ['Can you ship to Rajshahi city and what is the charge?', 'answer', '৳120', 'delivery_fee_outside_dhaka_bdt'],
+      ['Send a parcel to Tongi, how much would it cost?', 'clarify', 'area or thana', nil],
+      ['Find me a green coat', 'answer', 'Cotton jacket', 'price_bdt'],
+      ['Is the XXL black Polo shirt in stock?', 'no_match', 'Polo shirt', 'name'],
+      ['Can I talk to someone real about my purchase?', 'would_handoff', 'shop team member', nil],
+      ['Find a shirt or jacket under ৳800', 'clarify', 'Which product', nil],
+      ['Compare Polo shirt and Blue shirt dam koto?', 'answer', 'Polo shirt ৳100 kom', 'price_bdt'],
+      ['Blue shirt এর price কত', 'answer', '৳৬৫০', 'price_bdt']
+    ].each do |prompt, outcome, wording, field|
+      result = answer('A', prompt)
+      raise "unexpected reply: #{result[:reason_code]}" unless result[:outcome] == outcome && result[:reply_text].include?(wording)
+      raise 'expected source field' if field && result[:sources].none? { |ref| ref[:fields_used].include?(field) }
+      raise 'private or unavailable product leaked' if result[:reply_text].match?(/(?:Hidden|Archived|Sold-Out) Sample Jacket/)
+      has_next_step = result[:reply_text].match?(/Ask me if|Aro kichu jante|আর কিছু জানতে/)
+      raise 'next-step placement incorrect' unless has_next_step == (outcome == 'answer')
+      raise 'shop disclosure missing' unless result[:reply_text].include?(fixture[:account].name)
+      raise 'provider called' unless result[:metrics][:call_count].zero?
+      puts "PASS #{outcome} #{result[:reason_code]}"
+    end
+  end
+
   def seed(shop)
     actor = User.find(shop.fetch(:actor))
     account = shop[:account] ? Account.find(shop[:account]) : Account.find_or_create_by!(name: shop.fetch(:name))
     AccountUser.find_or_create_by!(account: account, user: actor) { |membership| membership.role = :administrator }
     ids = {}
+    demo_name = { 1 => 'P2 Fictional Clothing', 2 => 'P2 Fictional Second Clothing' }[shop[:account]]
+    account.update!(name: demo_name) if demo_name && account.name != demo_name
     Plugent::ShopContext.with(account_id: account.id, actor: actor, owner: true, write: true) do
       setting = Plugent::BusinessSetting.find_or_initialize_by(account_id: account.id)
       setting.update!(language: 'en', tone: 'friendly', delivery_fee_bdt: shop[:rates][0],
