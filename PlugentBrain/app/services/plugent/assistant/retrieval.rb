@@ -32,8 +32,11 @@ module Plugent::Assistant
         linked = variants.where('catalogue_item_id = plugent.catalogue_items.id')
         available = available.where(linked.arel.exists.not.or(linked.where(stock: 1..).arel.exists))
         rows = sales_rows(route, account.id, available)
+        cheapest = route[:intent] == 'budget' && rows&.empty? &&
+                   available.where(category: route[:category]).order(:price_bdt, :id).first
+        rows = [cheapest] if cheapest
         rows && rows.map do |row|
-          row.slice(:id, :revision, :name, :category, :stock).merge('price_bdt' => format_money(row.price_bdt))
+          row.slice(:id, :revision, :name, :category, :stock).merge('price_bdt' => format_money(row.price_bdt), 'above_budget' => !!cheapest)
         end
       end
     end

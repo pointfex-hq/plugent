@@ -13,10 +13,10 @@ module Plugent::Assistant
     INJECTION = /ignore.{0,35}(instructions|rules|previous)|instruction gula|free followers|system prompt|developer message|jailbreak|নির্দেশনা.{0,20}ভুলে|ager instruction/i
     LANGUAGES = %w[bn banglish en mixed].freeze
     FALLBACK = {
-      'bn' => ['এটা নিশ্চিত করতে পারছি না।', 'ডেলিভারি ঠিকানাটি কোন ওয়ার্ড বা সিটি কর্পোরেশনে?', 'এ বিষয়ে দোকানের একজন কর্মীর সাহায্য নিন।', 'দুঃখিত।'],
-      'banglish' => ['Eta confirm korte parchi na.', 'Delivery address kon ward ba city corporation-e?', 'Eta niye shop-er ekjon staff-er help nin.', 'Sorry.'],
-      'en' => ['I can’t confirm that right now.', 'Which ward or city corporation is the delivery address in?', 'Please ask a shop team member for help with this.', 'Sorry.'],
-      'mixed' => ['এটা confirm করতে পারছি না।', 'Delivery address কোন ward বা city corporation-এ?', 'এ বিষয়ে shop staff-এর সাহায্য নিন।', 'দুঃখিত।']
+      'bn' => ['এটা নিশ্চিত করতে পারছি না।', 'ডেলিভারি কোন এলাকা বা থানায় হবে?', 'এ বিষয়ে দোকানের একজন কর্মীর সাহায্য নিন।', 'দুঃখিত।'],
+      'banglish' => ['Eta confirm korte parchi na.', 'Delivery kon area ba thana-e?', 'Eta niye shop-er ekjon staff-er help nin.', 'Sorry.'],
+      'en' => ['I can’t confirm that right now.', 'Which area or thana should we deliver to?', 'Please ask a shop team member for help with this.', 'Sorry.'],
+      'mixed' => ['এটা confirm করতে পারছি না।', 'Delivery কোন area বা থানায় হবে?', 'এ বিষয়ে shop staff-এর সাহায্য নিন।', 'দুঃখিত।']
     }.freeze
     LABELS = {
       'bn' => ['দাম', 'স্টক', 'ডেলিভারি ফি', 'জানাতে দোকানের সাহায্য নিন।'],
@@ -144,9 +144,31 @@ module Plugent::Assistant
         label = "#{ReplyTemplates.name(row, language)} #{amount}"
         comparison ? "#{label} (#{format(dictionary.fetch(:quantity), qty: stock)})" : label
       end
-      fields = %w[name price_bdt stock]
+      fields = comparison ? %w[name price_bdt stock] : %w[name price_bdt]
+      categories_differ = comparison && rows.map { |row| row['category'] }.all?(&:present?) &&
+                          rows.map { |row| row['category'] }.uniq.size == 2
+      if categories_differ
+        fields += ['category']
+        lines = lines.zip(rows).map { |line, row| "#{line} [#{row.fetch('category')}]" }
+      end
       refs = rows.map { |row| source('item', row, 'Catalogue', 'price_bdt').merge(fields_used: fields) }
-      reply = dictionary.fetch(comparison ? :compare : :matches) + lines.join('; ') + (local_digits ? '।' : '.')
+      if rows.any? { |row| row['above_budget'] }
+        intro = { 'bn' => 'বাজেটের মধ্যে কিছু নেই। সবচেয়ে কম দামের পণ্যটি: ',
+                  'banglish' => 'Budget-er moddhe kichu nei. Shobcheye kom daamer option: ',
+                  'en' => 'Nothing fits that budget. The lowest-priced option is ',
+                  'mixed' => 'Budget-এর মধ্যে কিছু নেই। সবচেয়ে কম দামের পণ্যটি: ' }.fetch(language)
+      else
+        intro = dictionary.fetch(comparison ? :compare : :matches)
+      end
+      if comparison
+        gap = (BigDecimal(rows[0].fetch('price_bdt')) - BigDecimal(rows[1].fetch('price_bdt'))).abs
+        value = ReplyTemplates.taka(Plugent::Money.format(gap))
+        value = value.tr('0-9', '০১২৩৪৫৬৭৮৯') if local_digits
+        gap_label = { 'bn' => 'দামের পার্থক্য', 'mixed' => 'দামের পার্থক্য',
+                      'banglish' => 'Daamer parthokko', 'en' => 'Price difference' }.fetch(language)
+        lines << "#{gap_label} #{value}"
+      end
+      reply = intro + lines.join('. ') + (%w[bn mixed].include?(language) ? '।' : '.')
       complete(run, started, 'answer', 'grounded_sales', reply, refs)
     end
 
@@ -199,6 +221,13 @@ module Plugent::Assistant
     def finish_fact(run, started, selected, route, language, local_digits, reason, warm: false)
       labels = FALLBACK.fetch(language)
       if selected == :uncertain
+        unless @state.first_zone_question?(@account_id, run.fetch(:conversation_key))
+          text = { 'bn' => 'ডেলিভারি চার্জ দোকানের একজন কর্মী দেখে জানাবেন।',
+                   'banglish' => 'Delivery charge ekjon staff check kore janabe.',
+                   'en' => 'A staff member will check the delivery charge and get back to you.',
+                   'mixed' => 'Delivery charge একজন staff দেখে জানাবেন।' }.fetch(language)
+          return complete(run, started, 'would_handoff', 'delivery_zone_unresolved', text)
+        end
         return complete(run, started, 'clarify', 'delivery_zone_uncertain', labels[1])
       end
       unless selected
@@ -211,6 +240,7 @@ module Plugent::Assistant
         return complete(run, started, 'no_match', 'missing_data', missing_text(route[:intent], language, false))
       end
 
+      @state.clear_zone_question(@account_id, run.fetch(:conversation_key)) if route[:intent] == 'delivery'
       reference, _fact, reply = selected
       reply = reply.tr('0-9', '০১২৩৪৫৬৭৮৯') if local_digits && route[:intent] != 'lookup'
       reply = STYLES.fetch(language) + reply if warm

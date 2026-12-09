@@ -103,3 +103,11 @@ check.call('payment creates waiting state with reason and future replies are sup
            payment[:reply_text] == 'Payment ta ekjon staff check kore janabe.' &&
            payment[:handoff] == { state: 'waiting_for_human', reason: 'payment_proof' } &&
            followup[:reason_code] == 'waiting_for_human' && followup[:reply_text].nil?)
+
+setting['delivery_fee_outside_dhaka_bdt'] = '120.00'
+zone_session = SecureRandom.uuid
+first = run.call(conversation_key: zone_session, intent: 'delivery', zone_alias: 'Savar')
+second = run.call(conversation_key: zone_session, intent: 'delivery', zone_alias: 'Savar')
+check.call('one zone clarification then human handoff', first[:outcome] == 'clarify' &&
+           first[:reply_text].include?('area ba thana') && second[:handoff][:reason] == 'delivery_zone_unresolved' &&
+           !second[:reply_text].include?('৳'))

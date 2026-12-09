@@ -24,6 +24,14 @@ module Plugent::Assistant
       @redis.hget(redis_key(account_id, conversation_key), 'reason')
     end
 
+    def first_zone_question?(account_id, conversation_key)
+      @redis.hsetnx(redis_key(account_id, conversation_key), 'zone_question', 'yes')
+    end
+
+    def clear_zone_question(account_id, conversation_key)
+      @redis.hdel(redis_key(account_id, conversation_key), 'zone_question')
+    end
+
     private
 
     def redis_key(account_id, conversation_key)

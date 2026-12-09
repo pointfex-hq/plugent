@@ -16,3 +16,5 @@ Read this page, [Architecture](ARCHITECTURE_OVERVIEW.md), [Run locally](HOW_TO_R
 | Phase 4 | Orders, bookings, receipts and pilot remain. [Phase 4](../../plan/04-orders-pilot.md) |
 
 Work is on `pramit/phase1-catalogue`. See [open issues](OPEN_ISSUES.md) and [commit history](CHANGELOG.md) before reviewing or merging.
+
+The wording follow-up passed all 152 review cases. See [20 fresh wording samples](WORDING_SAMPLES.md).
