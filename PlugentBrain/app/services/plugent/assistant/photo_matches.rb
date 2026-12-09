@@ -41,7 +41,9 @@ module Plugent::Assistant
                    sources: [], cards: [] }
         end
 
-        cards = ranked_cards(@encoder.query(bytes), PhotoColourHint.from_caption(text))
+        requested_colour = PhotoColourHint.from_caption(text)
+        query_hue = PhotoWarmHue.measure(bytes) unless requested_colour
+        cards = ranked_cards(@encoder.query(bytes), requested_colour, query_hue)
       end
       { outcome: cards.empty? ? 'clarify' : 'answer', reason_code: cards.empty? ? 'photo_no_match' : 'photo_candidates',
         language: language, reply_text: labels.fetch(cards.empty? ? 1 : 0), cards: cards, sources: cards.map { |entry| entry.fetch(:source) } }
@@ -76,14 +78,14 @@ module Plugent::Assistant
       end
     end
 
-    def ranked_cards(vectors, requested_colour)
+    def ranked_cards(vectors, requested_colour, query_hue)
       in_shop do
         scope = Plugent::CatalogueImage.where(account_id: @account_id, catalogue_item_id: eligible_items.select(:id),
                                               photo_embedding_version: PhotoEncoder::VERSION)
         candidates = vectors.flat_map { |vector| nearest_references(scope, vector) }
                             .sort_by { |image_id, item_id, distance| [distance, item_id, image_id] }
         records = eligible_items.where(id: candidates.map(&:second)).index_by(&:id)
-        eligible_cards(candidates, records, requested_colour)
+        eligible_cards(candidates, records, requested_colour, scope, query_hue)
       end
     end
 
@@ -94,7 +96,7 @@ module Plugent::Assistant
       end
     end
 
-    def eligible_cards(candidates, records, requested_colour)
+    def eligible_cards(candidates, records, requested_colour, scope, query_hue)
       ranked = candidates.uniq(&:second).select do |(_, item_id, distance)|
         item = records[item_id]
         item && acceptable?(item, requested_colour, 1 - distance)
@@ -103,7 +105,16 @@ module Plugent::Assistant
 
       best = ranked.first.last
       shortlist = ranked.take_while { |(_, _, distance)| distance - best <= CLOSE_GAP }.first(MAX_CARDS)
-      shortlist.map { |image_id, item_id, _| card(records.fetch(item_id), image_id) }
+      shortlist.filter_map do |image_id, item_id, _|
+        card(records.fetch(item_id), image_id) if consistent_reference?(scope, image_id, query_hue)
+      end
+    end
+
+    def consistent_reference?(scope, image_id, query_hue)
+      return true unless query_hue
+
+      bytes = scope.where(id: image_id).pick(:bytes)
+      bytes && !PhotoWarmHue.conflict?(query_hue, PhotoWarmHue.measure(bytes))
     end
 
     def acceptable?(item, requested_colour, similarity)
