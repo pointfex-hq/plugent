@@ -1,5 +1,12 @@
 # Add to a local stack with an internal default network.
 services:
+  preview-photos:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 192m
+    read_only: true
+    tmpfs:
+      - /data
   encoder:
     image: plugent-photo-encoder:phase2
     mem_limit: 1536m
@@ -9,9 +16,11 @@ services:
   rails:
     environment:
       PLUGENT_PHOTO_ENCODER_URL: http://encoder:8090/embed
+      PLUGENT_PREVIEW_PHOTO_REDIS_URL: redis://preview-photos:6379/0
   sidekiq:
     environment:
       PLUGENT_PHOTO_ENCODER_URL: http://encoder:8090/embed
+      PLUGENT_PREVIEW_PHOTO_REDIS_URL: redis://preview-photos:6379/0
 
 volumes:
   photo_model:

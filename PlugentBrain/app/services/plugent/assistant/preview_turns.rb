@@ -21,12 +21,18 @@ module Plugent::Assistant
       if not raw or cjson.decode(raw).status ~= 'running' then return false end
       return redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
     LUA
+    CANCEL = <<~LUA.freeze
+      local raw = redis.call('GET', KEYS[1])
+      redis.call('SET', KEYS[1], '{"status":"cancelled"}', 'EX', ARGV[1])
+      return raw or false
+    LUA
 
     def initialize(account_id:, actor_id:, redis: Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'),
-                                                             password: ENV['REDIS_PASSWORD'].presence))
+                                                             password: ENV['REDIS_PASSWORD'].presence), photos: PreviewPhotoPayloads.new)
       @account_id = account_id
       @actor_id = actor_id
       @redis = redis
+      @photos = photos
     end
 
     def create(request_id:, preview_session_id:, text:, photo: nil)
@@ -36,10 +42,19 @@ module Plugent::Assistant
       digest = OpenSSL::HMAC.hexdigest('SHA256', Rails.application.secret_key_base, digest_input)
       row = { turn_id: id, request_id: id, status: 'queued', session_key: session_key,
               preview_session_id: preview_session_id || verifier.generate([@account_id, @actor_id, session_key], expires_in: TTL),
-              text: text, digest: digest }
-      row[:photo] = encryptor.encrypt_and_sign(Base64.strict_encode64(photo), expires_in: PHOTO_TTL) if photo
-      @redis.set(key(id), JSON.generate(row), nx: true, ex: (photo ? PHOTO_TTL : TTL).to_i)
-      stored = read(id)
+              text: photo ? '' : text, digest: digest }
+      if photo
+        row[:photo] = true
+        @photos.set(photo_key(row), text, photo, PHOTO_TTL)
+      end
+      inserted = @redis.set(key(id), JSON.generate(row), nx: true, ex: (photo ? PHOTO_TTL : TTL).to_i)
+      begin
+        stored = read(id)
+      rescue Plugent::RequestError
+        @photos.delete(photo_key(row)) if photo && !inserted
+        raise
+      end
+      @photos.delete(photo_key(row)) if photo && !inserted && (stored[:status] != 'queued' || stored[:digest] != digest)
       unless stored.fetch(:digest) == digest && (!preview_session_id || stored.fetch(:session_key) == session_key)
         raise Plugent::RequestError.new(:conflict, 'request_conflict', ['request_id'])
       end
@@ -62,12 +77,17 @@ module Plugent::Assistant
     end
 
     def cancel(id)
-      @redis.set(key(valid_id(id, 'turn_id')), '{"status":"cancelled"}', ex: PHOTO_TTL.to_i)
+      raw = @redis.eval(CANCEL, keys: [key(valid_id(id, 'turn_id'))], argv: [PHOTO_TTL.to_i])
+      return unless raw
+
+      row = JSON.parse(raw, symbolize_names: true)
+      @photos.delete(photo_key(row)) if row[:photo] == true
     end
 
-    def photo_bytes(row)
-      encoded = encryptor.decrypt_and_verify(row.fetch(:photo))
-      Base64.strict_decode64(encoded) if encoded
+    def take_photo(row)
+      # Older snapshots may contain an encrypted photo in the primary Redis row.
+      # Those bytes are never decrypted by the upgraded worker.
+      @photos.take(photo_key(row)) if row[:photo] == true
     end
 
     private
@@ -103,9 +123,8 @@ module Plugent::Assistant
       Rails.application.message_verifier('plugent_test_chat')
     end
 
-    def encryptor
-      key = Rails.application.key_generator.generate_key('plugent_test_chat_photo', ActiveSupport::MessageEncryptor.key_len('aes-256-gcm'))
-      ActiveSupport::MessageEncryptor.new(key, cipher: 'aes-256-gcm')
+    def photo_key(row)
+      "#{key(row.fetch(:turn_id))}:payload:#{row.fetch(:digest)}"
     end
 
     def key(id)

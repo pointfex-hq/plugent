@@ -11,15 +11,17 @@ module Plugent
 
       actor = User.find(actor_id)
       conversation = "preview:#{row.fetch(:session_key)}"
-      message = row[:photo] ? row.fetch(:text).presence || 'Photo match' : row.fetch(:text)
+      photo = store.take_photo(row)
+      caption = row[:photo] ? photo&.fetch(:text).to_s : row.fetch(:text)
+      message = row[:photo] ? caption.presence || 'Photo match' : caption
       result = Assistant::GroundedReply.new(account_id: account_id, actor: actor).call(
         message: message, customer_key: "preview-owner:#{actor_id}", conversation_key: conversation
       ) do |language|
         next unless row[:photo]
 
-        image = store.photo_bytes(row)
+        image = photo&.fetch(:bytes)
         if image
-          Assistant::PhotoMatches.new(account_id: account_id, actor: actor).call(image, language: language, text: row.fetch(:text))
+          Assistant::PhotoMatches.new(account_id: account_id, actor: actor).call(image, language: language, text: caption)
         else
           { outcome: 'clarify', reason_code: 'photo_expired', reply_text: Assistant::PhotoMatches::REPLIES.fetch(language).last, sources: [] }
         end

@@ -1,5 +1,10 @@
 {
   "PLUGENT_TEST_CHAT": {
+    "usage": "Shop usage · {date} (Bangladesh time)",
+    "photoUsage": "Photo searches attempted: {used} of {limit}",
+    "modelUsage": "Model budget reserved: {used} of {limit}",
+    "previewPace": "Test Chat allows {limit} requests per minute per owner.",
+    "usageUnavailable": "Shop usage is temporarily unavailable.",
     "title": "Test Chat",
     "hint": "Try fictional messages here. Nothing goes to customers.",
     "reset": "New chat",

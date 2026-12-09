@@ -31,6 +31,12 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
     head :no_content
   end
 
+  def usage
+    response.headers['Cache-Control'] = 'private, no-store'
+    account_id = with_shop(&:id)
+    render json: { data: ::Plugent::Assistant::ReplyBudget.new.usage(account_id) }
+  end
+
   private
 
   def preview_store

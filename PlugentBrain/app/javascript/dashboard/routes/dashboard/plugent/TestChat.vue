@@ -24,6 +24,8 @@ const latest = ref(null);
 const photo = ref(null);
 const photoInput = ref(null);
 const assistantEnabled = ref(true);
+const usage = ref(null);
+const usageUnavailable = ref(false);
 let session = null;
 let generation = 0;
 let controller;
@@ -47,8 +49,36 @@ function reset() {
   if (photoInput.value) photoInput.value.value = '';
 }
 
-watch(accountId, reset);
 onBeforeUnmount(reset);
+
+async function loadUsage() {
+  if (!isAdmin.value || !accountId.value) return;
+  const shop = accountId.value;
+  const version = generation;
+  try {
+    const response = await getWorkspace(shop, 'test_chat/usage');
+    if (version !== generation || shop !== accountId.value || !isAdmin.value) return;
+    usage.value = response.data.data;
+    usageUnavailable.value = false;
+  } catch {
+    if (version !== generation || shop !== accountId.value || !isAdmin.value) return;
+    usage.value = null;
+    usageUnavailable.value = true;
+  }
+}
+
+watch([accountId, isAdmin], () => {
+  reset();
+  usage.value = null;
+  usageUnavailable.value = false;
+  loadUsage();
+}, { immediate: true });
+
+function currency(microBdt) {
+  return new Intl.NumberFormat(locale.value === 'bn' ? 'bn-BD' : 'en-BD', {
+    style: 'currency', currency: 'BDT', maximumFractionDigits: 2,
+  }).format(microBdt / 1_000_000);
+}
 
 async function send() {
   const message = text.value.trim();
@@ -104,6 +134,7 @@ async function send() {
     if (version === generation) {
       pending.value = false;
       activeRequest = null;
+      loadUsage();
     }
   }
 }
@@ -134,6 +165,17 @@ watch(assistantEnabled, enabled => {
       </header>
       <p v-if="!isAdmin" role="status">{{ t('PLUGENT_TEST_CHAT.owner') }}</p>
       <template v-else>
+        <aside v-if="usage" class="rounded-lg border border-n-weak p-3 text-sm text-n-slate-11" aria-live="polite">
+          <h2 class="font-medium text-n-slate-12">{{ t('PLUGENT_TEST_CHAT.usage', { date: usage.date }) }}</h2>
+          <p>{{ t('PLUGENT_TEST_CHAT.photoUsage', { used: usage.photo_attempts, limit: usage.photo_limit }) }}</p>
+          <p>
+            {{ t('PLUGENT_TEST_CHAT.modelUsage', {
+              used: currency(usage.model_reserved_micro_bdt), limit: currency(usage.model_limit_micro_bdt),
+            }) }}
+          </p>
+          <p>{{ t('PLUGENT_TEST_CHAT.previewPace', { limit: usage.preview_turns_per_minute }) }}</p>
+        </aside>
+        <p v-else-if="usageUnavailable" role="status">{{ t('PLUGENT_TEST_CHAT.usageUnavailable') }}</p>
         <ol class="space-y-3" aria-live="polite">
           <li
             v-for="turn in turns"
