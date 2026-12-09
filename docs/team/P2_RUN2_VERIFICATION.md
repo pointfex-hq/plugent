@@ -1,0 +1,35 @@
+# Phase 2 Run 2 verification
+
+December 9, 2026. Tested `pramit/phase1-catalogue` at `74657f39453061bec946dabc406d0d0f42833e17`. This verifies the local production build and the listed text flows. Photo matching and full Phase 2 acceptance remain open.
+
+## Production image and walkthrough
+
+- Docker Desktop ran Linux containers with 7.86 GB assigned. Preflight found about 10.6 GB free on C: and 11.76 GB on D:. Docker reported `/var/lib/docker` within its Linux VM. Build inputs and harness went under `D:/Temp/plugent-run2-74657f3`.
+- Exported `HEAD:PlugentBrain` with `git archive`. Windows tar could not materialize two contributor-document symlinks, `CLAUDE.md` and `.windsurf/rules/chatwoot.md`. The runtime image built successfully from the extracted source. Existing layer caches were available.
+- Docker build took 142.66 s. Vite ran its default minified production build in 51.05 s. The final image contained a production manifest, no build-time `node_modules`, and the exact tested SHA in `/app/.git_sha`.
+- Image ID `sha256:024be36753776c5061903219ddf209aa3fc75d78f6fe395117a9ed9e7753ec02`.
+
+```powershell
+$state = 'D:/Temp/plugent-run2-74657f3'
+$rev = '74657f39453061bec946dabc406d0d0f42833e17'
+docker build --progress plain --build-arg "PLUGENT_REVISION=$rev" --build-arg 'NODE_OPTIONS=--max-old-space-size=4096 --openssl-legacy-provider' -f "$state/source/docker/Dockerfile" -t plugentbrain:run2-74657f3 "$state/source"
+docker run --rm --network none --entrypoint cat plugentbrain:run2-74657f3 /app/.git_sha
+```
+
+Started isolated Compose project `plugent-run2-minified` on loopback port 3368. Applied `db:chatwoot_prepare` and the restricted PostgreSQL runtime role, then booted Rails and Sidekiq. The first attempt reached native installation onboarding instead of login. Completing the normal setup in Edge with a fictional installation Owner enabled the sign-in walkthrough.
+
+Ran `node "$state/browser.cjs"` using local Playwright and Edge. This scratch harness extends the [tracked Test Chat walkthrough](../../PlugentBrain/script/plugent_p205_browser.cjs). At 1440 px and 360 px, Edge loaded `/vite/assets/dashboard-Cf6CscO1.js`. Both viewport checks covered Owner Test Chat, the “What this reply used” panel, different verified prices for the same SKU in separate shops, the saved delivery fee on the next turn, Staff and foreign-shop denial, no-match handling, and reset. Test fee settings were restored. Gazipur requested the area or thana without quoting a fee. Payment proof showed the handoff state without confirming payment.
+
+M058 matched the fixed Bangla text shipped at `74657f3`, displayed “Would hand off,” and suppressed the next sales reply. Production Sidekiq logged two sanitized safety events with zero provider calls, one per viewport. The standalone probe on the synthetic `plugent_p202_probe` database passed exact text, zero model calls, repeat emergency handling, sales suppression, and safety-log privacy. [Standalone probe](../../PlugentBrain/script/plugent_p203_m058.rb)
+
+The browser recorded zero attempted external destinations and no live message, order or booking submissions. The service network was internal and had no configured provider keys. Test Chat used preview-only jobs with no real staff notification. Browser interception covers browser requests. The internal network restricts delivery and does not prove the absence of every server-side attempt.
+
+## Provider and evaluation boundaries
+
+See [Gemini limits and credential check](GEMINI_LIMITS.md). No new provider requests were needed. No frozen scoring files or code were changed. DEV remains 33 full, 3 partial and 3 failed of 39 scored, with M058 excluded; LOCKED remains 7 full, 5 partial and 8 failed of 20. The separate 48-case text holdout was untouched. [DEV](MESSY_V2_DEV.md) · [LOCKED](MESSY_V2_LOCKED.md)
+
+## Remaining Phase 2 work
+
+- P2-04 needs implementation and a frozen photo-only evaluation after design approval.
+- P2-05b needs the private upload, verified item cards, on/off control, fallback and deletion checks.
+- P2-06 needs combined text and photo acceptance, including rollback, provider fallback and tenant isolation. Review the known locked text gaps before accepting a pilot. [Photo plan](P2-04_PHOTO_PLAN.md) · [Open issues](OPEN_ISSUES.md)

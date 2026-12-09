@@ -25,6 +25,11 @@ The [messy-message check](MESSY_REVIEW.md) passed 25 of 30 cases without changin
 
 The wording and routing follow-up passed the 30-case messy replay. The unchanged frozen review recorded 148/152 because four old coat cases expect the superseded no-match wording. [New samples](WORDING_SAMPLES.md) · [Replay notes](MESSY_REVIEW.md)
 
-Phase 2 Run 1 is paused for Orion’s scoring review. [Manifest and M058 wording](../P2-03_MESSY_V2_SCORING.md) · [15 exact handoff replies](HANDOFF_REGRESSION.md). The 60 new cases and the independent holdout have not been run.
 
-Messy v2 ran locally. DEV improved to 33/39 full passes; the locked regression set ran once and scored 7/20 full. M058 still awaits wording approval. [DEV](MESSY_V2_DEV.md) · [Locked](MESSY_V2_LOCKED.md)
+Messy v2 ran locally. DEV improved to 33/39 full passes; the locked regression set ran once and scored 7/20 full. M058 passed separately after approval. [DEV](MESSY_V2_DEV.md) · [Locked](MESSY_V2_LOCKED.md)
+
+| Run 2 item | Status and evidence |
+| --- | --- |
+| P2-03 / P2-05a | Minified image and Test Chat passed at desktop and 360 px. M058 also passed separately. Known locked text gaps remain. [Run 2 evidence](P2_RUN2_VERIFICATION.md) |
+| P2-04 / P2-05b | Photo design is ready for Orion to review. Implementation remains. [Photo plan](P2-04_PHOTO_PLAN.md) |
+| P2-06 | Combined acceptance follows the photo work. [Run 2 evidence](P2_RUN2_VERIFICATION.md) |

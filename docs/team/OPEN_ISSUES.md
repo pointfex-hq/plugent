@@ -15,6 +15,10 @@ The [Test Chat handoff component](../../PlugentBrain/app/javascript/dashboard/ro
 
 [Free-tier quota follow-up](GEMINI_LIMITS.md) records the paced test and console information still needed.
 
-Messy v2 scoring and M058 wording await Orion's approval. The attached 60 cases remain unrun. [Scoring manifest](../P2-03_MESSY_V2_SCORING.md)
 
 Messy v2 still misses some Bengali complaints, implicit bookings and multi-question turns. The frozen locked failures are evidence for a later task. M058 is approved and passed a standalone safety check. Its original DEV exclusion remains part of the frozen result. [Standalone evidence](M058_SAFETY.md) [Locked evidence](MESSY_V2_LOCKED.md)
+
+| Run 2 open item | Owner | Next action |
+| --- | --- | --- |
+| Active Gemini limits and rotation | Orion | Confirm RPM, TPM and RPD in AI Studio and verify revocation of the exposed key. [Quota and scan evidence](GEMINI_LIMITS.md) |
+| Photo pilot and acceptance | Orion, then tracks C and D | Approve the local encoder and fixture design, implement P2-04 and P2-05b, then complete P2-06. [Photo plan](P2-04_PHOTO_PLAN.md) |

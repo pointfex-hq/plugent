@@ -241,3 +241,7 @@ pramit. Paced six Gemini attempts. Four completed and two timed out, with zero 4
 ## f764257 · 2026-12-09 · P2-03 generalization
 
 pramit. Checked 30 separately written messages. Twenty-five passed and five gaps were preserved for review. [Evidence](MESSY_REVIEW.md)
+
+## Phase 2 Run 2 · 2026-12-09 · P2-05a verification and P2-04 design
+
+Built the minified image from `74657f3`, passed the desktop and 360 px Edge walkthrough, verified M058 separately, checked current configured credentials and prepared the photo design for Orion. [Run 2 evidence](P2_RUN2_VERIFICATION.md) · [Photo plan](P2-04_PHOTO_PLAN.md)
