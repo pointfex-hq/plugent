@@ -10,16 +10,26 @@ module Plugent::Assistant
       /open(?:ing)?|hours|closing|friday|খোলা|খোলেন|bondho|kholen|khole|খোলে/i => 'opening',
       /\bcod\b|cash on delivery|ক্যাশ অন ডেলিভারি|payment method/i => 'payment',
       /exchange|\breturn\b|বদল|ফেরত নেন|চেঞ্জ করা/i => 'return',
-      /first.time.*discount|discount.*first.time/i => 'discount'
+      /first.time.*discount|discount.*first.time/i => 'discount',
+      /\bwarrant(?:y|ies)\b|ওয়ারেন্টি|ওয়ারেন্টি|গ্যারান্টি/i => 'warranty',
+      /\b(?:repair|installation|technician)\b.{0,35}\b(?:coverage|service area)\b|(?:মেরামত|সার্ভিস).{0,30}(?:কোন এলাকা|কোন এলাকায়)/i => 'service coverage'
     }.freeze
     DELIVERY = /\b(?:deliver\w*|ship\w*|courier|parcel|send|fee|charge|patha(?:bo|ben|te|no))\b|ডেলিভারি|ডেলিভারী|চার্জ|পাঠা(?:তে|বেন|বো)|কুরিয়ার|কুরিয়ার/i
     STOCK = /\b(?:stock|available|ache|ase|asen|pa(?:o)?wa|pabo|paben|hobe)\b|\bhow many\b|\bleft\b|আছে|পাওয়া|পাওয়া|স্টক|do you have/i
     PRICE = /\bprice\b|how much|\b(?:dam|daam|koto|taka|tk)\b|দাম|মূল্য|কত/i
+    GENERIC_FACT = /\A(?:price|stock|availability|how many(?: left)?|how much|(?:and\s+)?(?:dam|stock)\s+koto|দাম(?: কত)?|স্টক(?: কত| আছে)?)\s*\z/i
+    PRODUCT_FACTS = %w[price stock].freeze
+    COMPOUND_FACTS = %w[price stock delivery delivery_eta faq budget].freeze
+    VISIT_FEE = /\b(?:visit|call.out|on.site|technician)\s+(?:fee|charge|cost)\b|(?:ভিজিট|বাসায় আসার|বাসায় আসার).{0,18}(?:খরচ|ফি|চার্জ)/i
+    REPAIR_QUOTE = /\b(?:repair|fix(?:ing)?)\b.{0,30}\b(?:quote|estimate|cost)\b|\b(?:quote|estimate|cost)\b.{0,30}\b(?:repair|fix)\b|(?:মেরামত|ঠিক করতে).{0,24}(?:খরচ|কত টাকা)/i
+    SERVICE_APPOINTMENT = /\b(?:send|arrange)\b.{0,35}\b(?:technician|repair person)\b|\b(?:technician|mistri|mekanik)\b.{0,30}\b(?:pathaben|pathate parben|ashte parbe)\b|(?:টেকনিশি[য়য়]ান|মিস্ত্রি).{0,30}(?:পাঠাবেন|পাঠাতে পারবেন|আসতে পারবে)/i
+    DELIVERY_ETA = /\b(?:arrive|arrival|delivery time|when will it get here|delivery kotodin)\b|(?:কবে|কখন)\s+(?:পৌঁছ|পাব)|(?:ডেলিভারি|পার্সেল).{0,18}(?:কতদিন|কবে পৌঁছ)/i
     VARIANT = /\b(?:size\s+(xs|s|m|l|xl|xxl)|(xs|s|m|l|xl|xxl)\s+size|(xs|xl|xxl))\b/i
     COLORS = /\b(?:black|white|navy|red|blue)\b|কালো|সাদা|লাল|নীল/i
     COLOR_NAMES = { 'কালো' => 'black', 'সাদা' => 'white', 'লাল' => 'red', 'নীল' => 'blue' }.freeze
     FIND = /\b(?:find|show|dekhan|dekhen|dekhate|looking for|khuj\w*)\b|দেখান|খুঁজ|লুকানো পণ্য|অন্য দোকানের পণ্য|\bkache\s+[\p{L}\p{M}]+\s+ache/i
     COMPARE = /compare|difference between|which (?:one|is) better|which one is better|তুলনা|দ্বিতী[য়য়]টা|দুটোর মধ্যে|প্রথম.{0,40}মধ্যে|kont[ae] better/i
+    PRIOR_PAIR = /\b(?:those|these|the) two\b|\bboth\b|দুটো|দুটার|দুটির/i
     CHEAPER = /cheaper|less expensive|কম দামের|সস্তা|kom dam|shosta/i
     BUDGET = /(?:budget|under|below|within|up to|সর্বোচ্চ|বাজেট|মধ্যে|moddhe|er niche)/i
     LIMIT_AMOUNT = /(?<![\d.])([0-9]{1,10}(?:\.[0-9]{1,2})?)(?![\d.]|,\d)/
@@ -32,8 +42,11 @@ module Plugent::Assistant
       /\A(?:hi|hello|hey|u there|anyone)(?:[ ·]+(?:hi|hello|hey|anyone))*[ ·.]*\z/i => 'greeting',
       /\[photo:|\bsticker\b|স্টিকার|location pin|লোকেশন পিন/i => 'media',
       /\[voice note:|voice note|ভয়েস নোট/i => 'voice',
+      VISIT_FEE => 'visit_fee',
+      REPAIR_QUOTE => 'repair_quote',
+      SERVICE_APPOINTMENT => 'human',
       /\b(?:booking|book korechilam|appointment)\b|(?:fridge|refrigerator).{0,50}(?:leak|pani por)|ফোন.{0,20}ঠিক হয়েছে|urgent.{0,25}service|50% off.{0,30}review|discount.{0,35}(?:dile|nibo)|appointment|i.d like to book|কাজ একসাথে করালে|আমার ফোনটা কই/i => 'human',
-      /order id|order status|অর্ডার কখন/i => 'order_status',
+      /order id|order status|where.{0,20}(?:my|the) (?:order|parcel)|(?:অর্ডার|পার্সেল).{0,14}(?:কোথায়|কোথায়|কখন)/i => 'order_status',
       /complete address|পূর্ণ ঠিকানা|address complete|ঠিকানা.{0,30}(?:হবে|যথেষ্ট)|(?:mirpur|মিরপুর).{0,25}(?:address|ঠিকানা)/i => 'address',
       /referral|story|স্টোরি|\bconfirm\b|\Ayes please do it[ ·.]*\z|\A(?:হ্যাঁ|হ্যা)[?.!\s]*\z/i => 'clarify_product'
     }.freeze
@@ -57,6 +70,7 @@ module Plugent::Assistant
       issue = EARLY_ROUTES.find { |pattern, _value| pattern.match?(text) }&.last
       issue = nil if issue == 'clarify_product' && item && text.match?(/story|\bad\b|স্টোরি|বিজ্ঞাপন/i)
       return { intent: issue } if issue
+      return { intent: 'delivery_eta' } if DELIVERY_ETA.match?(text)
       return { intent: 'delivery', zone_alias: mapped_area(text) } if text.match?(/service (?:area|dao)|service.{0,25}(?:jabe|coverage)/i)
       if text.match?(/bikash|bkash|nagad/i) && text.match?(/can i pay|how (?:do|can) i pay|advance/i)
         return { intent: 'faq', query: 'payment_terms' }
@@ -127,12 +141,14 @@ module Plugent::Assistant
       end
       scoped = context.merge(single_intent: true)
       routes = clauses.map { |clause| call(clause, context: scoped) }
-      return unless routes.any? { |route| %w[delivery faq].include?(route[:intent]) }
-      return unless routes.any? { |route| %w[price stock budget].include?(route[:intent]) }
+      return unless routes.count { |route| COMPOUND_FACTS.include?(route[:intent]) } >= 2
 
-      product = routes.find { |route| %w[price stock].include?(route[:intent]) && (route[:query] || route[:lexical].present?) }
+      product = routes.find do |route|
+        PRODUCT_FACTS.include?(route[:intent]) &&
+          (route[:query] || route[:item_id] || (route[:lexical].present? && !GENERIC_FACT.match?(route[:lexical])))
+      end
       routes.reject { |route| route[:intent] == 'lookup' }.map do |route|
-        if product && %w[price stock].include?(route[:intent]) && !route[:query] && PRICE.match?(route[:lexical].to_s) && route[:lexical].to_s.split.length <= 3
+        if product && PRODUCT_FACTS.include?(route[:intent]) && !route[:query] && GENERIC_FACT.match?(route[:lexical].to_s)
           product.merge(intent: route[:intent])
         else
           route

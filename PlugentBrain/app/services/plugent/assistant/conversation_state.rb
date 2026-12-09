@@ -40,6 +40,19 @@ module Plugent::Assistant
       @redis.set("#{redis_key(account_id, conversation_key)}:item", item_id, ex: 30.minutes.to_i)
     end
 
+    def remembered_pair(account_id, conversation_key)
+      @redis.get("#{redis_key(account_id, conversation_key)}:pair")&.split(',')&.map(&:to_i)
+    end
+
+    def remember_pair(account_id, conversation_key, item_ids)
+      key = "#{redis_key(account_id, conversation_key)}:pair"
+      if item_ids.size == 2
+        @redis.set(key, item_ids.join(','), ex: 30.minutes.to_i)
+      else
+        @redis.del(key)
+      end
+    end
+
     private
 
     def redis_key(account_id, conversation_key)

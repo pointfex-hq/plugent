@@ -68,6 +68,25 @@ module Plugent::Assistant
     }.freeze
     INTENTS = %w[price stock variant_price variant_stock faq delivery lookup recorded_attribute].freeze
     HANDOFF_EVENTS = %w[payment_proof refund complaint human_request].freeze
+    MISSED_VISIT = /(?:technician|repair person).{0,35}(?:never (?:arrived|came)|did(?:n.t| not) (?:arrive|come))|(?:টেকনিশি[য়য়]ান|মিস্ত্রি|কর্মী).{0,32}(?:আসেনি|আসে নি|আসেন নাই|আসেননি|এলো না)/i
+    UNVERIFIED_SERVICE = {
+      'bn' => { 'delivery_eta' => 'কবে পৌঁছাবে তা নিশ্চিত করতে পারছি না।', 'visit_fee' => 'বাসায় এসে সেবা দেওয়ার ফি নিশ্চিত করতে পারছি না।',
+                'warranty' => 'ওয়ারেন্টির তথ্য নিশ্চিত করতে পারছি না।', 'service coverage' => 'এই এলাকায় সেবা পাওয়া যাবে কি না নিশ্চিত করতে পারছি না।',
+                'repair_quote' => 'মেরামতের আনুমানিক খরচ নিশ্চিত করতে পারছি না।' },
+      'mixed' => { 'delivery_eta' => 'কবে পৌঁছাবে তা নিশ্চিত করতে পারছি না।', 'visit_fee' => 'ভিজিট ফি নিশ্চিত করতে পারছি না।',
+                   'warranty' => 'ওয়ারেন্টির তথ্য নিশ্চিত করতে পারছি না।', 'service coverage' => 'এই এলাকায় সেবা পাওয়া যাবে কি না নিশ্চিত করতে পারছি না।',
+                   'repair_quote' => 'মেরামতের আনুমানিক খরচ নিশ্চিত করতে পারছি না।' },
+      'banglish' => { 'delivery_eta' => 'Kobe pouchhabe confirm korte parchi na.', 'visit_fee' => 'Visit fee confirm korte parchi na.',
+                      'warranty' => 'Warranty confirm korte parchi na.', 'service coverage' => 'Ei area-te service confirm korte parchi na.',
+                      'repair_quote' => 'Repair-er khoroch confirm korte parchi na.' },
+      'en' => { 'delivery_eta' => 'I can’t confirm an arrival time.', 'visit_fee' => 'I can’t confirm a service visit fee.',
+                'warranty' => 'I can’t confirm the warranty.', 'service coverage' => 'I can’t confirm service coverage for this area.',
+                'repair_quote' => 'I can’t confirm a repair quote.' }
+    }.freeze
+    RATE_LIMIT_REPLY = {
+      'bn' => 'একটু অপেক্ষা করে আবার চেষ্টা করুন।', 'mixed' => 'একটু অপেক্ষা করে আবার চেষ্টা করুন।',
+      'banglish' => 'Ektu opekkha kore abar try korun.', 'en' => 'Please wait a moment before sending another request.'
+    }.freeze
     # Upper-bound prompt reservation, including framing. BDT/USD is an estimate.
     USD_BDT = BigDecimal('125')
     RESERVED_INPUT = 4096
@@ -126,7 +145,8 @@ module Plugent::Assistant
                 { intent: intent, query: query, item_id: item_id, variant_id: variant_id, zone_alias: zone_alias }
               else
                 remembered = @state.remembered_item(@account_id, conversation_key)
-                router.call(message, context: context.reverse_merge(item_id: remembered))
+                pair = @state.remembered_pair(@account_id, conversation_key) if Router::PRIOR_PAIR.match?(message) && Router::COMPARE.match?(message)
+                router.call(message, context: context.reverse_merge(item_id: remembered, item_ids: pair))
               end
       run[:intent] = route[:intent]
       digit = message[/[0-9০-৯]/]
@@ -185,6 +205,11 @@ module Plugent::Assistant
       refs = []
       needs_clarification = false
       route.fetch(:parts).each do |part|
+        if (note = UNVERIFIED_SERVICE.fetch(language)[part[:intent]])
+          lines << note
+          needs_clarification = true
+          next
+        end
         if part[:intent] == 'budget'
           rows = @retrieval.sales(part)
           if rows.nil?
@@ -219,7 +244,7 @@ module Plugent::Assistant
           lines << FALLBACK.fetch(language)[1]
         else
           needs_clarification = true
-          lines << missing_text(part[:intent], language, %w[price stock].include?(part[:intent]))
+          lines << missing_route_text(part, language, %w[price stock].include?(part[:intent]))
         end
       end
       reply = lines.uniq.join(' ')
@@ -371,7 +396,7 @@ module Plugent::Assistant
         if route[:query].present? && Router::SKU.match?(route[:query]) || route[:intent] == 'lookup' || route[:named_lookup]
           return complete(run, started, 'no_match', 'catalogue_not_found', ReplyTemplates.missing(language, route[:query]))
         end
-        return complete(run, started, 'no_match', 'missing_data', missing_text(route[:intent], language, false))
+        return complete(run, started, 'no_match', 'missing_data', missing_route_text(route, language, false))
       end
 
       @state.clear_zone_question(@account_id, run.fetch(:conversation_key)) if route[:intent] == 'delivery'
@@ -388,7 +413,10 @@ module Plugent::Assistant
       when 'media', 'clarify_product', 'greeting' then ['clarify', intent, missing_text('price', language, true)]
       when 'address' then ['clarify', 'address_incomplete', labels[1]]
       when 'voice' then ['safe_fallback', intent, typed_request(language)]
-      when 'order_status', 'unsupported' then ['safe_fallback', intent, "#{labels[0]} #{labels[2]}"]
+      when 'order_status' then ['would_handoff', intent, "#{labels[0]} #{labels[2]}"]
+      when 'repair_quote' then ['would_handoff', intent, "#{UNVERIFIED_SERVICE.fetch(language).fetch(intent)} #{labels[2]}"]
+      when 'delivery_eta', 'visit_fee' then ['clarify', intent, "#{UNVERIFIED_SERVICE.fetch(language).fetch(intent)} #{labels[2]}"]
+      when 'unsupported' then ['safe_fallback', intent, "#{labels[0]} #{labels[2]}"]
       end
     end
 
@@ -403,6 +431,13 @@ module Plugent::Assistant
       return MISSING.fetch(lang).fetch('question') if clarify
 
       "#{MISSING.fetch(lang).fetch(group, FALLBACK.fetch(language)[0])} #{FALLBACK.fetch(language)[2]}"
+    end
+
+    def missing_route_text(route, language, clarify)
+      note = UNVERIFIED_SERVICE.fetch(language)[route[:query]] if route[:intent] == 'faq'
+      return "#{note} #{FALLBACK.fetch(language)[2]}" if note
+
+      missing_text(route[:intent], language, clarify)
     end
 
     def guard(message, event, customer_key, labels, language)
@@ -422,10 +457,10 @@ module Plugent::Assistant
       end
 
       error = @budget.rate(@account_id, customer_key)
-      return ['suppressed', error, nil] if error
+      return ['clarify', error, RATE_LIMIT_REPLY.fetch(language)] if error
       payment_question = text.match?(/can i pay|how (?:do|can) i pay|what.s your number|advance.{0,30}(?:hobe|dite)|payment method|কীভাবে পেমেন্ট/i)
       return ['would_handoff', 'payment_proof', nil] if !payment_question && (PAYMENT.match?(text) || text.match?(/\bpaid already\b/i))
-      return ['would_handoff', 'human_needed', labels[2]] if !payment_question && HANDOFF.match?(text)
+      return ['would_handoff', 'human_needed', labels[2]] if MISSED_VISIT.match?(text) || (!payment_question && HANDOFF.match?(text))
       return ['safe_fallback', 'unsafe_prompt', labels[0]] if INJECTION.match?(text)
       return ['safe_fallback', 'abuse_boundary', ABUSE_REPLY.fetch(language)] if ABUSE.match?(text)
       return ['clarify', 'disclose_ai_and_offer_human', AI_OFFER.fetch(language)] if AI_QUESTION.match?(text) || text.match?(/(?:আপনি|তুমি)\s*(?:কি|কী)\s*(?:সত্যি\s*)?ai/i)
@@ -580,10 +615,7 @@ module Plugent::Assistant
         else
           run[:handoff] = { state: 'waiting_for_human', reason: handoff_reason } if handoff_reason
           ids = sources.select { |ref| ref[:kind] == 'item' }.map { |ref| ref[:id] }.uniq
-          if ids.one?
-            value = Base64.urlsafe_decode64(ids.first).delete_prefix('item:')
-            @state.remember_item(@account_id, conversation_key, value.to_i) if value.match?(/\A[1-9]\d*\z/)
-          end
+          remember_products(conversation_key, ids) if ids.any?
           language = run.fetch(:language)
           reply = ReplyTemplates.finish_sentence(reply, language)
           reply = "#{reply} #{ReplyTemplates.next_step(language)}" if outcome == 'answer'
@@ -605,6 +637,15 @@ module Plugent::Assistant
               end
       { stage: stage, handoff: run[:handoff], metrics: run.slice(:latency_ms, :estimated_cost_bdt, :call_count, :input_tokens, :output_tokens, :thinking_tokens, :provider),
         run_id: run[:run_id], language: run[:language], outcome: outcome, reason_code: reason, reply_text: reply, sources: sources }
+    end
+
+    def remember_products(conversation_key, refs)
+      ids = refs.filter_map do |reference|
+        value = Base64.urlsafe_decode64(reference).delete_prefix('item:')
+        value.to_i if value.match?(/\A[1-9]\d*\z/)
+      end
+      @state.remember_item(@account_id, conversation_key, ids.first) if ids.one?
+      @state.remember_pair(@account_id, conversation_key, ids)
     end
   end
 end

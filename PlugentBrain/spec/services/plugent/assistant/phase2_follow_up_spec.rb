@@ -1,0 +1,106 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe Plugent::Assistant::GroundedReply do
+  let(:actor) { instance_double(User, id: 51) }
+  let(:budget) { instance_double(Plugent::Assistant::ReplyBudget, rate: nil) }
+  let(:account) { instance_double(Account, name: 'Test Store') }
+  let(:conversation) { SecureRandom.uuid }
+  let(:reply) { described_class.new(account_id: 72, actor: actor, budget: budget) }
+
+  before do
+    allow(Plugent::ShopContext).to receive(:with).and_yield(account)
+  end
+
+  def ask(message)
+    reply.call(message: message, customer_key: 'synthetic-follow-up', conversation_key: conversation)
+  end
+
+  it 'offers a human for a Bengali missed visit' do
+    answer = ask('মিস্ত্রি আজও আসেননি, কী করব?')
+
+    expect(answer).to include(outcome: 'would_handoff', reason_code: 'human_needed')
+    expect(answer.fetch(:handoff)).to include(state: 'waiting_for_human')
+  end
+
+  it 'offers a human for an implicit repair visit request without booking anything' do
+    answer = ask('Can you arrange a repair person for my kitchen fan?')
+
+    expect(answer).to include(outcome: 'would_handoff', reason_code: 'human_needed')
+  end
+
+  it 'distinguishes a service visit fee from courier charges' do
+    answer = ask('What is the technician visit fee?')
+
+    expect(answer).to include(outcome: 'clarify', reason_code: 'visit_fee')
+    expect(answer.fetch(:reply_text)).to include('service visit fee')
+    expect(answer.fetch(:sources)).to be_empty
+  end
+
+  it 'offers staff for an order-status question' do
+    expect(ask('Where is my parcel now?')).to include(outcome: 'would_handoff', reason_code: 'order_status')
+  end
+
+  it 'politely reports a preview rate limit' do
+    allow(budget).to receive(:rate).and_return('customer_rate_limited')
+
+    answer = ask('What is the price of DESK-123?')
+
+    expect(answer).to include(outcome: 'clarify', reason_code: 'customer_rate_limited')
+    expect(answer.fetch(:reply_text)).to include('Please wait')
+    expect(answer.fetch(:metrics)).to include(call_count: 0)
+  end
+
+  it 'uses the two products last shown in this conversation' do
+    rows = [
+      { 'id' => 81, 'revision' => 1, 'name' => 'Oak desk', 'price_bdt' => '1250', 'stock' => 2 },
+      { 'id' => 82, 'revision' => 1, 'name' => 'Birch desk', 'price_bdt' => '1550', 'stock' => 4 }
+    ]
+    retrieval = instance_double(Plugent::Assistant::Retrieval)
+    allow(retrieval).to receive(:sales).with(hash_including(intent: 'compare', codes: %w[desk-081 desk-082])).and_return(rows)
+    allow(retrieval).to receive(:sales).with(hash_including(intent: 'compare', item_ids: [81, 82])).and_return(rows)
+    service = described_class.new(account_id: 72, actor: actor, budget: budget, retrieval: retrieval)
+    service.call(message: 'Compare DESK-081 and DESK-082', customer_key: 'pair-owner', conversation_key: conversation)
+
+    answer = service.call(message: 'Compare those two again', customer_key: 'pair-owner', conversation_key: conversation)
+
+    expect(answer).to include(reason_code: 'grounded_sales')
+    expect(answer.fetch(:reply_text)).to include('Oak desk', 'Birch desk')
+    expect(answer.fetch(:sources).size).to eq(2)
+  end
+end
+
+RSpec.describe Plugent::Assistant::Router do
+  it 'carries a named product into a separate stock question' do
+    result = described_class.new.call('What is the price of DESK-123 and stock?')
+
+    expect(result.fetch(:parts)).to contain_exactly(
+      a_hash_including(intent: 'price', query: 'desk-123'),
+      a_hash_including(intent: 'stock', query: 'desk-123')
+    )
+  end
+
+  it 'keeps the arrival-time question separate from the fee' do
+    result = described_class.new.call('What is the delivery fee to Banani DNCC and when will it arrive?')
+
+    expect(result.fetch(:parts)).to contain_exactly(
+      a_hash_including(intent: 'delivery', zone_alias: 'Banani DNCC'),
+      a_hash_including(intent: 'delivery_eta')
+    )
+  end
+end
+
+RSpec.describe Plugent::Assistant::PhotoMatches do
+  it 'offers a text alternative at the photo cap without invoking the encoder' do
+    encoder = instance_double(Plugent::Assistant::PhotoEncoder)
+    budget = instance_double(Plugent::Assistant::ReplyBudget, reserve_photo: 'shop_quota_exceeded')
+    matcher = described_class.new(account_id: 72, actor: instance_double(User), encoder: encoder, budget: budget)
+    allow(matcher).to receive(:direct_cards).and_return([])
+
+    result = matcher.call('synthetic photo', language: 'en', text: '')
+
+    expect(result).to include(reason_code: 'shop_quota_exceeded', cards: [])
+    expect(result.fetch(:reply_text)).to include('photo search limit', 'product name or SKU')
+  end
+end

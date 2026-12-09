@@ -23,6 +23,12 @@ module Plugent::Assistant
       'mixed' => 'এখন ছবি খোঁজা যাচ্ছে না। Product-এর নাম বা SKU লিখুন।',
       'en' => 'Photo search is unavailable right now. Enter the product name or SKU.'
     }.freeze
+    DAILY_LIMIT_REPLIES = {
+      'bn' => 'আজকের ছবি দিয়ে খোঁজার সীমা শেষ। পণ্যের নাম বা কোড লিখে জানতে পারেন।',
+      'banglish' => 'Ajker photo search-er limit shesh. Product-er naam ba SKU likhe jiggesh korun.',
+      'mixed' => 'আজকের photo search-এর সীমা শেষ। পণ্যের নাম বা SKU লিখুন।',
+      'en' => 'Today’s photo search limit has been reached. You can still ask by product name or SKU.'
+    }.freeze
 
     def initialize(account_id:, actor:, encoder: PhotoEncoder.new, budget: ReplyBudget.new)
       @account_id = account_id
@@ -37,7 +43,8 @@ module Plugent::Assistant
       if cards.empty?
         limit = @budget.reserve_photo(@account_id)
         if limit
-          return { outcome: 'clarify', reason_code: limit, reply_text: LIMIT_REPLIES.fetch(language, LIMIT_REPLIES.fetch('en')),
+          labels_for_limit = limit == 'shop_quota_exceeded' ? DAILY_LIMIT_REPLIES : LIMIT_REPLIES
+          return { outcome: 'clarify', reason_code: limit, reply_text: labels_for_limit.fetch(language, labels_for_limit.fetch('en')),
                    sources: [], cards: [] }
         end
 
