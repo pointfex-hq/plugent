@@ -13,6 +13,11 @@ VERSION = "clip-vit-b32-e8518f8b-center-v1"
 MODEL_DIGEST = "e8518f8b64e5abdd0bdb44e336a4e1367f48803c5a60462baea32dc0d18a2fd7"
 MAX_BYTES = 5 * 1024 * 1024
 SIZE = 224
+BALANCE_SAMPLE_SIZE = 48
+BALANCE_MIN_GAIN = 0.88
+BALANCE_MAX_GAIN = 1.16
+DETAIL_CROP_FRACTION = 0.65
+BALANCED_CROP_FRACTION = 0.75
 MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
 STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
 Image.MAX_IMAGE_PIXELS = 12_000_000
@@ -57,10 +62,21 @@ def encode(body, model):
     return embed(image, center_box(image), model)
 
 
-def encode_query(body, model):
+def balance_channels(image):
+    sample = image.resize((BALANCE_SAMPLE_SIZE, BALANCE_SAMPLE_SIZE), Image.Resampling.BICUBIC)
+    means = np.asarray(sample, dtype=np.float32).mean(axis=(0, 1))
+    gains = np.clip(means.mean() / np.maximum(means, 1), BALANCE_MIN_GAIN, BALANCE_MAX_GAIN)
+    lookup = [min(255, round(value * float(gain))) for gain in gains for value in range(256)]
+    return image.point(lookup)
+
+
+def encode_query(body, model, balanced=False):
     image = image_for(body)
+    if balanced:
+        image = balance_channels(image)
     width, height = image.size
-    side = max(1, round(min(width, height) * 0.65))
+    crop_fraction = BALANCED_CROP_FRACTION if balanced else DETAIL_CROP_FRACTION
+    side = max(1, round(min(width, height) * crop_fraction))
     boxes = [center_box(image)]
     for y in (0, 0.5, 1):
         for x in (0, 0.5, 1):
@@ -75,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
 
     def do_POST(self):
-        if self.path not in ("/embed", "/embed/query"):
+        if self.path not in ("/embed", "/embed/query", "/embed/query/balanced"):
             self.send_error(404)
             return
         try:
@@ -84,10 +100,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(400)
                 return
             body = self.rfile.read(length)
-            if self.path == "/embed/query":
-                result = {"embeddings": encode_query(body, self.server.model)}
-            else:
+            if self.path == "/embed":
                 result = {"embedding": encode(body, self.server.model)}
+            else:
+                result = {"embeddings": encode_query(body, self.server.model, balanced=self.path.endswith("/balanced"))}
         except (ValueError, OSError, socket.timeout, Image.DecompressionBombError, UnidentifiedImageError):
             self.send_error(422)
             return

@@ -13,14 +13,15 @@ module Plugent::Assistant
     end
 
     def call(bytes)
-      vector = fetch_embeddings(bytes, query: false)['embedding']
+      vector = fetch_embeddings(bytes)['embedding']
       raise Unavailable unless valid_vector?(vector)
 
       vector
     end
 
-    def query(bytes)
-      vectors = fetch_embeddings(bytes, query: true)['embeddings']
+    def query(bytes, balanced: false)
+      suffix = balanced ? '/query/balanced' : '/query'
+      vectors = fetch_embeddings(bytes, suffix: suffix)['embeddings']
       raise Unavailable unless vectors.is_a?(Array) && vectors.size.between?(1, MAX_QUERY_VIEWS) && vectors.all? { |vector| valid_vector?(vector) }
 
       vectors
@@ -28,11 +29,11 @@ module Plugent::Assistant
 
     private
 
-    def fetch_embeddings(bytes, query:)
+    def fetch_embeddings(bytes, suffix: nil)
       uri = URI.parse(ENV.fetch('PLUGENT_PHOTO_ENCODER_URL', ''))
       raise Unavailable unless uri.is_a?(URI::HTTP) && uri.host && uri.userinfo.nil?
 
-      uri.path = "#{uri.path.delete_suffix('/')}/query" if query
+      uri.path = "#{uri.path.delete_suffix('/')}#{suffix}" if suffix
       request = Net::HTTP::Post.new(uri, 'Content-Type' => 'image/webp')
       request.body = bytes
       http = Net::HTTP.new(uri.host, uri.port, nil)
@@ -42,7 +43,7 @@ module Plugent::Assistant
       http.read_timeout = 8
       http.max_retries = 0
       response = http.request(request)
-      limit = (query ? MAX_QUERY_VIEWS : 1) * 16.kilobytes
+      limit = (suffix ? MAX_QUERY_VIEWS : 1) * 16.kilobytes
       raise Unavailable unless response.is_a?(Net::HTTPOK) && response.body.bytesize <= limit
 
       payload = JSON.parse(response.body)

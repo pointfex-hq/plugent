@@ -44,6 +44,7 @@ module Plugent::Assistant
         requested_colour = PhotoColourHint.from_caption(text)
         query_hue = PhotoWarmHue.measure(bytes) unless requested_colour
         cards = ranked_cards(@encoder.query(bytes), requested_colour, query_hue)
+        cards = ranked_cards(@encoder.query(bytes, balanced: true), requested_colour, query_hue) if cards.empty?
       end
       { outcome: cards.empty? ? 'clarify' : 'answer', reason_code: cards.empty? ? 'photo_no_match' : 'photo_candidates',
         language: language, reply_text: labels.fetch(cards.empty? ? 1 : 0), cards: cards, sources: cards.map { |entry| entry.fetch(:source) } }

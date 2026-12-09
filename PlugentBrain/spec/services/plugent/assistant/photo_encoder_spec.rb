@@ -49,4 +49,10 @@ RSpec.describe Plugent::Assistant::PhotoEncoder do
 
     expect { described_class.new.query(image) }.to raise_error(described_class::Unavailable)
   end
+
+  it 'uses a separate route for colour-balanced query views' do
+    stub_request(:post, "#{endpoint}/query/balanced").to_return(body: { version: version, embeddings: [valid_vector] }.to_json)
+
+    expect(described_class.new.query(image, balanced: true)).to eq([valid_vector])
+  end
 end
