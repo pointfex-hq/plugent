@@ -1,5 +1,30 @@
 # Phase 2 photo implementation and acceptance checkpoint
 
+## Development matcher refinement · December 10, 2026
+
+Compared the same 13 pilot-v2 development case rows on the same two live Fashion shops. The baseline was the app at `3e0ad7d`. The revised Rails and Sidekiq code was `925b65ae5fb618ed5307d151a798e30e47c76f27`, layered onto the previously verified minified app image. The tuned image is `sha256:0b1e75be5b91df07ff97fb23b445e8974341b09337c9e8f4dc38ab85c9691d38`. The encoder was rebuilt locally. No frontend assets or stored gallery embeddings changed.
+
+| Development result | Live baseline | Live revision |
+| --- | ---: | ---: |
+| Expected positive SKU surfaced in up to three cards | 3/8 | 8/8 |
+| No-match rows with any product suggestion | 1/4 | 0/4 |
+| Ambiguous multi-item row with no cards | 1/1 | 1/1 |
+| Median service time, including image normalization and ranking | 90 ms | 500 ms |
+| p95 service time over 13 rows, nearest-rank | 239 ms | 855 ms |
+
+The earlier standalone Python run surfaced 4/8. The table uses the equivalent live Rails, PostgreSQL and private encoder path before and after. Normalizing uploads through the live path makes the baseline a separate measurement. The five recovered positives were the folded blue tee, rolled black tee, black tee among other items, tan coat cuff, and oxblood coat collar. The ambiguous box photo now asks which item to look for.
+
+The revised worker compares the center and up to nine overlapping crops against the existing catalogue references. Rails accepts possible matches above 0.77, or above 0.67 when one unambiguous colour in the caption agrees with the recorded primary catalogue colour. It rejects explicit colour conflicts. The reported wrong-shop case now declines the CTG oxblood coat when the caption asks for the tan coat. A separate replay with the colour cue removed still surfaced the CTG oxblood coat as a tentative suggestion. Image-only discrimination is still a release risk. No foreign SKU was returned.
+
+Executed the development comparison through `bundle exec rails runner /tmp/development-live.rb` in the live pilot Rails container, using only development photos and the existing fictional shops. The same external scratch harness wrote `development-live-before.log` and `development-live-tuned.log` under `D:/Temp/plugent-phase2-photo`. The focused encoder and colour-hint RSpec files passed **9 examples**. Edge reran the two viewport flows using the updated matcher and existing minified assets. It passed photo cards, current-price follow-up, Staff denial, cross-shop exclusion, hidden and archived item checks, invalid bytes, encoder outage, payment and M058. The candidate final photo files and text holdout were untouched. This is tuning evidence, with no independent accuracy sign-off.
+
+### Photos the team still needs
+
+- Take new views of two visually similar polos or panjabis with different labels or collars, one in each shop. Supply a clean front and label/detail reference for each, then independent phone queries from another session. Include plain-image and captioned wrong-shop cases.
+- Capture the tan and oxblood coats side by side under neutral lighting, individually and with a tight cuff or collar crop. Test the same photo with no colour cue and with a correct one. If the original coats are unavailable, use two verified equivalents with separate SKUs and complete reference sets.
+- Add fresh folded, rolled and cluttered phone photos of the two event tees. Keep at least one scene containing a tee and another object for an item-clarification case. Add a second reference view and a separate-session query of the white printed top.
+- Expand the independent final set with clean, dim, cropped and out-of-catalogue photos across the planned products. Record exact SKU evidence and image permission, and keep these captures apart from development. See the [photo evaluation plan](P2-04_PHOTO_PLAN.md).
+
 ## Minified two-shop rerun · December 10, 2026
 
 **The local combined walkthrough passed. Formal Phase 2 acceptance is still open.** Tested app revision `3e0ad7dc1078ada9bc85a993c2301e102228dd96` in image `sha256:1690f19ba81b31838bfa7674498e634f0a120b5c727ce6cbe70d9ebad57cc61d`. Build time was 129.07 s, including 50.76 s for the minified Vite dashboard. Edge loaded the production dashboard asset (`dashboard-B_kc5bRP.js`) at desktop and 360 px. The local pilot is on port 3372. The previously running Plugent demos on ports 3336 and 3368 were restarted after the run and both returned HTTP 200 on the login page.

@@ -37,3 +37,8 @@ Messy v2 ran locally. DEV improved to 33/39 full passes; the locked regression s
 The local photo branch passed the minified build and combined walkthrough in
 both pilot shops. Independent photo accuracy, buyer-photo backup deletion,
 and the release decision remain open. [Photo checkpoint](P2_PHOTO_ACCEPTANCE.md)
+
+Crop and colour-cue tuning improved the live development photo shortlist
+from 3/8 to 8/8 positives. Wrong suggestions on the four labeled no-match
+cases went from one to zero. The same coat without a colour cue could still
+produce a tentative lookalike. [Development comparison and remaining photos](P2_PHOTO_ACCEPTANCE.md)
