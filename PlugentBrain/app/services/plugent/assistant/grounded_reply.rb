@@ -207,7 +207,7 @@ module Plugent::Assistant
       route.fetch(:parts).each do |part|
         if (note = UNVERIFIED_SERVICE.fetch(language)[part[:intent]])
           lines << note
-          needs_clarification = true
+          needs_clarification ||= part[:intent] != 'delivery_eta'
           next
         end
         if part[:intent] == 'budget'

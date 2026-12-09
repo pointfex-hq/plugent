@@ -33,3 +33,16 @@ See [Gemini limits and credential check](GEMINI_LIMITS.md). No new provider requ
 - P2-04 needs implementation and a frozen photo-only evaluation after design approval.
 - P2-05b needs the private upload, verified item cards, on/off control, fallback and deletion checks.
 - P2-06 needs combined text and photo acceptance, including rollback, provider fallback and tenant isolation. Review the known locked text gaps before accepting a pilot. [Photo plan](P2-04_PHOTO_PLAN.md) · [Open issues](OPEN_ISSUES.md)
+
+## Follow-up on the independent PC text review · 10 December 2026
+
+The Linux Mint report `Plugent-PC-test-2026-12-10.md` identified seven ordinary evaluation misses at `c0f41cc`. All seven reproduced on the newer `60db332` baseline. We ran the 152 ordinary rows through the existing Rails review runner in a synthetic database using `gate1_runtime` and a separate Redis instance, with provider credentials cleared.
+
+| Cases | Result after the fix |
+| --- | --- |
+| E16-bn, E16-banglish, E16-en, E16-mixed | No match and no sources when the shop has no red coat. In a separate check, adding a verified red coat returned it in Bangla, Banglish and English. The same query in the other shop still had no match. A broad jacket search continued to return results. |
+| Q008 | Returned the saved BDT 120 outside-Dhaka delivery fee and stated that the arrival time could not be confirmed. |
+| Q016 | Returned the saved COD policy without making an assumption about advance payment. |
+| Q030 | Asked which product the advertised offer referred to without confirming the offer. |
+
+All seven passed with zero provider calls. The ordinary review improved from **136/152 to 143/152**, with no new failures. The nine baseline misses still present were E24 in all four languages, Q009, Q010, Q021, Q024 and Q046. The runner flagged Q021 as critical in both runs. The frozen evaluations and reserved holdout remained untouched.

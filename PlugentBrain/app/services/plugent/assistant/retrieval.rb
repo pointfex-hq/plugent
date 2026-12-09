@@ -48,9 +48,12 @@ module Plugent::Assistant
       case route[:intent]
       when 'category_search'
         exact = lexical_items(available, route.fetch(:lexical))
+        category = route.fetch(:category)
+        if (color = route[:color])
+          return category_colour_matches(available.where(category: category), exact, color)
+        end
         return exact if exact.any?
 
-        category = route.fetch(:category)
         related = RELATED_CATEGORY[category]
         available.where(category: [category, related].compact)
                  .order(Arel.sql(available.klass.sanitize_sql_array(['CASE WHEN category = ? THEN 0 ELSE 1 END', category])), :price_bdt, :id)
@@ -68,6 +71,17 @@ module Plugent::Assistant
       when 'compare'
         comparison_rows(route, available)
       end
+    end
+
+    def category_colour_matches(category_scope, exact, color)
+      verified_colour = ->(item) { item.name.split('/').any? { |name| PhotoColourHint.from_catalogue(name) == color } }
+      matches = exact.select(&verified_colour)
+      return matches if matches.any?
+
+      column = category_scope.klass.arel_table[:name]
+      names = PhotoColourHint::NAMES.fetch(color)
+      category_scope.where(names.map { |name| contains(column, name) }.reduce(&:or))
+                    .order(:price_bdt, :id).limit(50).select(&verified_colour).take(LIMIT)
     end
 
     def comparison_rows(route, available)

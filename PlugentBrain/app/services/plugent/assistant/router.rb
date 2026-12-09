@@ -8,7 +8,7 @@ module Plugent::Assistant
     SKU = /(?<![\p{Alnum}-])[a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d[a-z0-9]*(?![\p{Alnum}-])|(?<![\p{Alnum}-])(?:hidden|secret)-[a-z0-9]+(?![\p{Alnum}-])/i
     FAQ = {
       /open(?:ing)?|hours|closing|friday|খোলা|খোলেন|bondho|kholen|khole|খোলে/i => 'opening',
-      /\bcod\b|cash on delivery|ক্যাশ অন ডেলিভারি|payment method/i => 'payment',
+      /\bcod\b|cash on delivery|ক্যাশ অন ডেলিভারি|payment method|\b(?:advance (?:payment|dite)|pay in advance)\b/i => 'payment',
       /exchange|\breturn\b|বদল|ফেরত নেন|চেঞ্জ করা/i => 'return',
       /first.time.*discount|discount.*first.time/i => 'discount',
       /\bwarrant(?:y|ies)\b|ওয়ারেন্টি|ওয়ারেন্টি|গ্যারান্টি/i => 'warranty',
@@ -24,6 +24,9 @@ module Plugent::Assistant
     REPAIR_QUOTE = /\b(?:repair|fix(?:ing)?)\b.{0,30}\b(?:quote|estimate|cost)\b|\b(?:quote|estimate|cost)\b.{0,30}\b(?:repair|fix)\b|(?:মেরামত|ঠিক করতে).{0,24}(?:খরচ|কত টাকা)/i
     SERVICE_APPOINTMENT = /\b(?:send|arrange)\b.{0,35}\b(?:technician|repair person)\b|\b(?:technician|mistri|mekanik)\b.{0,30}\b(?:pathaben|pathate parben|ashte parbe)\b|(?:টেকনিশি[য়য়]ান|মিস্ত্রি).{0,30}(?:পাঠাবেন|পাঠাতে পারবেন|আসতে পারবে)/i
     DELIVERY_ETA = /\b(?:arrive|arrival|delivery time|when will it get here|delivery kotodin)\b|(?:কবে|কখন)\s+(?:পৌঁছ|পাব)|(?:ডেলিভারি|পার্সেল).{0,18}(?:কতদিন|কবে পৌঁছ)/i
+    DELIVERY_DURATION_FOLLOW_UP = /\A(?:how many days|how long(?: will it take)?)\s*[.]?\z/i
+    AD_REFERENCE = /\b(?:ads?|advertisement|story)\b|বিজ্ঞাপন|স্টোরি/i
+    OFFER = /\b(?:offers?|promotions?|deals?)\b|অফার/i
     VARIANT = /\b(?:size\s+(xs|s|m|l|xl|xxl)|(xs|s|m|l|xl|xxl)\s+size|(xs|xl|xxl))\b/i
     COLORS = /\b(?:black|white|navy|red|blue)\b|কালো|সাদা|লাল|নীল/i
     COLOR_NAMES = { 'কালো' => 'black', 'সাদা' => 'white', 'লাল' => 'red', 'নীল' => 'blue' }.freeze
@@ -64,6 +67,8 @@ module Plugent::Assistant
       normalized = text.gsub('শার্ট-', 'shirt-')
       sku = normalized[SKU]
       item = context[:item_id] if context[:trusted_item] || referential?(text)
+      return { intent: 'clarify_product' } if !item && !sku && AD_REFERENCE.match?(text) && OFFER.match?(text)
+
       if !context[:single_intent] && !text.match?(/চেঞ্জ করা.{0,30}(?:দিনের মধ্যে|দিনের ভেতর)/i) && (parts = compound_routes(text, context))
         return { intent: 'compound', parts: parts }
       end
@@ -109,7 +114,12 @@ module Plugent::Assistant
                end
       named_lookup = FIND.match?(text)
       category = matching_category(text)
-      intent = 'category_search' if named_lookup && !sku && category && !explicitly_priced
+      if named_lookup && !sku && category && !explicitly_priced
+        return {
+          intent: 'category_search', lexical: text, category: category, color: PhotoColourHint.from_caption(text)
+        }
+      end
+
       # A colour in a saved name is resolved from the record before applying variant filters.
       { intent: intent, query: sku, item_id: sku ? nil : item, lexical: sku || item ? nil : text,
         named_lookup: named_lookup, category: category, variant_options: { size: size, color: color }.compact }
@@ -141,6 +151,13 @@ module Plugent::Assistant
       end
       scoped = context.merge(single_intent: true)
       routes = clauses.map { |clause| call(clause, context: scoped) }
+      if routes.any? { |route| route[:intent] == 'delivery' }
+        routes = clauses.zip(routes).map do |clause, route|
+          DELIVERY_DURATION_FOLLOW_UP.match?(clause) ? { intent: 'delivery_eta' } : route
+        end
+      end
+      return if routes.all? { |route| route[:intent] == 'faq' } && routes.uniq.one?
+
       return unless routes.count { |route| COMPOUND_FACTS.include?(route[:intent]) } >= 2
 
       product = routes.find do |route|

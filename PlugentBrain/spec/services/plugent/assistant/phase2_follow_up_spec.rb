@@ -42,6 +42,40 @@ RSpec.describe Plugent::Assistant::GroundedReply do
     expect(ask('Where is my parcel now?')).to include(outcome: 'would_handoff', reason_code: 'order_status')
   end
 
+  it 'quotes a verified delivery fee and acknowledges that the timing is unknown' do
+    retrieval = instance_double(Plugent::Assistant::Retrieval)
+    fee = { 'id' => 1, 'revision' => 1, 'delivery_fee_inside_dhaka_bdt' => '60', 'delivery_fee_outside_dhaka_bdt' => '120' }
+    allow(retrieval).to receive(:call).and_return(delivery: fee, knowledge: [], catalogue: [])
+    service = described_class.new(account_id: 72, actor: actor, budget: budget, retrieval: retrieval)
+
+    answer = service.call(message: 'How much is delivery outside Dhaka and how many days?',
+                          customer_key: 'synthetic-delivery', context: { verified_area: 'Rajshahi city' })
+
+    expect(answer).to include(outcome: 'answer')
+    expect(answer.fetch(:reply_text)).to include('৳120', 'can’t confirm an arrival time')
+    expect(answer.fetch(:sources)).to contain_exactly(a_hash_including(kind: 'settings', fields_used: ['delivery_fee_outside_dhaka_bdt']))
+  end
+
+  it 'answers a COD or advance question from the saved payment FAQ' do
+    retrieval = instance_double(Plugent::Assistant::Retrieval)
+    faq = { 'id' => 1, 'revision' => 1, 'title' => 'Payment methods', 'body' => 'Cash on delivery is available.' }
+    allow(retrieval).to receive(:call).with(query: 'payment', item_id: nil).and_return(knowledge: [faq], catalogue: [])
+    service = described_class.new(account_id: 72, actor: actor, budget: budget, retrieval: retrieval)
+
+    answer = service.call(message: 'COD hobe ki? na advance dite hobe?', customer_key: 'synthetic-payment')
+
+    expect(answer).to include(outcome: 'answer')
+    expect(answer.fetch(:reply_text)).to include(faq.fetch('body'))
+    expect(answer.fetch(:sources)).to contain_exactly(a_hash_including(kind: 'faq'))
+  end
+
+  it 'asks which product an unidentified ad offer refers to' do
+    answer = ask('এই অফারটা কি এখনো চলছে? ad দেখে message করলাম')
+
+    expect(answer).to include(outcome: 'clarify', reason_code: 'clarify_product')
+    expect(answer.fetch(:sources)).to be_empty
+  end
+
   it 'politely reports a preview rate limit' do
     allow(budget).to receive(:rate).and_return('customer_rate_limited')
 
@@ -88,6 +122,12 @@ RSpec.describe Plugent::Assistant::Router do
       a_hash_including(intent: 'delivery', zone_alias: 'Banani DNCC'),
       a_hash_including(intent: 'delivery_eta')
     )
+  end
+
+  it 'keeps the explicit colour in a Banglish category search' do
+    result = described_class.new.call('lal coat dekhan?')
+
+    expect(result).to include(intent: 'category_search', category: 'coats', color: :red)
   end
 end
 
