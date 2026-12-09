@@ -21,6 +21,9 @@ class Api::V1::Accounts::Plugent::CatalogueImagesController < Api::V1::Accounts:
 
       scope.create!(bytes: bytes, byte_count: bytes.bytesize).id
     end
+    if ::Plugent::Assistant::PhotoEncoder.configured?
+      ::Plugent::IndexCataloguePhotoJob.perform_later(params[:account_id].to_i, current_user.id, id)
+    end
     render json: { data: { id: id } }, status: :created
   end
 

@@ -1,0 +1,78 @@
+import hashlib
+import io
+import json
+import os
+import socket
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import numpy as np
+import onnxruntime as ort
+from PIL import Image, UnidentifiedImageError
+
+VERSION = "clip-vit-b32-e8518f8b-center-v1"
+MODEL_DIGEST = "e8518f8b64e5abdd0bdb44e336a4e1367f48803c5a60462baea32dc0d18a2fd7"
+MAX_BYTES = 5 * 1024 * 1024
+SIZE = 224
+MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
+STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
+Image.MAX_IMAGE_PIXELS = 12_000_000
+
+
+def load_model():
+    ort.disable_telemetry_events()
+    filename = os.environ.get("PLUGENT_PHOTO_MODEL", "/model/vision_model.onnx")
+    with open(filename, "rb") as model:
+        if hashlib.file_digest(model, "sha256").hexdigest() != MODEL_DIGEST:
+            raise ValueError("Unexpected photo model checksum")
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    options.inter_op_num_threads = 1
+    return ort.InferenceSession(filename, options, providers=["CPUExecutionProvider"])
+
+
+def encode(body, model):
+    with Image.open(io.BytesIO(body), formats=["WEBP"]) as image:
+        if image.width * image.height > Image.MAX_IMAGE_PIXELS or image.n_frames != 1:
+            raise ValueError("Unsupported image dimensions or frame count")
+        width, height = image.size
+        side = min(width, height)
+        left = (width - side) / 2
+        top = (height - side) / 2
+        cropped = image.convert("RGB").resize(
+            (SIZE, SIZE), Image.Resampling.BICUBIC, box=(left, top, left + side, top + side)
+        )
+        pixels = (np.asarray(cropped, dtype=np.float32) / 255 - MEAN) / STD
+    vector = model.run(["image_embeds"], {"pixel_values": pixels.transpose(2, 0, 1)[None]})[0][0]
+    return (vector / np.linalg.norm(vector)).tolist()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(5)
+        super().setup()
+
+    def do_POST(self):
+        if self.path != "/embed":
+            self.send_error(404)
+            return
+        try:
+            length = int(self.headers["Content-Length"] or "0")
+            if not 0 < length <= MAX_BYTES or self.headers.get_content_type() != "image/webp":
+                self.send_error(400)
+                return
+            result = encode(self.rfile.read(length), self.server.model)
+        except (ValueError, OSError, socket.timeout, Image.DecompressionBombError, UnidentifiedImageError):
+            self.send_error(422)
+            return
+        data = json.dumps({"version": VERSION, "embedding": result}, allow_nan=False).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+if __name__ == "__main__":
+    service = HTTPServer(("0.0.0.0", 8090), Handler)
+    service.model = load_model()
+    service.serve_forever()

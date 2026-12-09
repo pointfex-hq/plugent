@@ -20,7 +20,7 @@ module Plugent::CatalogueImageBytes
     validate_dimensions!(image)
     raise Plugent::RequestError.new(:unprocessable_entity, 'invalid_image') if image.get_typeof('n-pages').positive? && image.get('n-pages') > 1
 
-    normalized = image.write_to_buffer('.webp', strip: true)
+    normalized = image.autorot.write_to_buffer('.webp', strip: true)
     limit! if normalized.bytesize > MAX_BYTES
 
     normalized

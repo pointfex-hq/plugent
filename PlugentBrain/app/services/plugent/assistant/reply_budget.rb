@@ -34,11 +34,24 @@ module Plugent::Assistant
 
     def reserve(account_id, micro_bdt)
       limit = Integer(ENV.fetch('PLUGENT_GEMINI_DAILY_MICRO_BDT', '5000000'), 10)
-      result = @redis.eval(SPEND, keys: ["plugent:reply:spend:#{account_id}:#{Time.current.in_time_zone('Asia/Dhaka').to_date}"],
-                                 argv: [micro_bdt, limit])
-      result.zero? ? nil : 'shop_quota_exceeded'
+      spend("plugent:reply:spend:#{account_id}", micro_bdt, limit)
     rescue Redis::BaseError, ArgumentError
       'budget_unavailable'
+    end
+
+    def reserve_photo(account_id)
+      limit = Integer(ENV.fetch('PLUGENT_PHOTO_DAILY_LIMIT', '100'), 10)
+      spend("plugent:reply:photo:#{account_id}", 1, limit)
+    rescue Redis::BaseError, ArgumentError
+      'budget_unavailable'
+    end
+
+    private
+
+    def spend(key, amount, limit)
+      date = Time.current.in_time_zone('Asia/Dhaka').to_date
+      result = @redis.eval(SPEND, keys: ["#{key}:#{date}"], argv: [amount, limit])
+      result.zero? ? nil : 'shop_quota_exceeded'
     end
   end
 end

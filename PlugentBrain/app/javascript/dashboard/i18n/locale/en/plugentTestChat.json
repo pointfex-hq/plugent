@@ -11,6 +11,12 @@
     "sources": "What this reply used",
     "revision": "revision",
     "noSources": "This reply used no shop records.",
-    "noReply": "No automated reply was sent."
+    "noReply": "No automated reply was sent.",
+    "enableAssistant": "Enable Test Chat assistant",
+    "photo": "Test photo",
+    "stock": "In stock: {count}",
+    "reference": "Catalogue photo",
+    "choose": "Ask about this product",
+    "askPrice": "What is the price of {product}?"
   }
 }

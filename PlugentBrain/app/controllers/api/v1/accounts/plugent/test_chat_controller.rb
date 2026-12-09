@@ -3,10 +3,15 @@
 class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugent::BaseController
   def create
     store = preview_store
-    body = request_body('request_id', 'preview_session_id', 'text')
-    text = body['text']
-    invalid!('text') unless text.is_a?(String) && text.valid_encoding? && text.strip.length.between?(1, 2000)
-    turn = store.create(request_id: body['request_id'], preview_session_id: body['preview_session_id'], text: text.strip)
+    body = request_body('request_id', 'preview_session_id', 'text', 'photo')
+    photo = body['photo']
+    text = body.fetch('text', '')
+    invalid!('text') unless text.is_a?(String) && text.valid_encoding? && text.strip.length <= 2000 && (photo || text.strip.present?)
+    if photo && !::Plugent::Assistant::PhotoEncoder.configured?
+      raise ::Plugent::RequestError.new(:service_unavailable, 'photo_encoder_unavailable')
+    end
+    bytes = ::Plugent::CatalogueImageBytes.from_upload(photo) if photo
+    turn = store.create(request_id: body['request_id'], preview_session_id: body['preview_session_id'].presence, text: text.strip, photo: bytes)
     if turn[:status] == 'queued'
       ::Plugent::PreviewTurnJob.perform_later(params[:account_id].to_i, current_user.id, turn.fetch(:turn_id))
     end
@@ -14,7 +19,16 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   end
 
   def show
-    render json: { data: preview_store.show(params[:id]) }
+    turn = preview_store.show(params[:id])
+    if turn[:cards].present?
+      turn = ::Plugent::Assistant::PhotoMatches.new(account_id: params[:account_id].to_i, actor: current_user).refresh(turn)
+    end
+    render json: { data: turn }
+  end
+
+  def destroy
+    preview_store.cancel(params[:id])
+    head :no_content
   end
 
   private

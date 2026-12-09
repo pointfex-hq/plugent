@@ -116,6 +116,12 @@ module Plugent::Assistant
         return complete(run, started, *blocked)
       end
 
+      photo = yield(language) if block_given?
+      if photo
+        result = complete(run, started, photo.fetch(:outcome), photo.fetch(:reason_code), photo.fetch(:reply_text), photo.fetch(:sources))
+        return result.merge(cards: result[:outcome] == 'suppressed' ? [] : photo[:cards])
+      end
+
       route = if intent
                 { intent: intent, query: query, item_id: item_id, variant_id: variant_id, zone_alias: zone_alias }
               else

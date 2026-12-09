@@ -1,0 +1,19 @@
+# Add to a local stack with an internal default network.
+services:
+  encoder:
+    image: plugent-photo-encoder:phase2
+    mem_limit: 1536m
+    read_only: true
+    volumes:
+      - photo_model:/model:ro
+  rails:
+    environment:
+      PLUGENT_PHOTO_ENCODER_URL: http://encoder:8090/embed
+  sidekiq:
+    environment:
+      PLUGENT_PHOTO_ENCODER_URL: http://encoder:8090/embed
+
+volumes:
+  photo_model:
+    external: true
+    name: ${PLUGENT_PHOTO_MODEL_VOLUME:?create and populate a private model volume}
