@@ -16,3 +16,5 @@ The [Test Chat handoff component](../../PlugentBrain/app/javascript/dashboard/ro
 [Free-tier quota follow-up](GEMINI_LIMITS.md) records the paced test and console information still needed.
 
 Messy v2 scoring and M058 wording await Orion's approval. The attached 60 cases remain unrun. [Scoring manifest](../P2-03_MESSY_V2_SCORING.md)
+
+Messy v2 still misses some Bengali complaints, implicit bookings and multi-question turns. The frozen locked failures are evidence for a later task. M058 needs approved wording before enabling its fixed template, safety log and Test Chat handoff label. [Locked evidence](MESSY_V2_LOCKED.md)
