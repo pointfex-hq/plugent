@@ -106,7 +106,16 @@ const goTo = (step, completed = false) =>
 
 const saveSettings = () =>
   save(async (shop, isCurrent) => {
-    const { data } = await updateWorkspace(shop, 'settings', settings.value);
+    const {
+      delivery_fee_inside_dhaka_bdt: inside,
+      delivery_fee_outside_dhaka_bdt: outside,
+      ...attributes
+    } = settings.value;
+    const { data } = await updateWorkspace(shop, 'settings', {
+      ...attributes,
+      delivery_fee_inside_dhaka_bdt: inside || null,
+      delivery_fee_outside_dhaka_bdt: outside || null,
+    });
     if (isCurrent()) settings.value = data.data;
   });
 
@@ -246,6 +255,29 @@ onBeforeUnmount(() => {
                 required
               />
             </label>
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.deliveryFeeInsideDhaka') }}
+              <input
+                v-model="settings.delivery_fee_inside_dhaka_bdt"
+                :class="fieldClass"
+                inputmode="decimal"
+                pattern="[0-9]{1,10}([.][0-9]{1,2})?"
+                aria-describedby="delivery-fee-zones-help"
+              />
+            </label>
+            <label class="grid gap-1">
+              {{ t('PLUGENT_SETUP.deliveryFeeOutsideDhaka') }}
+              <input
+                v-model="settings.delivery_fee_outside_dhaka_bdt"
+                :class="fieldClass"
+                inputmode="decimal"
+                pattern="[0-9]{1,10}([.][0-9]{1,2})?"
+                aria-describedby="delivery-fee-zones-help"
+              />
+            </label>
+            <p id="delivery-fee-zones-help" class="text-sm">
+              {{ t('PLUGENT_SETUP.deliveryFeeZonesHelp') }}
+            </p>
             <label class="grid gap-1">
               {{ t('PLUGENT_SETUP.instructions') }}
               <textarea

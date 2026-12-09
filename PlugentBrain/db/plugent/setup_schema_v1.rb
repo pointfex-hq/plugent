@@ -27,6 +27,8 @@ module PlugentSetupSchemaV1
       table.string :language, limit: 8, null: false, default: 'en'
       table.string :tone, limit: 20, null: false, default: 'friendly'
       table.decimal :delivery_fee_bdt, precision: 12, scale: 2, null: false, default: 0
+      table.decimal :delivery_fee_inside_dhaka_bdt, precision: 12, scale: 2
+      table.decimal :delivery_fee_outside_dhaka_bdt, precision: 12, scale: 2
       table.text :instructions, null: false, default: ''
       table.integer :revision, null: false, default: 1
       table.timestamps

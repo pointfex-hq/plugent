@@ -140,7 +140,7 @@ Use synthetic fixtures for each row in the matrix below and record the expected 
 | “Price?” on a story, post or ad | Use verified referral metadata from the connected inbox to resolve an eligible product. If absent or ambiguous, ask which product. | Future channel adapter and catalogue lookup |
 | Bangladeshi phone and delivery address | Normalize supported local/international mobile input, reject invalid numbers, and ask for missing address details such as thana/upazila or area when required. Keep address data scoped. | Future Phase 4 input validator |
 | Stickers, likes, location pins and unreadable attachments | Use an allowlisted response or handoff for unsupported input. A reaction alone does not start a sales reply. Never infer delivery zone from an unverified pin. | Inbound normalizer and media guard |
-| Inside versus outside Dhaka fee | Current schema has one delivery_fee_bdt per shop. Quote that flat fee only as configured, or ask Staff when the buyer needs a zone-specific quote. Test that no zone fee is invented. Add zone fields only after contract approval. | Settings lookup and deterministic renderer |
+| Inside versus outside Dhaka fee | Use both saved zone fees when available and the flat fee otherwise. Require a verified DNCC/DSCC or outside zone before quoting a zoned fee. See the P2-01 contract. | Settings lookup and deterministic renderer |
 | Abusive input or bursts from one customer | Enforce counters per account and conversation/customer with a separate shop budget. Suppress or return one neutral response under the configured rule. Staff takeover still applies; avoid logging abuse content. | Rate limiter and handoff guard |
 
 ## 7. Directory and delivery blueprint
@@ -165,3 +165,6 @@ Proposed only. Rails services under `app/services/plugent/assistant/`, `provider
 5. Freeze checkout confirmation, stock reservation, cancellation/restock and booking rules in P4-01. Before Phase 3 rollout, A verifies per-channel approvals, media delivery, messaging window and unclear-delivery procedures.
 
 Main risks are unmeasured Bangla/Banglish quality, unit-cost spikes from retries or media, photo false matches and privacy, concurrent staff/AI sends, and Meta approval or delivery ambiguity. Provider account quotas, deployed pgvector behavior, local-language performance, real merchant volume and outbound acknowledgement guarantees still need validation. No live API calls were made. Research used vendor docs, package registries, the competitor’s public site, local commerce references and the Plugent checkout within the stated source boundaries.
+
+
+[P2-01 contract and frozen evaluation](P2-01_TEST_CHAT_CONTRACT.md)

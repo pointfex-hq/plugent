@@ -1,0 +1,109 @@
+{
+  "version": "2026-12-09-pilot",
+  "policy": "Exact match after case and whitespace normalization. Inside entries require the qualified locality. Unmapped and review entries require clarification. This is an allowlist for the pilot, not a complete ward boundary file.",
+  "entries": [
+    {
+      "key": "dncc-banani",
+      "aliases": [
+        "Banani DNCC",
+        "DNCC Banani",
+        "বনানী ঢাকা উত্তর"
+      ],
+      "corporation": "DNCC",
+      "zone": "inside",
+      "needs_review": false,
+      "source": "https://objectstorage.ap-dcc-gazipur-1.oraclecloud15.com/n/axvjbnqprylg/b/V2Ministry/o/office-dncc/2024/12/bbb660576ab842a3a47475713bedfe69.pdf#page=1"
+    },
+    {
+      "key": "dscc-dhanmondi",
+      "aliases": [
+        "Dhanmondi DSCC",
+        "DSCC Dhanmondi",
+        "ধানমন্ডি ঢাকা দক্ষিণ"
+      ],
+      "corporation": "DSCC",
+      "zone": "inside",
+      "needs_review": false,
+      "source": "https://www.eprocure.gov.bd/resources/common/ViewTender.jsp?h=t&id=1262253"
+    },
+    {
+      "key": "dscc-wari",
+      "aliases": [
+        "Wari DSCC",
+        "DSCC Wari",
+        "ওয়ারী ঢাকা দক্ষিণ"
+      ],
+      "corporation": "DSCC",
+      "zone": "inside",
+      "needs_review": false,
+      "source": "https://dscc.gov.bd/sites/default/files/files/dscc.portal.gov.bd/notices/ab08816b_3668_46f9_8d1f_5fa452f13889/ToR_DSCC%2020-3-2019.pdf#page=1"
+    },
+    {
+      "key": "savar",
+      "aliases": [
+        "Savar",
+        "সাভার"
+      ],
+      "corporation": null,
+      "zone": null,
+      "needs_review": true,
+      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+    },
+    {
+      "key": "gazipur",
+      "aliases": [
+        "Gazipur",
+        "গাজীপুর"
+      ],
+      "corporation": null,
+      "zone": null,
+      "needs_review": true,
+      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+    },
+    {
+      "key": "narayanganj",
+      "aliases": [
+        "Narayanganj",
+        "নারায়ণগঞ্জ"
+      ],
+      "corporation": null,
+      "zone": null,
+      "needs_review": true,
+      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+    },
+    {
+      "key": "keraniganj",
+      "aliases": [
+        "Keraniganj",
+        "কেরানীগঞ্জ"
+      ],
+      "corporation": null,
+      "zone": null,
+      "needs_review": true,
+      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+    },
+    {
+      "key": "tongi",
+      "aliases": [
+        "Tongi",
+        "টঙ্গী"
+      ],
+      "corporation": null,
+      "zone": null,
+      "needs_review": true,
+      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+    },
+    {
+      "zone": "outside",
+      "needs_review": false,
+      "source": "https://erajshahi.portal.gov.bd/",
+      "corporation": "RCC",
+      "key": "rajshahi-city",
+      "aliases": [
+        "Rajshahi city",
+        "Rajshahi City Corporation",
+        "রাজশাহী সিটি কর্পোরেশন"
+      ]
+    }
+  ]
+}
