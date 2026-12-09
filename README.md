@@ -4,11 +4,11 @@
 
 ## Read this first
 
-Start with the [team workflow and Gate 1 assignment](plan/team-workflow.md) and the [cleanup report by phase and owner](plan/README.md#cleanup-report-and-release-decisions).
+Start with the [team status](docs/team/STATUS.md), [architecture](docs/team/ARCHITECTURE_OVERVIEW.md), and [team workflow](plan/team-workflow.md). Coding agents also read the [Plugent task entry](PlugentBrain/AGENTS.md#plugent-task-entry).
 
 Plugent now uses the source-included Chatwoot Community Edition core as a Rails/Vue modular monolith. Build and run the team-owned PlugentBrain image. The first AI milestone is a grounded sales and support assistant over approved business facts and catalogue data. Photo matching remains in scope, virtual try-on is dropped, and the SRS handoff and COD order behavior still applies.
 
-The clean local Gate 1 run passed. Formal Go awaits one successful independent reproduction of the published review commit. Start from the review branch once Pramit shares it, then use the local bootstrap guide. The review targets `dev`. `main` is outside this review.
+Gate 1 Go is recorded in `cbdff1f` after the independent run at `f498779`. Phase acceptance and integration into `dev` require their own evidence. Use the candidate SHA named by the lead and the local bootstrap guide.
 
 - [Scope decisions and four-phase roadmap](plan/README.md)
 - [Clean Gate 1 evidence](plan/gate-1/GO-NO-GO.md) · [Run on your PC](plan/gate-1/README.md) · [Sign-offs](plan/gate-1/API-DB-SIGNOFF.md)

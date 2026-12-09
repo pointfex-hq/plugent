@@ -1,5 +1,7 @@
 # Phase 1 execution roadmap for four members
 
+**Current checkpoint.** Gate 1 Go is recorded at `cbdff1f`. The catalogue and tenant flows have local evidence and an independent connected browser run at `c0f41cc`. A still needs named contract approvals, staging evidence, and an accepted integration SHA. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
 **Cleanup due for Phase 1:** A owns C01 (build revision), C owns C02 (Hub tests), D owns C03 (onboarding, mail and UI), and B owns C04 (compatibility and notices). Verify on the integrated catalogue build. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
@@ -8,11 +10,11 @@
 
 ## Phase 1 handoff for the four team members
 
-Start from the [scope changes](README.md), [Gate 1 reproduction](gate-1/README.md), [first-slice contract](gate-1/API-DB-SIGNOFF.md), and [system design](10-phase-1-system-design.md). Local Gate 1 passed. Gate 1 becomes Go when one other team member completes and records a clean run of the exact published review commit. Record the runner, date, commit, image ID and walkthrough results. Phase 1 contract decisions belong to Phase 1. Assign one actual name to each track before assigning work. The historic draft lists more names than the four tracks, so the lead records assignments and availability.
+Start from the [scope changes](README.md), [Gate 1 reproduction](gate-1/README.md), [first-slice contract](gate-1/API-DB-SIGNOFF.md), and [system design](10-phase-1-system-design.md). The independent Gate 1 run passed and the [decision log](gate-1/GO-NO-GO.md) records Go. Record the outstanding Phase 1 sign-offs, staging result and reviewed integration SHA. Phase 1 contract decisions belong to Phase 1. Assign one actual name to each track before assigning work. The historic draft lists more names than the four tracks, so the lead records assignments and availability.
 
 | Track | Start and implementation order | Handoff and evidence |
 | --- | --- | --- |
-| A · Lead and release | Reproduce exact review commit or coordinate a second runner. Collect Phase 1 track decisions and freeze the first-slice contract before implementation. Prepare synthetic fixtures for two Owners, Staff and an outsider, plus six template examples and Bangla CSV files. Prepare Meta test assets in parallel. Run the thin-slice review before broadening scope. | Publish commit and image IDs, safe environment setup, fixtures, evidence checklist and review board. At exit, gather two-business demo, restore evidence, release and rollback steps. |
+| A · Lead and release | Use the recorded Gate 1 result. Collect Phase 1 track decisions and verify the first-slice contract before integration. Prepare synthetic fixtures for two Owners, Staff and an outsider, plus six template examples and Bangla CSV files. Prepare Meta test assets in parallel. Run the thin-slice review before broadening scope. | Publish commit and image IDs, safe environment setup, fixtures, evidence checklist and review board. At exit, gather two-business demo, restore evidence, release and rollback steps. |
 | B · PostgreSQL, authorization and media | Approve identity first. Define migrations, migration/runtime ownership, Account-derived tenant context and forced RLS. Add scoped keys and constraints, then prove context resets after transactions and pooled requests. After first slice, add variants and private media access and lifecycle. | Give C migration names, safe transaction interface and database fixtures. Demonstrate own-account read/write as appropriate, Staff write denial, other-account and no-context denial, and restricted runtime privileges. Give D the media URL and permission contract through C. |
 | C · Rails API and domain | Freeze path, payload, error format and sample response with B/D. Implement create/list using B's tenant context and policy. Add catalogue updates, variants and knowledge/settings. Then implement wizard persistence and CSV validate/preview/confirm with row errors and retry behavior. | Give D fixtures early and stable endpoints as they land. Provide request tests for Owner, Staff and outsiders, request validation, duplicate SKU and private media. Demo correct BDT values and repeated import confirmation without duplicates. |
 | D · Vue dashboard and browser QA | Define desktop and 360 px test cases with C. Build create/list against shared fixtures, including empty, error and role-denied states. Switch to live API after C hands it off. Extend to wizard, templates, knowledge, private images and CSV. | Capture desktop and narrow viewport evidence. Test resume, validation feedback, preview and confirm, account switching, no stale account UI and Staff restrictions. Report expected versus actual results to A. |
@@ -54,9 +56,9 @@ flowchart LR
 
 Hard handoffs are Gate 1 → verified B context/schema + C contract → first real create/list → full features → two-tenant end-to-end → release. D can build against frozen fixtures while B/C implement. A can pursue Meta verification without blocking this work. C can write contract and parser tests with fixture adapters, but feature code depends on the agreed tenant design and final integration depends on B's real DB context. B can prototype and test media separately using the agreed account/item contract. CSV confirmation waits on the final normalized SKU and template rules.
 
-## Ten working days, conditional on Gate 1
+## Original ten-day Phase 1 planning estimate
 
-This is the Word plan's **target**, assuming four members available throughout. Days 1–2 and 9–10 consume up to 16 of 40 gross member-days for baseline/integration work. The two middle waves have 24 gross member-days. Protect about one of the six middle days per member for review and blockers; plan at most about 20 feature member-days, with about 5 each. C is the critical capacity risk. If Gate 1 is blocked or C exceeds capacity, re-estimate based on the first slice, split implementation work with qualified help, or move the date. Product and safety acceptance stay the same.
+This is the Word plan's **target**, assuming four members available throughout. Days 1–2 and 9–10 consume up to 16 of 40 gross member-days for baseline/integration work. The two middle waves have 24 gross member-days. Protect about one of the six middle days per member for review and blockers; plan at most about 20 feature member-days, with about 5 each. C is the critical capacity risk. If integration is blocked or C exceeds capacity, re-estimate based on the first slice, split implementation work with qualified help, or move the date. Product and safety acceptance stay the same.
 
 ### Wave 0 · Days 1–2 · Startup and contract freeze
 
@@ -68,7 +70,7 @@ This is the Word plan's **target**, assuming four members available throughout. 
 | P1-04 | C | P1-01 | Contract draft early for B/D, then A freezes after P1-03. DB fields, tenant policy, template and CSV rules, metadata/status/error examples, images and optimistic revisions. D/A contribute fixtures. |
 | P1-05 | A | None | Meta portfolio/app roles/assets, current verification steps and blockers, with no live-channel dependency for Phase 1. |
 
-**Gate 1 and Phase 1 entry.** A records one other teammate’s clean run of the published candidate. After Go, B/C/D review and freeze the tenant design, API shapes and mock fixtures for the first Phase 1 slice.
+**Gate 1 and Phase 1 entry.** The independent pass and Go are recorded. B/C/D record their review of the tenant design, API shapes and fixtures before integration.
 
 ### Wave 1 · Days 3–5 · First end-to-end product
 

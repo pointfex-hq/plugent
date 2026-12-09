@@ -4,7 +4,7 @@
 
 ## Current review baseline
 
-The team-owned image passed local browser signup and confirmation, inbox isolation, restricted runtime and disposable account cleanup. The probe verifies RLS mechanics. One independent rerun of the published candidate closes Gate 1. Phase 1 contract reviews are tracked separately. See the [current report](gate-1/GO-NO-GO.md).
+The team-owned image passed local browser signup and confirmation, inbox isolation, restricted runtime and disposable account cleanup. The probe verifies RLS mechanics. The independent run at `f498779` passed and Go was recorded at `cbdff1f`. Phase 1 contract reviews are tracked separately. See the [current report](gate-1/GO-NO-GO.md).
 
 A second agent independently reviewed the initial design, relevant pinned Chatwoot CE source and the revised system design. Its review focused on failing requests and lifecycle events. The main plan was updated to cover the findings below. **Fixed in this design** means the design now states the rule and its test. It does not report an implementation fix.
 

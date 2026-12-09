@@ -1,5 +1,7 @@
 # ফেজ ২ · AI Sales Assistant ও Product Discovery
 
+**Current checkpoint.** The 152 ordinary cases passed at `6e77037`. Photo matching and restore have local evidence. Phase acceptance still needs fresh fictional conversations, an independent 120 positive / 120 negative photo evaluation, and real-host latency, memory, deletion and restore evidence. See T1–T7 in the shared ticket list for the next assistant and photo changes. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
 **Cleanup due for Phase 2:** C owns C05 (Plugent assistant and Gemini fallback). B checks tenant retrieval, D checks Test Chat and A reviews provider access and usage before accepting the demo. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
@@ -37,13 +39,13 @@ Owner Dashboard Test Chat-এ বাংলা, ইংরেজি ও Banglish �
 4. Photo upload-এ MIME, size, storage access ও retention validate করুন। Approved item photo-র embedding version লিখুন এবং image change/hide/delete হলে index update/reconcile করুন। Link score কম হলে ছবি বদলাতে, নাম/SKU দিতে বলুন। Buyer photo logs-এ সংরক্ষণ এড়ান এবং retention freeze করুন।
 5. Response envelope-এ message, language, result item IDs, source refs, confidence/fallback, trace ID ও usage metadata রাখুন। Worker reply text, card ও attachment payload আলাদা করতে পারবে। User-visible copy-তে exact stock/delivery promise business record থেকে আসবে।
 
-Owner-এর Draft → Preview → Test → Publish, বাংলা glossary, Gemini key flow ও eval details দেখুন। [AI-01–AI-04](08-ai-voice-and-deployment.md)
+Owner-এর Draft → Preview → Test → Publish, বাংলা glossary ও Gemini key flow পরের workflow design। বর্তমান eval commands ও evidence on the [run guide](../docs/team/HOW_TO_RUN.md). [AI-01–AI-04](08-ai-voice-and-deployment.md)
 
 ## Exit evidence
 
 - [ ] বাংলা, ইংরেজি, Banglish ও mixed queries frozen suite-এ বাস্তব catalogue/FAQ থেকে ঠিক তথ্য দেয়। দাম, stock বা delivery বানিয়ে বলে না। Hidden/inactive/cross-tenant result শূন্য।
 - [ ] Exact SKU, name, filter, comparison, ≤৫ suggestions, active variant এবং missing data pass। এক session-এর memory অন্য user বা business-এ যায় না।
-- [ ] শতভাগ scope/grounding critical cases পাস। D reported dataset-এ photo top-k, false match, no-match, text/picture latency এবং cost-per-test লিখবেন। Launch thresholds dataset চলার আগে A/C/D লিখবেন।
+- [ ] শতভাগ scope/grounding critical cases পাস। D records independent photo top-three recall, false acceptance, no-match, latency and cost using the [frozen photo plan](../docs/team/P2-04_PHOTO_PLAN.md). Freeze the release thresholds before scoring. Record host memory and queue latency as well.
 - [ ] Provider timeout ও quota-তে fallback, assistant disable ও image removal কাজ করে। ড্যাশবোর্ডে দুই tenant-এর browser ডেমো আছে।
 
 **ফেজ ৩ handoff।** C event-to-assistant adapter contract, D evaluation set, B media retention ও service-side tenant policy, D Test Chat demo এবং A rollback switch রেকর্ড করবেন।

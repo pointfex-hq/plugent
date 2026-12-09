@@ -1,6 +1,6 @@
 # Plugent deployment and MVP acceptance guide
 
-Use this runbook after the four phases are complete. Run the same customer journey on either hosting route and judge it against the [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). The local Gate 1 walkthrough passed. The lead records formal Go after one other teammate reproduces the published candidate. See the [Gate 1 decision](gate-1/GO-NO-GO.md). Oracle ARM64, live channels, Gemini and the complete orders workflow require their own release evidence.
+Use this runbook after the four phases are complete. Run the same customer journey on either hosting route and judge it against the [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). The independent Gate 1 run passed and formal Go was recorded at `cbdff1f`. The [team status](../docs/team/STATUS.md) identifies the remaining deployment evidence. See the [Gate 1 decision](gate-1/GO-NO-GO.md). Oracle ARM64, live channels, Gemini and the complete orders workflow require their own release evidence.
 
 | Route | Use | Public entry point |
 | --- | --- | --- |

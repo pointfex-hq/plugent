@@ -9,7 +9,7 @@ This Markdown is the requirements and acceptance baseline for all four phase pla
 - The checked-in PlugentBrain CE fork uses Rails, Vue, PostgreSQL, Redis and Sidekiq in one modular monolith. The team owns source, build and deployment. A/B review the implementation contract in Phase 1.
 - Deliver grounded dashboard Test Chat first. Keep catalogue photo matching and verified suggestions. Drop generated virtual try-on.
 - Keep timed or indefinite staff takeover. After explicit customer confirmation, create a Pending COD order for owner acceptance.
-- Use four evidence-gated phases and the four-track handoff. The local Gate 1 run passed. One other teammate must reproduce the published review candidate to close Gate 1.
+- Use four evidence-gated phases and the four-track handoff. Gate 1 Go is recorded following an independent pass at `f498779`. Require separate evidence for each phase and deployment. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
 
 ## How to check work against this SRS
 
@@ -314,17 +314,7 @@ Customers never open Plugent directly; they chat in the app they already use. Co
 
 ### 7.2 Component architecture
 
-```mermaid
-flowchart LR
-  Channels[Messaging channels] --> Rails[Rails modular monolith]
-  Vue[Vue dashboard] --> Rails
-  Rails --> Postgres[(PostgreSQL)]
-  Rails --> Storage[Private storage]
-  Rails --> Workers[Sidekiq and Redis]
-  Workers --> Provider[Approved model provider]
-```
-
-Four layers. The dashboard and the AI model never access the database without the backend's validation and business scope.
+Use the [Plugent architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) for component boundaries, the typed Interpreter, effective feature settings, and rollout. The Rails modular monolith owns account scope, verified business data, handoff and confirmed transactions. Vue, channel adapters, and optional compute or provider adapters use the backend’s validated contracts.
 
 ### 7.3 How every message flows
 A customer messages the business; the platform sends it to Plugent by webhook.

@@ -4,7 +4,7 @@
 
 ## Current review baseline
 
-Build from the checked-in PlugentBrain tree using the [local Gate 1 guide](gate-1/README.md). The first slice uses native Account membership and PostgreSQL RLS for new tenant tables. One independent rerun closes Gate 1. A/B resolve the first-slice design during Phase 1. See the [track handoff](01-foundation.md).
+Build from the checked-in PlugentBrain tree using the [local Gate 1 guide](gate-1/README.md). The first slice uses native Account membership and PostgreSQL RLS for new tenant tables. Gate 1 Go is recorded at `cbdff1f`. A/B record first-slice contract approval during Phase 1. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order). See the [track handoff](01-foundation.md).
 
 **Status:** Review draft for the four-member team. This design extends the pinned Chatwoot Community Edition fork in one Rails application. It keeps the outcome from the [Word requirements map](09-requirements-traceability.md): two independent businesses can sign in, resume setup, manage their catalogue and private knowledge, and import Bangla CSV without access crossing accounts.
 

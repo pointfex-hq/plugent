@@ -1,52 +1,20 @@
 # Team status
 
-Read this page, [Architecture](ARCHITECTURE_OVERVIEW.md), [Run locally](HOW_TO_RUN.md), then your [track handoff](ROLE_HANDOFFS.md). Use the [main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) for acceptance and the [team workflow](../../plan/team-workflow.md) for review.
+Read the [architecture](ARCHITECTURE_OVERVIEW.md), [agent entry instructions](../../PlugentBrain/AGENTS.md#plugent-task-entry), [run guide](HOW_TO_RUN.md), and [next tickets](OPEN_ISSUES.md#next-tickets-in-dependency-order). The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) sets acceptance and the [team workflow](../../plan/team-workflow.md) describes review.
 
-| Phase or ticket | Status and evidence |
-| --- | --- |
-| Gate 1 / P1-01–P1-04 | Source and runtime checks passed locally. Independent run on `f498779` and official Go are still open. Contract decisions remain with tracks A–D. [Decision](../../plan/gate-1/GO-NO-GO.md) · [Sign-off](../../plan/gate-1/API-DB-SIGNOFF.md) |
-| P1-05 | Meta test setup remains a team task. [Phase 1 plan](../../plan/01-foundation.md) |
-| P1-06–P1-09 | Local tenant isolation, catalogue create/list and browser demo verified. `298bfec`, `ffc40f3`, `ab104dc`. [Evidence](../../plan/evidence/phase1-progress.md) |
-| P1-10–P1-13 | Local details, private images, variants, six templates, saved setup and Bangla CSV verified. `8c7012b`, `55e6296`. [Evidence](../../plan/evidence/phase1-progress.md) |
-| P1-14–P1-15 | Local desktop/360 px, development build and restore passed. Staging, further browser coverage and team release sign-off remain. `81e4de8`. [Evidence](../../plan/evidence/phase1-progress.md) |
-| P2-01–P2-02 | Contract, review fixtures, fee settings and tenant-scoped retrieval established. `de05404`, `b3b2f30`. [Contract and preflight](../P2-01_TEST_CHAT_CONTRACT.md) |
-| P2-03 | Grounded text service and catalogue lookups implemented. Base `d329b2d`, follow-up `bdfb401`. Frozen review 152/152, paraphrases 100/100, used holdout 28/36. Wording, phone/abuse and quota follow-ups are pending. [Results](../P2-03_FOLLOWUP_REVIEW.md) |
-| P2-04–P2-06 | Text and Photo Test Chat work locally. Independent photo accuracy and hosting privacy sign-off are pending. [Test Chat evidence](TEST_CHAT.md) · [Staging restore](P2_PHOTO_STAGING_RESTORE.md) |
-| Phase 3 | Live Meta channels, staff notification and actual takeover remain. [Phase 3](../../plan/03-meta-inbox-handoff.md) |
-| Phase 4 | Orders, bookings, receipts and pilot remain. [Phase 4](../../plan/04-orders-pilot.md) |
+**Gate 1 Go was recorded on 10 December 2026** at `cbdff1f` on `pramit/plugent-gate1-phase1-handoff`. The independent Linux Mint run passed at `f498779a8875ef313f4e00194b41b5f83b067090`. The tester’s name was absent from the supplied report. Gate 1 closes the independent foundation boot check. Phase 1 contract sign-offs, acceptance, and integration into `dev` remain separate. [Decision and image evidence](../../plan/gate-1/GO-NO-GO.md) · [Phase 1 sign-off](../../plan/gate-1/API-DB-SIGNOFF.md)
 
-Phase 1 review is on `pramit/phase1-catalogue`. Phase 2 photo acceptance and staging are on `pramit/phase2-photo-acceptance`. See [open issues](OPEN_ISSUES.md) and [commit history](CHANGELOG.md) before reviewing or merging.
+## Evidence and what remains
 
-The wording follow-up passed all 152 review cases. See [20 fresh wording samples](WORDING_SAMPLES.md).
+| Feature | Proven scope and revisions | Remaining test or decision |
+| --- | --- | --- |
+| Phase 1 catalogue and isolation | Local create/list and tenant checks at `298bfec`, `ffc40f3`, `ab104dc`. Details, private images, variants, setup templates and Bangla CSV at `8c7012b`, `55e6296`. Local desktop, 360 px and restore at `81e4de8`. Teammate’s connected browser walkthrough passed on `c0f41cc`. | Collect named contract approvals, run the integrated staging walkthrough, and record the accepted integration SHA. [Phase 1 evidence](../../plan/evidence/phase1-progress.md) |
+| Grounded text and rate fallback | Ordinary Rails review advanced from 136/152 to 143/152 at `70d3ecb`, then 152/152 at `6e77037` with zero critical flags and zero model calls. Vue rate notice compiled and rendered in a focused check. Minified local Owner previews and targeted follow-ups passed in earlier runs. | Complete supplementary Rails specs for `6e77037`, which did not finish after Docker stopped responding. Run fresh fictional Bangla, Banglish, English, and mixed multi-turn conversations in retail and service shops, measuring unsupported facts, repeated questions, and fallback. Keep locked and holdout evidence frozen. [Text verification](P2_RUN2_VERIFICATION.md) |
+| Live Gemini | On the teammate’s `c0f41cc` smoke, one request returned HTTP 400, no live output completed, and verified stock was shown. Earlier controlled trials are recorded separately. | Capture the sanitized provider error, verify private project quota and rotation, and get a successful synthetic output through Plugent if the pilot enables a provider. [Run report](P2_RUN2_VERIFICATION.md) · [Provider limits](GEMINI_LIMITS.md) |
+| Photo matching | Local encoder, shortlists, two-shop boundaries, usage controls and fallback demonstrated. All 68 controlled checks passed at `214159f` from eight source captures. Owner usage and private preview worked in the minified `b7a2772` build. | Freeze the build, catalogue, model and thresholds. An independent reviewer scores **120 known positives and 120 negatives** with ≥85% top-three recall, ≤5% false acceptance and zero cross-shop or ineligible results. Measure end-to-end latency, worker peak memory and queue latency on the target host under representative concurrency. [Photo design](P2-04_PHOTO_PLAN.md) · [Development evidence](P2_PHOTO_ACCEPTANCE.md) |
+| Handoff | Local Test Chat demonstrated the waiting state, payment-proof handling and suppression after the M058 safety turn. `c0f41cc` has independent browser evidence for M058 at both widths. | Phase 3 needs live channel binding and delivery, real staff alerts and acknowledgement, takeover during an in-flight AI reply, explicit resume, timer races, and verified capabilities per channel. [Test Chat](TEST_CHAT.md) · [Phase 3](../../plan/03-meta-inbox-handoff.md) |
+| Restore | `f039782` recorded the local upload, delete and backup rehearsal. `c77d95f` verified the restored worker returned `photo_expired` without cards and the deleted turn still returned 404 after replay. The rehearsal used a minified `b7a2772` image plus read-only overlays. | Repeat on the actual host, including its PostgreSQL, Redis, storage, snapshots, and logs. Reapply known deletions before serving a restore. Verify latency, memory, and free disk for the tested build. [Restore evidence](P2_PHOTO_STAGING_RESTORE.md) |
+| Photo privacy | `b7a2772` separated transient image bytes and captions from the durable queue. `dd3a39b` redacted preview uploads from request parameter logs. Synthetic local restore could not recover expired bytes or captions. | Prove the target host excludes volatile media and scratch space from backups, verifies logs and legacy copies, and completes deletion and replay within seven days. Real buyer photos and hosted model processing still need approval for the chosen deployment. [Restore evidence](P2_PHOTO_STAGING_RESTORE.md) · [Operator checklist](P2_PHOTO_LOCAL_RUN.md) |
+| Orders, bookings and pilot | Phase 4 design and SRS acceptance defined. | No integrated live order, booking, receipt or two-business pilot was verified in this review. Verify explicit confirmation, guarded stock/slot changes, deduplication, and recovery. [Phase 4](../../plan/04-orders-pilot.md) |
 
-Phone format checks and calm abuse replies passed 12 new synthetic review cases. The original holdout stays used; the [fresh 48-case set](../P2-03_FRESH_HOLDOUT_V2.json) has not run. [Review additions](../P2-03_REVIEW_ADDITIONS.jsonl)
-
-The [messy-message check](MESSY_REVIEW.md) passed 25 of 30 cases without changing the router after scoring.
-
-The wording and routing follow-up passed the 30-case messy replay. The unchanged frozen review recorded 148/152 because four old coat cases expect the superseded no-match wording. [New samples](WORDING_SAMPLES.md) · [Replay notes](MESSY_REVIEW.md)
-
-
-Messy v2 ran locally. DEV improved to 33/39 full passes; the locked regression set ran once and scored 7/20 full. M058 passed separately after approval. [DEV](MESSY_V2_DEV.md) · [Locked](MESSY_V2_LOCKED.md)
-
-| Run 2 item | Status and evidence |
-| --- | --- |
-| P2-03 / P2-05a | Minified image and Test Chat passed at desktop and 360 px. M058 also passed separately. Targeted follow-up fixes passed focused specs. The historical locked score remains frozen. [Run 2 evidence](P2_RUN2_VERIFICATION.md) |
-| P2-04 / P2-05b | Local matching and Photo Test Chat are implemented and demonstrated in both pilot shops. Independent accuracy is pending. [Photo evidence](P2_PHOTO_ACCEPTANCE.md) |
-| P2-06 | Minified local build, Owner usage and limits passed. See the clean staging upload and backup evidence. Hosting privacy sign-off and independent photo acceptance remain. [Staging restore](P2_PHOTO_STAGING_RESTORE.md) |
-
-The local photo branch passed the minified build and combined walkthrough in
-both pilot shops. Independent photo accuracy, deployment backup policy approval, and the release decision remain open. [Photo checkpoint](P2_PHOTO_ACCEPTANCE.md)
-
-Crop and colour-cue tuning improved the live development photo shortlist
-from 3/8 to 8/8 positives. Wrong suggestions on the four labeled no-match
-cases went from one to zero. A visual colour check subsequently rejected
-both caption-free wrong-shop coat probes and preserved the eight original
-matches. [Development comparison and remaining photos](P2_PHOTO_ACCEPTANCE.md)
-
-The v3 intake has one unrelated negative photo, which both pilot shops
-rejected. The six v3 catalogue slots still need verified garments and
-reference photos. [v3 intake and demo checklist](P2_PHOTO_ACCEPTANCE.md)
-
-The controlled lighting and crop batch passed all 68 development checks
-after a second-pass query change. Both matching cutoffs and the independent
-photo acceptance requirement remain unchanged. [Controlled rerun](P2_PHOTO_ACCEPTANCE.md)
+The review branch is `pramit/phase2-photo-acceptance`. Reconcile status against the exact branch or image under test. Local previews, staging rehearsal, and intended release behavior are distinct scopes. [Historical wording and DEV](MESSY_V2_DEV.md) · [Locked evidence](MESSY_V2_LOCKED.md) · [Changelog](CHANGELOG.md)

@@ -1,5 +1,7 @@
 # ফেজ ৪ · COD Orders, Receipts ও দুই ব্যবসার Pilot
 
+**Current checkpoint.** The order, booking and pilot flows are planned. Start from accepted channel and handoff evidence. T6 defines stock and variant revalidation at send and at confirmation. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
 **Cleanup due for Phase 4:** A owns C09 for release and pilot evidence. B rechecks C04 and recovery, C verifies transaction and receipt retries, and D checks customer-visible branding and receipt amounts. Review all due rows before release. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
@@ -8,7 +10,7 @@
 
 ## Current review baseline
 
-Customer confirmation creates a Pending COD order. The owner accepts it to Confirmed. Preserve the version-bound quote and test stock and booking races, receipt retries and cancellation.
+The target behavior is for explicit customer confirmation to create a Pending COD order. The owner accepts it to Confirmed. Preserve the version-bound quote and test stock and booking races, receipt retries and cancellation.
 
 ক্রেতা একই conversation-এ পণ্য অর্ডার বা সার্ভিস বুকিংয়ের তথ্য দিয়ে চূড়ান্ত মূল্য, stock বা সময় দেখে সম্মতি দেবেন। Plugent confirmation একবার commit করবে, receipt পাঠাবে এবং Owner-এর dashboard-এ ফল দেখাবে।
 

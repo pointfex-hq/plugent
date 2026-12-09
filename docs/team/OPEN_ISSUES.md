@@ -1,13 +1,31 @@
 # Open issues
 
+## Next tickets in dependency order
+
+A assigns a starting SHA and names the owner and reviewer. Work with the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Independent tickets may proceed in parallel after their listed dependencies. Live customer rollout also requires the [evidence and approvals in Team status](STATUS.md#evidence-and-what-remains).
+
+| Ticket and dependency | Owner and outcome | Exit test |
+| --- | --- | --- |
+| T1 · Interpreter seam. Start from the accepted review baseline. | C, D reviews. Put current deterministic routing behind the typed Interpreter and keep the same stores and guards. | All 152 ordinary rows continue to pass with zero critical flags and calls. Existing handoff, payment and M058 checks pass. Exercise multi-action output and malformed input. |
+| T2 · Versioned feature settings. Agree the contract with T1. | B + C, D reviews. Owner-visible shop defaults and channel overrides for assistant, photos and optional interpretation. | Both shops can set independent policies. Staff and foreign writes fail. Queue a reply, disable the feature or take over before send, and verify the result is suppressed. |
+| T3 · Adapter contract tests. Requires T1. | C, B reviews. Exercise the same interpreter and encoder contract against local adapters and a simulated alternate. | Invalid actions and wrong vector versions or dimensions are refused. Deadline, quota and malformed-result tests fall back locally. New index generations never read old vectors. |
+| T4 · Shadow and rollback. Requires T2 and T3. | A + C, B reviews. Compare a candidate privately and switch one authorized shop only after approval. | Synthetic shadow produces comparison metrics and no second reply or state mutation. Changing one shop leaves the other unaffected. Rollback restores the previous adapter and index together. |
+| T5 · Rank distinct photo products. Requires the current photo baseline and frozen development comparison. | B + C, D reviews. Merge multiple references for one product into a single candidate. | A fixture with several close photos of one SKU still shows other eligible near candidates. Verify wrong-shop, hidden, removed, colour-conflict, no-match and latency regressions. |
+| T6 · Stock and variant eligibility. Requires T5 for photo cards and a Phase 4 quote interface for purchases. | B + C, D reviews. Check the selected variant immediately before the card is sent and again before a purchase is committed. | Unknown stock can be shown as unknown without a purchase action. Sold-out or wrong-colour variants cannot be bought. Concurrent confirmation of a last unit creates at most one order. |
+| T7 · Clarification limit. Requires T1. | C + D. Answer verified parts once, reuse confirmed fields and move to a specific fallback after a repeated unresolved question. | Fresh multilingual scenarios show at most one unresolved question per reply, no repeated identical question in the same context, and reset on buyer correction. |
+| T8 · Burst grouping. Requires T2, T7 and Phase 3 channel deduplication. | C + D, B reviews. Combine related attachments in one turn without slowing ordinary text. | Replay three rapid images, overlapping captions and duplicate events across shops. Each logical turn sends one reply. A takeover during grouping suppresses it. Record queue and response latency. |
+
+## Release evidence still open
+
 | Issue | Owner | Next action and evidence |
 | --- | --- | --- |
-| Independent Gate 1 rerun | A and one independent teammate | Run `f498779` in a clean sandbox, post the exact SHA and result, and let A record Go. [Guide](../../plan/gate-1/README.md) |
+| Phase 1 contract and integration | A with B, C and D | Gate 1 Go is recorded at `cbdff1f`. Record Phase 1 contract approvals and the accepted integration revision separately. [Decision](../../plan/gate-1/GO-NO-GO.md) |
 | Gemini quota and project plan | A, with C measuring | Orion reports Google AI Studio free tier. Confirm this project's active limits in the console. Prior run returned 81 HTTP 429 responses. [Benchmark](../P2-03_LATENCY_RESULTS.jsonl) |
 | Staff notification | C + D, Phase 3 | Connect the stored reason to staff work and an inbox notification, then test acknowledgement, assignment and resume. [Conversation state](../../PlugentBrain/app/services/plugent/assistant/conversation_state.rb), [Phase 3 plan](../../plan/03-meta-inbox-handoff.md) |
 | Delivery coverage | B + Orion | Review authoritative DNCC/DSCC and outside examples before real addresses. Unknown areas stay uncertain. [Pilot file](../../PlugentBrain/config/plugent_delivery_zones.json) |
 | Thin service evidence, synthetic data only | D + C | Add service-shop and messy messages with fictional data. Obtain team approval before ever testing sanitized real customer messages. [Previous evaluation](../P2-03_FOLLOWUP_REVIEW.md) |
-| Credential rotation | A / Orion | Revoke the earlier exposed test credential and put a new key in a private server environment. [Key hygiene](../P2-03_GROUNDED_REPLY_REVIEW.md) |
+| Credential rotation | A / Orion | Verify revocation of the earlier exposed test credential and keep its replacement in the private runtime environment. [Key hygiene](../P2-03_GROUNDED_REPLY_REVIEW.md) |
+| Inherited contact fixtures | A + B | Confirm the provenance of contact and address samples in imported mail and CRM test fixtures before sharing the branch with a wider audience. The docs review did not establish whether every sample is fictional or public. |
 | Exact stock count exposure | Orion + C | Decide whether each shop should show counts or only availability. [Current template](../../PlugentBrain/app/services/plugent/assistant/reply_templates.rb) |
 | Old holdout is used | D | Keep its 36 rows and results unchanged. The fresh 48-case holdout includes 24 service cases and remains unrun. [Reserved fixture](../P2-03_FRESH_HOLDOUT_V2.json). [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |
 

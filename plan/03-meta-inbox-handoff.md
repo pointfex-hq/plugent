@@ -1,5 +1,7 @@
 # ফেজ ৩ · Meta Channels, Unified Inbox ও Human Handoff
 
+**Current checkpoint.** Local Test Chat waiting and suppression are verified. Live Meta send/receive, staff notifications, and takeover still need channel evidence. T2 supplies settings and T8 covers burst grouping after channel deduplication. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
 **Cleanup due for Phase 3:** A owns C07 before the first shared deployment and C08 for Meta access. D owns C06 (status links), B checks signatures and isolation, and C proves handoff and retry behavior. Record evidence per channel. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
@@ -36,6 +38,8 @@ Retain SRS FR-39–41 handoff. Test waiting alerts, timed automatic return, inde
 5. Unified Inbox-এর conversations, history, assignment ও staff replies Chatwoot-এ থাকবে। একই Chatwoot login/session ও membership দিয়ে user অনুমোদিত Account-এর Inbox-এ ঢুকবেন। Messaging-window UI channel-specific। WhatsApp approved templates এবং Messenger/Instagram human tags নিজের provider rules মেনে চলে।
 
 Public staging rollout-এ DEP-02 ও CE-03-এর real messages এবং Chatwoot Hub ছাড়াই smoke evidence জুড়ুন। [Deployment gates](08-ai-voice-and-deployment.md) · [CE boundary](07-community-edition-independence.md)
+
+Group related attachment bursts only after event deduplication and scoped settings are in place. Treat a group as one logical turn. Test three rapid photos, duplicate events, a separate text turn, and staff takeover during grouping. [T8 and prerequisites](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order)
 
 ## Exit evidence
 

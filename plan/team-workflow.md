@@ -1,15 +1,15 @@
 # Plugent team workflow
 
-**Next action:** B runs Gate 1 on a second PC. Pramit (A) records Go after reviewing one successful run. A assigns actual names to B (database and isolation), C (Rails API and domain) and D (Vue and browser QA) before work starts. If B cannot run it, A names one independent substitute. One runner is sufficient.
+**Current checkpoint.** Gate 1 Go was recorded at `cbdff1f` on `pramit/plugent-gate1-phase1-handoff` after the independent Linux Mint run passed at `f498779a8875ef313f4e00194b41b5f83b067090`. The report did not name the independent runner. Keep the recorded result and review Phase 1 contract sign-offs and integration separately. [Decision](gate-1/GO-NO-GO.md) · [Sign-off](gate-1/API-DB-SIGNOFF.md)
 
-Use the [Main SRS](<Plugent Main SRS by Team Pointfex.md>) for requirements, the [cleanup report](README.md#cleanup-report-and-release-decisions) for item status and the [Gate 1 decision](gate-1/GO-NO-GO.md) for the recorded verdict. When an agent joins, its first update should state the recorded verdict, assigned track, next deliverable, dependency and evidence needed for review.
+Read the [Main SRS](<Plugent Main SRS by Team Pointfex.md>), [architecture](../docs/team/ARCHITECTURE_OVERVIEW.md), [team status](../docs/team/STATUS.md) and [next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order). A names the owner and reviewer for each track and supplies a tested starting SHA. Teammates and coding agents use the [task entry](../PlugentBrain/AGENTS.md#plugent-task-entry) before editing.
 
-## Gate 1 and the start of Phase 1
+## Gate 1 evidence and integration
 
-1. B clones `pramit/plugent-gate1-phase1-handoff` and runs `git switch --detach f498779a8875ef313f4e00194b41b5f83b067090`. This pins the already published candidate even as workflow documentation moves forward. Verify `git rev-parse HEAD` matches. A checks that subsequent changes contain documentation only before accepting evidence for this candidate.
-2. B follows the [clean setup and walkthrough](gate-1/README.md), including Docker preflight, fresh volumes, loopback-only access and browser egress blocking. B sends A the runner name, date, full SHA, image ID, browser and mail results, account and database isolation, worker result and observed external destinations. Redact credentials and confirmation links. The tester can report privately without modifying the checkout or pushing.
-3. On failure, B reports the failing step and first error. Resolve machine setup and retry the same candidate. If a source or runtime configuration fix is necessary, A publishes and announces a new candidate SHA and B repeats the clean run. During the wait, C and D can read the SRS and prepare fixtures.
-4. After a successful independent run, A records the evidence and Go in the Gate 1 decision. The team reviews the candidate PR into `dev`. **Phase 1 implementation starts from the accepted merge on `dev`.** All four members branch from that common baseline. Phase 1 contract reviews happen within Phase 1.
+1. Use the [recorded Gate 1 verdict](gate-1/GO-NO-GO.md) and pinned SHA when citing foundation evidence. The [clean-run guide](gate-1/README.md) remains the reproduction procedure for a fresh test or a new candidate.
+2. B, C and D submit the Phase 1 tenant, API and browser approvals. A records the accepted integration SHA separately. Later phase work follows the current status and named review baseline.
+3. Use local commits while preparing a review. A push requires the branch owner's approval. Share the diff, verification, and secret/data scan first. A reviewed PR governs integration into `dev`. Any promotion to `main` goes through release review.
+
 
 ## Assignments and handoffs
 
@@ -24,7 +24,7 @@ For the first slice, B, C and D agree on the fields, role behavior, errors and o
 
 ## Review and merge for every phase
 
-1. Take one ticket from the phase plan. Record owner, reviewer, SRS IDs, cleanup IDs, dependency and expected user-visible result. Branch from current accepted `dev`. Coordinate shared schema, API and fixture changes before editing.
-2. Open a focused PR into `dev` with the tested SHA, changed interfaces, test commands/results and remaining issues. Update the cleanup register with evidence for every affected row. B reviews database and isolation changes, C reviews API contracts, D reviews UI behavior, and A reviews build and release changes. Use a second member to review the author's own area.
+1. Take one ticket from the phase plan. Record owner, reviewer, SRS IDs, cleanup IDs, dependency and expected user-visible result. Use the starting SHA named by A. After phase integration, use the accepted `dev` baseline. Coordinate shared schema, API and fixture changes before editing.
+2. After push approval, open a focused PR into `dev` with the tested SHA, changed interfaces, test commands/results and remaining issues. Update the cleanup register with evidence for every affected row. B reviews database and isolation changes, C reviews API contracts, D reviews UI behavior, and A reviews build and release changes. Use a second member to review the author's own area.
 3. Merge reviewed dependencies first, then their consumers. Refresh dependent branches and rerun affected checks on the integrated revision. A links that revision, the phase demo, the in-scope SRS results and the cleanup evidence in the phase plan. Record failures with an owner and retest. Open required checks keep that phase exit pending.
 4. Start the next phase from the accepted integration revision. At Phase 4, use the [deployment and MVP guide](<Plugent Deployment and MVP Acceptance Guide.md>) for release evidence. A records the team's release decision and pilot sign-offs. Any promotion to `main` is a separate approved release PR.

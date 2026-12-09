@@ -2,7 +2,7 @@
 
 ## Cleanup report and release decisions
 
-**Current decision: local Gate 1 passed. Formal Go awaits one independent clean run.** B is the assigned runner, Pramit (A) records the verdict. The [team workflow](team-workflow.md) gives the exact candidate, assignments, dependencies and merge order. When briefing a teammate, give the recorded verdict, their next task and its evidence first.
+**Gate 1 Go is recorded** at `cbdff1f` for the independent run at `f498779`. Use the [decision](gate-1/GO-NO-GO.md), [team workflow](team-workflow.md) and [current evidence](../docs/team/STATUS.md) to brief each teammate. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
 
 This register covers the known fork findings and the checks due on newly built features. Each owner updates their row in the implementation PR with the tested commit, result and evidence link. A verifies the evidence on integration before marking it closed. A phase milestone alone never closes a row.
 
@@ -25,7 +25,7 @@ This register covers the known fork findings and the checks due on newly built f
 1. **Architecture.** PlugentBrain is the checked-in CE source fork. Vue, Rails, PostgreSQL, Redis and Sidekiq form a modular monolith. Use native Account membership and separate Plugent domain modules. The working SRS architecture replaces the draft React/FastAPI/LangChain/Supabase Auth stack. PostgreSQL RLS on new tenant-owned tables stays in the design and requires A/B sign-off.
 2. **Initial agent.** Start in dashboard Test Chat with tenant-scoped, read-only catalogue and knowledge tools. Keep the model behind a provider adapter. Add gated channels and transactional commerce in later phases. Paid or hosted Chatwoot services are outside the baseline.
 3. **Scope.** Product photo matching remains Phase 2. Virtual try-on, Wear and Place are dropped. Human handoff keeps timed or indefinite takeover and safe return to AI. An explicitly customer-confirmed COD order starts Pending until the owner accepts it.
-4. **Status.** Local Gate 1 passed for the team-owned working-tree image. One successful independent rerun of the published review commit closes Gate 1. Phase 1 catalogue implementation is planned.
+4. **Status.** The independent Gate 1 run passed and Go is recorded. Phase 1 catalogue has local and independent browser evidence. Phase 1 contract approval, staging and accepted integration are tracked separately. [Status](../docs/team/STATUS.md)
 
 The Main SRS records the approved scope direction from the SRS v1.2 draft. See the [requirements map](09-requirements-traceability.md) for affected IDs and acceptance rules. For a review summary, lead with these decisions, then distinguish local evidence, team approvals, and planned work.
 
