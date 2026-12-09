@@ -2,9 +2,21 @@
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<../Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
-## Current result · 7 December 2026, Asia/Dhaka
+## Decision · 10 December 2026, Asia/Dhaka
 
-**Local technical run passed on the PlugentBrain working tree. Formal decision remains No-Go pending one successful independent rerun of the published review commit.** The run used the edited working tree based on `0fe17c1`, fresh PostgreSQL and storage volumes in `plugent-final-gate1`, and image `sha256:b5c54c2b729c827f9a5b29dfb195526a424fc3ce52ba5afcb299580aad8c2be7`. A published review commit will have its own identity and must be reproduced.
+**Gate 1 Go.** The independent second-PC test required by the [Gate 1 guide](README.md#walkthrough-and-evidence) passed.
+
+- **Evidence** — `Plugent-PC-test-2026-12-10.md`, “Independent Gate 1,” submitted by a Pointfex teammate. The report identifies the PC and date. The runner's name was not included.
+- **Build** — Linux Mint 22.3 x86-64, clean checkout at `f498779a8875ef313f4e00194b41b5f83b067090`, fresh Compose volumes, and a cold production build. The embedded revision matched. Image ID `sha256:70aa1fa059def617b489c7601b673db3f1fb8fdbc7bc24ff52464856526c7021`.
+- **Application** — Health returned 200. Chrome verified branded admin onboarding and both Owner dashboards. The synthetic Owners confirmed through Mailpit. All eight own-shop reads returned 200 and all eight opposite-shop reads returned 401. A scratch password reset invalidated the old password and session and rejected token reuse. Signup was restored to disabled.
+- **Database and worker** — Rails and Sidekiq used `gate1_runtime`. Transactional row-security checks passed for absent, own and opposite tenant contexts, including denied foreign writes. The worker deleted a disposable account and both of its display sequences.
+- **Traffic** — The disposable browser blocked the deliberate isolation canary. The successful walkthrough recorded no external browser requests or external hosts in the captured application guard logs. The test used internal service networks and loopback access. Monitoring covered the documented test surfaces.
+
+Phase 1 contract reviews remain in the [sign-off record](API-DB-SIGNOFF.md). The teammate's Phase 2 text and Gemini results are outside the Gate 1 decision.
+
+## Local rehearsal · 7 December 2026, Asia/Dhaka
+
+The local technical rehearsal passed on a working tree based on `0fe17c1`, with fresh PostgreSQL and storage volumes in `plugent-final-gate1` and image `sha256:b5c54c2b729c827f9a5b29dfb195526a424fc3ce52ba5afcb299580aad8c2be7`.
 
 | Check | Observed result |
 | --- | --- |
@@ -14,8 +26,6 @@
 | Database and worker | Rails and Sidekiq sessions used `gate1_runtime`. The disposable RLS probe passed missing context, tenant A/B read scope, foreign insert denial and schema CREATE denial. Sidekiq removed a disposable Account and both display sequences. This probe covers policy mechanics. Catalogue RLS still needs Phase 1 implementation and tests. |
 | Isolation and branding fixes | The internal network kept the app and its dependencies isolated. A fixed-target relay exposed only Rails and Mailpit on host loopback. The test-only browser CSP was adjusted for the dashboard's script runtime. Signup heading, logos and installation title use Plugent. Known Hub registration, version, relay and support paths were removed or replaced with local behavior. |
 | Rebuild | Locked Ruby and pnpm dependency layers were reused on source rebuild. Changing only the revision took 1.83 seconds and reused compiled assets too. Gate 1 starts Rails from baked gems. |
-
-One other teammate completes and records the clean rerun. A can then record Go. B, C and D review tenancy, interfaces and browser acceptance as Phase 1 work. Use the [sign-off record](API-DB-SIGNOFF.md) and [local setup](README.md).
 
 ## Historical upstream reference evidence
 
