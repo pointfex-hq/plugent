@@ -33,3 +33,8 @@ Messy v2 ran locally. DEV improved to 33/39 full passes; the locked regression s
 | P2-03 / P2-05a | Minified image and Test Chat passed at desktop and 360 px. M058 also passed separately. Known locked text gaps remain. [Run 2 evidence](P2_RUN2_VERIFICATION.md) |
 | P2-04 / P2-05b | Photo design is ready for Orion to review. Implementation remains. [Photo plan](P2-04_PHOTO_PLAN.md) |
 | P2-06 | Combined acceptance follows the photo work. [Run 2 evidence](P2_RUN2_VERIFICATION.md) |
+
+The local photo implementation branch has a working standalone encoder and
+compilable Test Chat components. Combined Rails and browser verification is
+blocked by the Docker Linux engine failure. Independent photo accuracy
+acceptance remains open. [Photo checkpoint](P2_PHOTO_ACCEPTANCE.md)
