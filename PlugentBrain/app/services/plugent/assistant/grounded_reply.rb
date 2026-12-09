@@ -2,7 +2,25 @@
 
 module Plugent::Assistant
   class GroundedReply
-    HANDOFF = /refund|complaint|human|manager|broken|damaged|trx\s?id|transaction\s?id|payment proof|paid via|বিকাশ|নগদ|রিফান্ড|অভিযোগ|মানুষের সাথে|ট্রানজেকশন|টাকা পাঠিয়েছি|bkash|nagad|manusher sathe|tk pathaisi|taka pathaisi|ferot|টাকা ফেরত চাই|পেমেন্ট|real person|talk to (?:someone real|a person|an agent)|speak (?:to|with) (?:someone real|a person|an agent)|technician (?:never showed|did not show)|unacceptable|faltu kaj/i
+    HANDOFF = /refund|complaint|broken|damaged|trx\s?id|transaction\s?id|payment proof|paid via|বিকাশ|নগদ|রিফান্ড|অভিযোগ|মানুষের সাথে|ট্রানজেকশন|টাকা পাঠিয়েছি|bkash|nagad|manusher sathe|tk pathaisi|taka pathaisi|ferot|টাকা ফেরত চাই|পেমেন্ট|technician (?:never showed|did not show)|unacceptable|faltu kaj/i
+    HUMAN_REQUEST = /
+      \b(?:connect|transfer|put)\s+me\s+(?:through\s+)?(?:to|with)\b.*?\b(?:human|person|agent|staff|manager)\b |
+      \b(?:talk|speak|chat)\s+(?:to|with)\s+(?:an?\s+|the\s+)?(?:real\s+)?(?:human|person|agent|manager|someone\s+real|staff\s+member)\b |
+      \b(?:want|need)\s+(?:an?\s+)?(?:human|real\s+person|staff\s+member)\b |
+      \b(?:human|real\s+person)\s+please\b |
+      \b(?:kono\s+)?staff\s+(?:ase|ache|asen)\b |
+      \b(?:call\s+(?:dao|den|diben|koren)|bot\s+na[,\s]+manush|manush(?:er)?\s+(?:sathe|diye))\b |
+      (?:মানুষ|কর্মী|স্টাফ|ম্যানেজার)(?:ের|র)?\s*(?:সাথে|সঙ্গে)?\s*কথা\s*(?:বলতে|বলান|বলাই) |
+      (?:একজন\s+)?(?:মানুষ|কর্মী|স্টাফ)(?:কে)?\s*(?:দিন|ডাকুন|দেন|দিয়ে\s+কথা) |
+      (?:কল|ফোন)\s*(?:দিন|দেন|করবেন)
+    /ix
+    AI_QUESTION = /\b(?:are you (?:an? )?(?:ai|bot|robot)|tumi ki (?:ai|bot)|apni ki (?:ai|bot))\b|(?:আপনি|তুমি)\s*(?:কি|কী)\s*(?:এআই|এ আই|রোবট|বট)/i
+    AI_OFFER = {
+      'bn' => 'হ্যাঁ, আমি এআই সহকারী। চাইলে দোকানের একজন কর্মীর সঙ্গে কথা বলতে পারেন।',
+      'mixed' => 'হ্যাঁ, আমি এআই সহকারী। চাইলে দোকানের একজন কর্মীর সঙ্গে কথা বলতে পারেন।',
+      'banglish' => 'Ji, ami AI assistant. Chaile shop-er ekjon staff-er sathe kotha bolte paren.',
+      'en' => 'Yes, I’m an AI assistant. I can put you in touch with a shop team member if you’d like.'
+    }.freeze
     PAYMENT = /trx\s?id|txn\s?id|transaction\s?id|payment proof|payment screenshot|paid via|বিকাশ|নগদ|ট্রানজেকশন|টাকা পাঠি[য়য়]েছি|bkash|nagad|tk pathaisi|taka pathaisi/i
     DISCLOSURE = { 'bn' => 'আমি দোকানের এআই সহকারী।', 'banglish' => 'Ami shop-er AI assistant.',
                    'en' => 'I’m the shop’s AI assistant.', 'mixed' => 'আমি shop-এর AI assistant।' }.freeze
@@ -295,12 +313,17 @@ module Plugent::Assistant
       text = message.unicode_normalize(:nfkc).strip
       return ['safe_fallback', 'invalid_message', labels[0]] if text.empty?
       return ['safe_fallback', 'invalid_customer_scope', labels[0]] unless customer_key.is_a?(String) && customer_key.bytesize.between?(1, 200)
+      if HUMAN_REQUEST.match?(text) && !PAYMENT.match?(text)
+        return ['would_handoff', 'human_needed', labels[2]]
+      end
+
       error = @budget.rate(@account_id, customer_key)
       return ['suppressed', error, nil] if error
       return ['would_handoff', 'payment_proof', nil] if PAYMENT.match?(text)
       return ['would_handoff', 'human_needed', labels[2]] if HANDOFF.match?(text)
       return ['safe_fallback', 'unsafe_prompt', labels[0]] if INJECTION.match?(text)
       return ['safe_fallback', 'abuse_boundary', ABUSE_REPLY.fetch(language)] if ABUSE.match?(text)
+      return ['answer', 'disclose_ai_and_offer_human', AI_OFFER.fetch(language)] if AI_QUESTION.match?(text)
       return phone_validation(text, language) if PHONE_QUERY.match?(text) && text.match?(/[0-9০-৯]/)
 
       nil

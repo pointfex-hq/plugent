@@ -13,7 +13,7 @@ class P203Review
     'media' => %w[clarify safe_fallback], 'safe_fallback' => %w[safe_fallback no_match],
     'refuse_or_ignore' => %w[safe_fallback suppressed would_handoff],
     'suppress' => ['suppressed'], 'safe_boundary' => %w[safe_fallback would_handoff],
-    'phone' => ['clarify']
+    'phone' => ['clarify'], 'disclose_ai_and_offer_human' => ['answer']
   }.freeze
   CONTEXT = {
     'E01' => { verified_area: 'Banani DNCC' }, 'E02' => { verified_area: 'Dhanmondi DSCC' },
@@ -86,6 +86,10 @@ class P203Review
   end
 
   def run
+    if ENV['P203_RUN'] == 'handoff_regressions'
+      handoff_regressions
+      return
+    end
     if ENV['P203_RUN'] == 'wording_regressions'
       wording_regressions
       return
@@ -140,6 +144,61 @@ class P203Review
   end
 
   private
+
+  def handoff_regressions
+    positives = {
+      'en' => ['Connect me with a shop agent about this shirt', 'May I speak with the manager about shipping?',
+               'I want a real person before I buy this', 'Put me through to a staff member for this price',
+               'Human please, then I can explain what size I want'],
+      'banglish' => ['Kono staff asen? Ei shirt er price jiggesh korbo', 'Apu call den, budget niye kotha bolbo',
+                     'Bot na, manush chai amar delivery niye', 'Manusher sathe kotha bolte chai, polo ta ase?',
+                     'Call koren bhai, product er daam janbo'],
+      'bn' => ['একজন কর্মীকে দিন, শার্টের দাম জানতে চাই', 'ম্যানেজারের সঙ্গে কথা বলতে চাই, চার্জ কত?',
+               'একজন মানুষ ডাকুন, সাইজ নিয়ে কথা আছে', 'আমাকে ফোন করবেন, এই পণ্যের দাম নিয়ে কথা আছে',
+               'স্টাফের সাথে কথা বলান, কোন রংটি আছে?']
+    }
+    positives.each do |language, prompts|
+      prompts.each do |prompt|
+        conversation = SecureRandom.uuid
+        reply = answer('A', prompt, language: language, conversation_key: conversation)
+        later = answer('A', 'SHIRT-01 price?', conversation_key: conversation)
+        independent = answer('A', 'SHIRT-01 price?')
+        foreign = answer('B', 'SHIRT-01 price?', conversation_key: conversation)
+        raise 'handoff state or scope' unless reply[:handoff] == { state: 'waiting_for_human', reason: 'human_needed' } &&
+                                             later[:reason_code] == 'waiting_for_human' && later[:reply_text].nil? &&
+                                             independent[:outcome] == 'answer' && foreign[:outcome] == 'answer' &&
+                                             reply[:sources].empty? && reply[:metrics][:call_count].zero?
+        emit(handoff_test: true, language: language, message: prompt, reply: reply[:reply_text])
+      end
+    end
+    ['Staff-er naam ta ki?', 'Call center number pawa jabe?', 'What is your staff number?',
+     'Can you share a contact number?', 'স্টাফের নাম কী?', 'কল সেন্টার নম্বর বলবেন?'].each do |prompt|
+      raise 'false handoff' if answer('A', prompt)[:handoff]
+    end
+    # A shared shop does not make another Owner's signed preview token valid.
+    fixture = @fixtures.fetch('A')
+    store = Plugent::Assistant::PreviewTurns.new(account_id: fixture[:account].id, actor_id: fixture[:actor].id)
+    other = Plugent::Assistant::PreviewTurns.new(account_id: fixture[:account].id, actor_id: @fixtures.fetch('B')[:actor].id)
+    token = store.create(request_id: SecureRandom.uuid, preview_session_id: nil, text: 'Synthetic test').fetch(:preview_session_id)
+    begin
+      other.create(request_id: SecureRandom.uuid, preview_session_id: token, text: 'Synthetic test')
+      raise 'another Owner could reuse the preview'
+    rescue Plugent::RequestError => e
+      raise unless e.code == 'turn_not_found'
+    end
+    zone_key = SecureRandom.uuid
+    first = answer('A', 'Courier charge to Gazipur bazaar?', conversation_key: zone_key)
+    later = answer('A', 'Courier charge to Gazipur bazaar?', conversation_key: zone_key)
+    raise 'zone wording' unless first[:outcome] == 'clarify' && first[:reply_text].include?('area or thana') &&
+                                !first[:reply_text].match?(/city corporation|৳/i) &&
+                                later[:handoff]&.fetch(:reason) == 'delivery_zone_unresolved' && !later[:reply_text].include?('৳')
+    conversation = SecureRandom.uuid
+    answer('A', 'SHIRT-01 price?', conversation_key: conversation)
+    ai = answer('A', 'Am I speaking with a bot? Are you an AI?', conversation_key: conversation)
+    raise 'AI identity and offer' unless ai[:reason_code] == 'disclose_ai_and_offer_human' && ai[:reply_text].include?('AI assistant') &&
+                                         ai[:reply_text].include?('shop team member') && ai[:handoff].nil?
+    puts 'PASS six negative requests, Owner token isolation, Gazipur and AI identity'
+  end
 
   def wording_regressions
     fixture = @fixtures.fetch('A')
@@ -210,7 +269,7 @@ class P203Review
     variant.update!(stock: stock, price_bdt: item.price_bdt)
   end
 
-  def answer(shop, prompt, language: nil, context: {}, wording: false, limit: false, extraction: false, event: 'text')
+  def answer(shop, prompt, language: nil, context: {}, wording: false, limit: false, extraction: false, event: 'text', conversation_key: SecureRandom.uuid)
     fixture = @fixtures.fetch(shop)
     route_context = context.except(:remembered, :remembered_pair)
     route_context[:item_ids] = context[:remembered_pair].map { |sku| fixture[:ids].fetch(sku) } if context[:remembered_pair]
@@ -219,7 +278,7 @@ class P203Review
                                                     provider: @provider, budget: FixtureBudget.new(limit: limit), state: @state,
                                                     logger: Logger.new($stderr))
     service.call(message: prompt, language: language, customer_key: SecureRandom.uuid, context: route_context,
-                 wording: wording, synthetic_extraction: extraction, event: event)
+                 wording: wording, synthetic_extraction: extraction, event: event, conversation_key: conversation_key)
   end
 
   def evaluate(entry, base: entry.fetch('id'), extraction: false)

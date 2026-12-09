@@ -24,3 +24,5 @@ Phone format checks and calm abuse replies passed 12 new synthetic review cases.
 The [messy-message check](MESSY_REVIEW.md) passed 25 of 30 cases without changing the router after scoring.
 
 The wording and routing follow-up passed the 30-case messy replay. The unchanged frozen review recorded 148/152 because four old coat cases expect the superseded no-match wording. [New samples](WORDING_SAMPLES.md) · [Replay notes](MESSY_REVIEW.md)
+
+Phase 2 Run 1 is paused for Orion’s scoring review. [Manifest and M058 wording](../P2-03_MESSY_V2_SCORING.md) · [15 exact handoff replies](HANDOFF_REGRESSION.md). The 60 new cases and the independent holdout have not been run.

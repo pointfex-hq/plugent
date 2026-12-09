@@ -14,3 +14,5 @@
 The [Test Chat handoff component](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChatHandoff.vue) shows the local waiting state in the verified [browser walkthrough](TEST_CHAT.md). It does not notify a real inbox. Phase 3 needs an authorized conversation-to-staff mapping, a durable notification job with deduplication, an acknowledgement/resume action and a real Meta inbox demo.
 
 [Free-tier quota follow-up](GEMINI_LIMITS.md) records the paced test and console information still needed.
+
+Messy v2 scoring and M058 wording await Orion's approval. The attached 60 cases remain unrun. [Scoring manifest](../P2-03_MESSY_V2_SCORING.md)
