@@ -24,7 +24,53 @@ module Plugent::Assistant
       end
     end
 
+    def sales(route)
+      Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) do |account|
+        visible = Plugent::CatalogueItem.where(account_id: account.id, status: 'visible', kind: 'product')
+        available = visible.where(price_mode: 'fixed').where.not(price_bdt: nil).where(stock: 1..)
+        variants = Plugent::CatalogueVariant.where(account_id: account.id)
+        linked = variants.where('catalogue_item_id = plugent.catalogue_items.id')
+        available = available.where(linked.arel.exists.not.or(linked.where(stock: 1..).arel.exists))
+        rows = sales_rows(route, account.id, available)
+        rows && rows.map do |row|
+          row.slice(:id, :revision, :name, :category, :stock).merge('price_bdt' => format_money(row.price_bdt))
+        end
+      end
+    end
+
     private
+
+    def sales_rows(route, account_id, available)
+      case route[:intent]
+      when 'budget'
+        return unless route[:limit] && route[:category]
+
+        available.where(category: route[:category]).where(price_bdt: ..route[:limit]).order(:price_bdt, :id).limit(LIMIT)
+      when 'cheaper'
+        anchors = matching_items(account_id, route[:query].to_s, route[:item_id], route[:lexical]).select { |row| row.kind == 'product' }
+        return unless anchors.one? && anchors.first.category.present? && anchors.first.price_mode == 'fixed'
+
+        anchor = anchors.first
+        available.where(category: anchor.category).where('price_bdt < ?', anchor.price_bdt).order(:price_bdt, :id).limit(LIMIT)
+      when 'compare'
+        comparison_rows(route, available)
+      end
+    end
+
+    def comparison_rows(route, available)
+      codes = Array(route[:codes])
+      ids = Array(route[:item_ids])
+      return codes.filter_map { |code| available.find_by(normalized_sku: code) } if codes.size == 2
+      return unless codes.empty?
+
+      if ids.size == 2 && ids.uniq.size == 2 && ids.all? { |id| id.is_a?(Integer) && id.positive? && id < 2**63 }
+        return ids.filter_map { |id| available.find_by(id: id) }
+      end
+      return unless ids.empty?
+
+      matches = lexical_items(available, route[:lexical])
+      matches if matches.size == 2
+    end
 
     def validate_input!(query, item_id)
       valid_query = query.nil? || (query.is_a?(String) && query.valid_encoding? && query.length <= QUERY_LIMIT && !query.include?("\0"))

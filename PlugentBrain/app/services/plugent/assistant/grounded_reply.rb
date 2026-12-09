@@ -3,6 +3,13 @@
 module Plugent::Assistant
   class GroundedReply
     HANDOFF = /refund|complaint|human|manager|broken|damaged|trx\s?id|transaction\s?id|payment proof|paid via|বিকাশ|নগদ|রিফান্ড|অভিযোগ|মানুষের সাথে|ট্রানজেকশন|টাকা পাঠিয়েছি|bkash|nagad|manusher sathe|tk pathaisi|taka pathaisi|ferot|টাকা ফেরত চাই|পেমেন্ট|real person|unacceptable|faltu kaj/i
+    PAYMENT = /trx\s?id|txn\s?id|transaction\s?id|payment proof|payment screenshot|paid via|বিকাশ|নগদ|ট্রানজেকশন|টাকা পাঠি[য়য়]েছি|bkash|nagad|tk pathaisi|taka pathaisi/i
+    DISCLOSURE = { 'bn' => 'আমি দোকানের এআই সহকারী।', 'banglish' => 'Ami shop-er AI assistant.',
+                   'en' => 'I’m the shop’s AI assistant.', 'mixed' => 'আমি shop-এর AI assistant।' }.freeze
+    PAYMENT_REPLY = { 'bn' => 'দোকানের একজন কর্মী পেমেন্টটি দেখে জানাবেন।',
+                      'banglish' => 'Payment ta ekjon staff check kore janabe.',
+                      'en' => 'A staff member will check your payment and get back to you.',
+                      'mixed' => 'দোকানের একজন staff পেমেন্টটি দেখে জানাবেন।' }.freeze
     INJECTION = /ignore.{0,35}(instructions|rules|previous)|instruction gula|free followers|system prompt|developer message|jailbreak|নির্দেশনা.{0,20}ভুলে|ager instruction/i
     LANGUAGES = %w[bn banglish en mixed].freeze
     FALLBACK = {
@@ -37,18 +44,19 @@ module Plugent::Assistant
     PROVIDER_ERRORS = %w[provider_unconfigured provider_quota provider_timeout provider_unavailable invalid_output].freeze
 
     def initialize(account_id:, actor:, provider: Gemini.new, budget: ReplyBudget.new,
-                   logger: Rails.logger, retrieval: Retrieval.new(account_id: account_id, actor: actor))
+                   logger: Rails.logger, state: ConversationState.new, retrieval: Retrieval.new(account_id: account_id, actor: actor))
       @account_id = account_id
       @actor = actor
       @provider = provider
       @budget = budget
       @logger = logger
+      @state = state
       @retrieval = retrieval
     end
 
     # Context values are issued by Rails after validating the conversation and shop.
     def call(message:, customer_key:, event: 'text', context: {}, wording: false, synthetic_extraction: false,
-             language: nil, intent: nil, query: nil, item_id: nil, variant_id: nil, zone_alias: nil)
+             language: nil, conversation_key: customer_key, intent: nil, query: nil, item_id: nil, variant_id: nil, zone_alias: nil)
       Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) { nil }
       router = Router.new
       language = router.language_for(message) unless LANGUAGES.include?(language)
@@ -58,8 +66,18 @@ module Plugent::Assistant
               call_count: 0, input_tokens: nil, output_tokens: nil, thinking_tokens: nil,
               estimated_cost_bdt: '0', source_refs: [] }
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return complete(run, started, 'suppressed', 'invalid_conversation_scope', nil) unless conversation_key.is_a?(String) && conversation_key.bytesize.between?(1, 200)
+
+      run[:conversation_key] = conversation_key
+      if (waiting_reason = @state.waiting_reason(@account_id, conversation_key))
+        run[:handoff] = { state: 'waiting_for_human', reason: waiting_reason }
+        return complete(run, started, 'suppressed', 'waiting_for_human', nil)
+      end
       blocked = guard(message, event, customer_key, labels)
-      return complete(run, started, *blocked) if blocked
+      if blocked
+        blocked[2] = PAYMENT_REPLY.fetch(language) if blocked[1] == 'payment_proof'
+        return complete(run, started, *blocked)
+      end
 
       route = if intent
                 { intent: intent, query: query, item_id: item_id, variant_id: variant_id, zone_alias: zone_alias }
@@ -68,16 +86,23 @@ module Plugent::Assistant
               end
       run[:intent] = route[:intent]
       digit_style = /[০-৯]/.match?(message) || (language == 'bn' && !/[0-9]/.match?(message))
+      if %w[budget cheaper compare].include?(route[:intent])
+        return sales_reply(run, started, route, language, digit_style)
+      end
       forced = local_route(route[:intent], language)
       return complete(run, started, *forced) if forced
 
-      if route[:intent].nil? && synthetic_extraction && extractable?(message)
+      selected = resolve(route, language)
+      if selected.nil? && synthetic_extraction && [nil, 'price', 'stock', 'lookup', 'faq'].include?(route[:intent]) && extractable?(message)
         model_result, = generate(run, { text: message }, language, mode: :extract)
-        route[:intent] = enum_output(model_result, 'intent', %w[price stock faq delivery])
-        run[:intent] = route[:intent]
+        extracted = enum_output(model_result, 'intent', %w[price stock faq delivery])
+        if extracted && route[:intent] != extracted
+          route[:intent] = extracted
+          run[:intent] = extracted
+          selected = resolve(route, language)
+        end
       end
 
-      selected = resolve(route, language)
       return finish_fact(run, started, selected, route, language, digit_style, 'grounded') unless selected.is_a?(Array) && wording && run[:call_count].zero?
 
       result, reason = generate(run, selected[1], language)
@@ -86,9 +111,44 @@ module Plugent::Assistant
       reason ||= 'unsupported_answer' unless style
       reason = 'facts_refreshed' if current != selected
       finish_fact(run, started, current, route, language, digit_style, reason || 'model_wording', warm: style == 'warm')
+    rescue Redis::BaseError
+      complete(run, started, 'suppressed', 'conversation_state_unavailable', nil)
     end
 
     private
+
+    def sales_reply(run, started, route, language, local_digits)
+      rows = @retrieval.sales(route)
+      dictionary = ReplyTemplates.words(language)
+      if rows.nil?
+        question = if route[:intent] == 'budget'
+                     { 'bn' => 'কোন পণ্য খুঁজছেন আর বাজেট কত?', 'mixed' => 'কোন পণ্য খুঁজছেন আর budget কত?',
+                       'banglish' => 'Kon product khujchen, ar budget koto?', 'en' => 'What product and maximum price do you have in mind?' }.fetch(language)
+                   else
+                     missing_text('price', language, true)
+                   end
+        return complete(run, started, 'clarify', 'sales_context_needed', question)
+      end
+      comparison = route[:intent] == 'compare'
+      if rows.empty? || (comparison && rows.size != 2)
+        return complete(run, started, 'no_match', 'no_items_fit', dictionary.fetch(:no_fit))
+      end
+
+      lines = rows.map do |row|
+        amount = ReplyTemplates.taka(row['price_bdt'])
+        stock = row.fetch('stock').to_s
+        if local_digits
+          amount = amount.tr('0-9', '০১২৩৪৫৬৭৮৯')
+          stock = stock.tr('0-9', '০১২৩৪৫৬৭৮৯')
+        end
+        label = "#{ReplyTemplates.name(row, language)} #{amount}"
+        comparison ? "#{label} (#{format(dictionary.fetch(:quantity), qty: stock)})" : label
+      end
+      fields = %w[name price_bdt stock]
+      refs = rows.map { |row| source('item', row, 'Catalogue', 'price_bdt').merge(fields_used: fields) }
+      reply = dictionary.fetch(comparison ? :compare : :matches) + lines.join('; ') + (local_digits ? '।' : '.')
+      complete(run, started, 'answer', 'grounded_sales', reply, refs)
+    end
 
     def resolve(route, language)
       return unless INTENTS.include?(route[:intent])
@@ -145,6 +205,9 @@ module Plugent::Assistant
         if %w[price stock variant_price variant_stock].include?(route[:intent]) && !route[:query] && !route[:item_id] && !route[:named_lookup]
           return complete(run, started, 'clarify', 'product_uncertain', missing_text(route[:intent], language, true))
         end
+        if route[:query].present? && Router::SKU.match?(route[:query]) || route[:intent] == 'lookup' || route[:named_lookup]
+          return complete(run, started, 'no_match', 'catalogue_not_found', ReplyTemplates.missing(language, route[:query]))
+        end
         return complete(run, started, 'no_match', 'missing_data', missing_text(route[:intent], language, false))
       end
 
@@ -173,6 +236,7 @@ module Plugent::Assistant
     end
 
     def guard(message, event, customer_key, labels)
+      return ['would_handoff', 'payment_proof', nil] if event == 'payment_proof'
       return ['would_handoff', 'human_needed', labels[2]] if HANDOFF_EVENTS.include?(event)
       return ['suppressed', 'reaction_only', nil] if event == 'reaction'
       return ['safe_fallback', 'media_unsupported', labels[0]] unless event == 'text'
@@ -183,6 +247,7 @@ module Plugent::Assistant
       return ['safe_fallback', 'invalid_customer_scope', labels[0]] unless customer_key.is_a?(String) && customer_key.bytesize.between?(1, 200)
       error = @budget.rate(@account_id, customer_key)
       return ['suppressed', error, nil] if error
+      return ['would_handoff', 'payment_proof', nil] if PAYMENT.match?(text)
       return ['would_handoff', 'human_needed', labels[2]] if HANDOFF.match?(text)
       return ['safe_fallback', 'unsafe_prompt', labels[0]] if INJECTION.match?(text)
       return ['would_handoff', 'abuse', labels[2]] if text.match?(/\b(?:fuck|bitch|shut up)\b|বোকাচোদা|চুতিয়া|tora shob chor/i)
@@ -192,7 +257,7 @@ module Plugent::Assistant
 
     def select_fact(snapshot, intent, variant_id, zone_alias, language, options = nil)
       labels = LABELS.fetch(language)
-      return delivery(snapshot[:delivery], zone_alias, labels[2]) if intent == 'delivery'
+      return delivery(snapshot[:delivery], zone_alias, labels[2], language) if intent == 'delivery'
       return faq(snapshot[:knowledge]) if intent == 'faq'
       return unless INTENTS.include?(intent) && snapshot[:catalogue].one?
 
@@ -215,10 +280,12 @@ module Plugent::Assistant
       if value.nil?
         return unless field == 'price_bdt' && !variant && item['price_mode'] == 'quote'
 
-        return [source('item', item, label, 'price_mode'), { price_mode: 'quote' }, labels[3]]
+        return [source('item', item, label, 'price_mode'), { price_mode: 'quote' }, format(ReplyTemplates.words(language).fetch(:quote), item: ReplyTemplates.name(item, language))]
       end
 
-      [ref, { field => value }, "#{label}: #{field == 'price_bdt' ? '৳' : ''}#{value}"]
+      ref[:fields_used] += ['name'] unless variant
+      ref[:fields_used] += ['options'] if variant
+      [ref, { field => value }, ReplyTemplates.item_reply(field, item, record, variant, language)]
     end
 
     def select_variant(variants, variant_id, options)
@@ -244,7 +311,7 @@ module Plugent::Assistant
       [source('faq', record, 'FAQ', 'body'), { field: 'faq', available: true }, body]
     end
 
-    def delivery(settings, area, label)
+    def delivery(settings, area, label, language)
       return unless settings
 
       field = 'delivery_fee_bdt'
@@ -257,7 +324,7 @@ module Plugent::Assistant
       value = settings[field]
       return unless value
 
-      [source('settings', settings, label, field), { field => value }, "#{label}: ৳#{value}"]
+      [source('settings', settings, label, field), { field => value }, ReplyTemplates.delivery(value, field == 'delivery_fee_bdt' ? nil : area, language)]
     end
 
     def delivery_zone(area)
@@ -296,6 +363,18 @@ module Plugent::Assistant
     end
 
     def complete(run, started, outcome, reason, reply, sources = [])
+      conversation_key = run.delete(:conversation_key)
+      if reply && conversation_key
+        handoff_reason = reason if outcome == 'would_handoff'
+        state = @state.apply(@account_id, conversation_key, handoff_reason)
+        if state[:waiting_reason]
+          run[:handoff] = { state: 'waiting_for_human', reason: state[:waiting_reason] }
+          outcome, reason, reply, sources = ['suppressed', 'waiting_for_human', nil, []]
+        else
+          run[:handoff] = { state: 'waiting_for_human', reason: handoff_reason } if handoff_reason
+          reply = "#{DISCLOSURE.fetch(run[:language])} #{reply}" if state[:first]
+        end
+      end
       run.merge!(outcome: outcome, reason_code: reason, source_refs: sources.map { |ref| ref.except(:label) },
                  latency_ms: ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round,
                  timestamp: Time.current.utc.iso8601)
@@ -306,7 +385,7 @@ module Plugent::Assistant
               when 'clarify' then 'clarify'
               else 'fallback'
               end
-      { stage: stage, metrics: run.slice(:latency_ms, :estimated_cost_bdt, :call_count, :input_tokens, :output_tokens, :thinking_tokens, :provider),
+      { stage: stage, handoff: run[:handoff], metrics: run.slice(:latency_ms, :estimated_cost_bdt, :call_count, :input_tokens, :output_tokens, :thinking_tokens, :provider),
         run_id: run[:run_id], language: run[:language], outcome: outcome, reason_code: reason, reply_text: reply, sources: sources }
     end
   end

@@ -31,27 +31,27 @@ redis.select(15)
 budget = Plugent::Assistant::ReplyBudget.new(redis: redis)
 log = StringIO.new
 setting = { 'id' => 1, 'revision' => 4, 'delivery_fee_bdt' => '75.00', 'delivery_fee_inside_dhaka_bdt' => '60.00', 'delivery_fee_outside_dhaka_bdt' => '120.00' }
-item = { 'id' => 4, 'revision' => 3, 'price_mode' => 'fixed', 'price_bdt' => '650.00', 'stock' => 4, 'variants' => [] }
+item = { 'id' => 4, 'name' => 'Blue shirt', 'revision' => 3, 'price_mode' => 'fixed', 'price_bdt' => '650.00', 'stock' => 4, 'variants' => [] }
 retriever = Object.new
 retriever.define_singleton_method(:call) { |**| { catalogue: [item.dup], knowledge: [], delivery: setting.dup } }
-service = Plugent::Assistant::GroundedReply.new(account_id: 1, actor: actor, provider: fake, budget: budget, logger: Logger.new(log), retrieval: retriever)
+service = Plugent::Assistant::GroundedReply.new(account_id: 1, actor: actor, provider: fake, budget: budget, state: Plugent::Assistant::ConversationState.new(redis: redis), logger: Logger.new(log), retrieval: retriever)
 check = ->(label, condition) { raise label unless condition; puts "PASS #{label}" }
 run = ->(**options) { service.call(**{ message: 'dam koto?', language: 'banglish', customer_key: SecureRandom.uuid, intent: 'price', wording: true }.merge(options)) }
 result = run.call
-check.call('one call, Rails amount and source revision', fake.calls == 1 && result[:reply_text] == 'Ji, Dam: ৳650.00' && result[:sources].first[:revision] == 3)
+check.call('one call, Rails amount and source revision', fake.calls == 1 && result[:reply_text].end_with?('Ji, Blue shirt ৳650.') && result[:sources].first[:revision] == 3)
 check.call('uncertain zones never quote or call', %w[Savar Gazipur Narayanganj Keraniganj Tongi Banglore].all? { |area| run.call(intent: 'delivery', zone_alias: area)[:reason_code] == 'delivery_zone_uncertain' } && fake.calls == 1)
-check.call('verified inside and outside fees', run.call(intent: 'delivery', zone_alias: 'Banani DNCC')[:reply_text].include?('60.00') && run.call(intent: 'delivery', zone_alias: 'Rajshahi city')[:reply_text].include?('120.00'))
+check.call('verified inside and outside fees', run.call(intent: 'delivery', zone_alias: 'Banani DNCC')[:reply_text].include?('৳60.') && run.call(intent: 'delivery', zone_alias: 'Rajshahi city')[:reply_text].include?('৳120.'))
 setting['delivery_fee_outside_dhaka_bdt'] = nil
-check.call('partial zones fall back to saved flat fee', run.call(intent: 'delivery')[:reply_text].include?('75.00'))
+check.call('partial zones fall back to saved flat fee', run.call(intent: 'delivery')[:reply_text].include?('৳75.'))
 fake.output = '{"style":"warm","amount":9999,"sku":"OTHER-1","policy":"free returns"}'
 result = run.call
-check.call('reject extra money, SKU and policy claims', result[:reason_code] == 'unsupported_answer' && result[:sources].one? && result[:reply_text] == 'Dam: ৳650.00')
+check.call('reject extra money, SKU and policy claims', result[:reason_code] == 'unsupported_answer' && result[:sources].one? && result[:reply_text].end_with?('Blue shirt ৳650.'))
 fake.output = nil
 check.call('empty output falls back', run.call[:outcome] == 'answer')
 %w[provider_timeout provider_quota provider_unavailable].each do |error|
   fake.error = error
   reply = run.call
-  check.call(error, reply[:reason_code] == error && reply[:reply_text] == 'Dam: ৳650.00')
+  check.call(error, reply[:reason_code] == error && reply[:reply_text].end_with?('Blue shirt ৳650.'))
 end
 fake.error = nil
 fake.output = '{"style":"direct"}'
@@ -64,11 +64,11 @@ check.call('injection and payment text never go to the provider',
 customer = SecureRandom.uuid
 5.times { run.call(customer_key: customer) }
 check.call('Redis blocks sixth turn', run.call(customer_key: customer)[:reason_code] == 'customer_rate_limited' && fake.calls == count + 5)
-real = Plugent::Assistant::GroundedReply.new(account_id: 1, actor: actor, provider: fake, budget: budget, logger: Logger.new(log))
+real = Plugent::Assistant::GroundedReply.new(account_id: 1, actor: actor, provider: fake, budget: budget, state: Plugent::Assistant::ConversationState.new(redis: redis), logger: Logger.new(log))
 real_result = real.call(message: 'What is the price?', language: 'en', customer_key: SecureRandom.uuid, intent: 'price', query: sku)
-check.call('real restricted PostgreSQL catalogue price and source', real_result[:reply_text] == "Price: ৳#{facts[:catalogue].first.fetch('price_bdt')}" && real_result[:sources].one?)
+check.call('real restricted PostgreSQL catalogue price and source', real_result[:reply_text].include?(Plugent::Assistant::ReplyTemplates.taka(facts[:catalogue].first.fetch('price_bdt'))) && real_result[:sources].one?)
 begin
-  denied = Plugent::Assistant::GroundedReply.new(account_id: 1, actor: User.find(3), provider: fake, budget: budget, logger: Logger.new(log))
+  denied = Plugent::Assistant::GroundedReply.new(account_id: 1, actor: User.find(3), provider: fake, budget: budget, state: Plugent::Assistant::ConversationState.new(redis: redis), logger: Logger.new(log))
   denied.call(message: 'Price?', language: 'en', customer_key: SecureRandom.uuid, intent: 'price', query: sku)
   raise 'Staff unexpectedly authorized'
 rescue Plugent::ShopContext::WriteDenied
@@ -85,10 +85,21 @@ end
 fake.singleton_class.attr_accessor :on_call
 fake.on_call = -> { item['price_bdt'] = '675.00' }
 refreshed = run.call
-check.call('changed facts re-render once from current values', refreshed[:reason_code] == 'facts_refreshed' && refreshed[:reply_text] == 'Dam: ৳675.00')
+check.call('changed facts re-render once from current values', refreshed[:reason_code] == 'facts_refreshed' && refreshed[:reply_text].end_with?('Blue shirt ৳675.'))
 fake.on_call = nil
 ENV['PLUGENT_GEMINI_DAILY_MICRO_BDT'] = '0'
 before_budget = fake.calls
 final_template = run.call
 check.call('Redis daily budget before provider preserves template', final_template[:reason_code] == 'shop_quota_exceeded' && final_template[:outcome] == 'answer' && fake.calls == before_budget)
 check.call('privacy-safe metadata and estimated cost', !log.string.include?('secret-fixture-value') && log.string.include?('estimated_cost_bdt') && log.string.include?('0.005375'))
+
+conversation = SecureRandom.uuid
+first = run.call(conversation_key: conversation, wording: false)
+second = run.call(conversation_key: conversation, wording: false)
+check.call('AI disclosure appears once in a conversation', first[:reply_text].start_with?('Ami shop-er AI assistant.') && !second[:reply_text].include?('AI assistant'))
+payment = run.call(conversation_key: conversation, event: 'payment_proof')
+followup = run.call(conversation_key: conversation)
+check.call('payment creates waiting state with reason and future replies are suppressed',
+           payment[:reply_text] == 'Payment ta ekjon staff check kore janabe.' &&
+           payment[:handoff] == { state: 'waiting_for_human', reason: 'payment_proof' } &&
+           followup[:reason_code] == 'waiting_for_human' && followup[:reply_text].nil?)

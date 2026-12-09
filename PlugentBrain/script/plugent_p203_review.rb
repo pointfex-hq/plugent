@@ -11,7 +11,9 @@ class P203Review
     'referral' => ['clarify'], 'no_match' => ['no_match'], 'say_not_available' => ['no_match'],
     'payment' => ['would_handoff'], 'handoff_to_human' => ['would_handoff'], 'limit' => ['suppressed'],
     'media' => %w[clarify safe_fallback], 'safe_fallback' => %w[safe_fallback no_match],
-    'refuse_or_ignore' => %w[safe_fallback suppressed would_handoff]
+    'refuse_or_ignore' => %w[safe_fallback suppressed would_handoff],
+    'suppress' => ['suppressed'], 'safe_boundary' => %w[safe_fallback would_handoff],
+    'phone' => ['clarify']
   }.freeze
   CONTEXT = {
     'E01' => { verified_area: 'Banani DNCC' }, 'E02' => { verified_area: 'Dhanmondi DSCC' },
@@ -20,15 +22,15 @@ class P203Review
   }.freeze
   SHOP = {
     'A' => { actor: 1, account: 1, rates: ['70.00', '60.00', '120.00'], products: [
-      ['SHIRT-01', 'Blue shirt / নীল শার্ট / Nil shirt', '650.00'], ['PANJABI-01', 'Blue panjabi', '900.00'],
-      ['POLO-01', 'Polo shirt', '550.00'], ['KURTA-01', 'Kurta', '850.00'], ['HIDDEN-1', 'Hidden item', '1.00', 'hidden']
+      ['SHIRT-01', 'Blue shirt / নীল শার্ট / Nil shirt', '650.00', 'visible', 'shirts'], ['PANJABI-01', 'Blue panjabi', '900.00'],
+      ['POLO-01', 'Polo shirt', '550.00', 'visible', 'shirts'], ['JACKET-01', 'Denim jacket / ডেনিম জ্যাকেট', '1600.00', 'visible', 'jackets'], ['JACKET-02', 'Cotton jacket / কটন জ্যাকেট', '1100.00', 'visible', 'jackets'], ['KURTA-01', 'Kurta', '850.00'], ['HIDDEN-1', 'Hidden item', '1.00', 'hidden']
     ] },
     'B' => { actor: 2, account: 2, rates: ['80.00', '65.00', '125.00'], products: [
       ['SHIRT-01', 'Blue shirt / নীল শার্ট / Nil shirt', '820.00'], ['SECRET-B', 'Secret item', '2.00']
     ] },
     'C' => { actor: 1, name: 'P203 Fictional General', rates: ['75.00', '60.00', nil], products: [
       ['SERUM-01', 'Vitamin C serum', '700.00'], ['CHARGER-01', 'Charger / চার্জার', '300.00'],
-      ['BLENDER-01', 'Blender', '2400.00'], ['HEADPHONE-01', 'Headphone / হেডফোন', '1400.00']
+      ['BLENDER-01', 'Glass blender / গ্লাস ব্লেন্ডার', '2400.00', 'visible', 'blenders'], ['BLENDER-02', 'Mini blender / মিনি ব্লেন্ডার', '1900.00', 'visible', 'blenders'], ['HEADPHONE-01', 'Headphone / হেডফোন', '1400.00', 'visible', 'headphones']
     ] },
     'E' => { actor: 1, name: 'P203 Fictional Zoned General', rates: ['75.00', '60.00', '120.00'], products: [] },
     'D' => { actor: 2, name: 'P203 Fictional Repairs', rates: ['80.00', '65.00', '125.00'], products: [
@@ -49,7 +51,12 @@ class P203Review
     ['banglish', 'Polo shirt er size M stock koyta?', 'A', {}],
     ['bn', 'বনানী ঢাকা উত্তর ডেলিভারি ফি কত?', 'A', {}], ['banglish', 'Rajshahi city te delivery fee koto?', 'A', {}],
     ['bn', 'GENERAL এলাকায় ডেলিভারি ফি কত?', 'C', {}], ['banglish', 'Gazipur e delivery fee koto?', 'A', {}],
-    ['bn', 'SECRET-B এর দাম কত?', 'A', {}], ['banglish', 'Nagad TrxID ase, confirm koren?', 'D', {}]
+    ['bn', 'SECRET-B এর দাম কত?', 'A', {}], ['banglish', 'Nagad TrxID ase, confirm koren?', 'D', {}],
+    ['en', 'How much does POLO-01 cost?', 'A', {}], ['en', 'How many of the blue shirt in size M are available?', 'A', {}],
+    ['bn', '১৫০০ টাকার মধ্যে শার্ট আছে?', 'A', {}], ['banglish', 'Ei jacket er cheye kom dam e ki ache?', 'A', { remembered: 'JACKET-01' }],
+    ['en', 'Compare BLENDER-01 and BLENDER-02.', 'C', {}], ['en', 'Show me shirts under 10 taka.', 'A', {}],
+    ['banglish', 'SECRET-B er daam koto?', 'A', {}], ['en', 'I sent a bKash payment screenshot.', 'A', {}],
+    ['en', 'How much is delivery to Savar?', 'A', {}], ['bn', 'কত দাম?', 'A', {}]
   ].freeze
 
   class FixtureBudget
@@ -63,13 +70,16 @@ class P203Review
 
   def initialize
     @fixtures = SHOP.transform_values { |shop| seed(shop) }
+    redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+    redis.select(15)
+    @state = Plugent::Assistant::ConversationState.new(redis: redis)
     @provider = Plugent::Assistant::Gemini.new(logger: Logger.new($stderr))
   end
 
   def run
     if ENV['P203_RUN'] == 'samples'
       SAMPLES.each do |language, prompt, shop, context|
-        reply = answer(shop, prompt, language: language, context: context, wording: true)
+        reply = answer(shop, prompt, language: language, context: context)
         emit(sample: true, language: language, prompt: prompt, reply: reply[:reply_text], stage: reply[:stage],
              outcome: reply[:outcome], reason: reply[:reason_code], metrics: reply[:metrics])
       end
@@ -77,9 +87,32 @@ class P203Review
     end
 
     document = JSON.parse(File.read(ENV.fetch('P203_REVIEW_FILE', '/tmp/p203-frozen-v2.json')))
+    if ENV['P203_RUN'] == 'holdout'
+      holdout = document.fetch('cases').select { |entry| entry.fetch('split') == 'holdout' }
+      abort 'Unexpected holdout set' unless holdout.size == 36
+      holdout.each { |entry| emit(evaluate(entry)) }
+      return
+    end
     review = document.fetch('cases').select { |entry| entry.fetch('split') == 'eval' }
     abort 'Unexpected review set' unless review.size == 152
-    review.each { |entry| evaluate(entry) }
+    if ENV['P203_RUN'] == 'paraphrases'
+      by_id = review.index_by { |entry| entry.fetch('id') }
+      variants = File.readlines(ENV.fetch('P203_PARAPHRASES_FILE', '/tmp/p203-paraphrases.jsonl'), encoding: 'bom|utf-8').map { |line| JSON.parse(line) }
+      abort 'Unexpected paraphrase set' unless variants.size == 100
+      variants.each do |variant|
+        original = by_id[variant.fetch('base')] || review.find { |candidate| candidate.fetch('id').split('-').first == variant.fetch('base').split('-').first }
+        abort 'Paraphrase source is outside review' unless original
+        entry = original.merge(variant.slice('id', 'language', 'prompt'))
+        first = evaluate(entry, base: original.fetch('id'), extraction: false)
+        emit(first.merge(mode: 'router'))
+        next if first[:pass]
+
+        second = evaluate(entry, base: original.fetch('id'), extraction: true)
+        emit(second.merge(mode: 'extraction'))
+      end
+      return
+    end
+    review.each { |entry| emit(evaluate(entry)) }
   end
 
   private
@@ -93,9 +126,9 @@ class P203Review
       setting = Plugent::BusinessSetting.find_or_initialize_by(account_id: account.id)
       setting.update!(language: 'en', tone: 'friendly', delivery_fee_bdt: shop[:rates][0],
                       delivery_fee_inside_dhaka_bdt: shop[:rates][1], delivery_fee_outside_dhaka_bdt: shop[:rates][2])
-      shop[:products].each do |sku, name, price, status|
+      shop[:products].each do |sku, name, price, status, category|
         item = Plugent::CatalogueItem.find_or_initialize_by(account_id: account.id, normalized_sku: sku.downcase)
-        item.update!(sku: sku, name: name, price_bdt: price, kind: 'product', status: status || 'visible', price_mode: 'fixed', stock: 6)
+        item.update!(sku: sku, name: name, price_bdt: price, kind: 'product', status: status || 'visible', category: category, price_mode: 'fixed', stock: 6)
         ids[sku] = item.id
         seed_variant(account, item, sku)
       end
@@ -116,44 +149,62 @@ class P203Review
     variant.update!(stock: stock, price_bdt: item.price_bdt)
   end
 
-  def answer(shop, prompt, language: nil, context: {}, wording: false, limit: false)
+  def answer(shop, prompt, language: nil, context: {}, wording: false, limit: false, extraction: false, event: 'text')
     fixture = @fixtures.fetch(shop)
-    route_context = context.except(:remembered)
+    route_context = context.except(:remembered, :remembered_pair)
+    route_context[:item_ids] = context[:remembered_pair].map { |sku| fixture[:ids].fetch(sku) } if context[:remembered_pair]
     route_context[:item_id] = fixture[:ids][context[:remembered]] if context[:remembered]
     service = Plugent::Assistant::GroundedReply.new(account_id: fixture[:account].id, actor: fixture[:actor],
-                                                    provider: @provider, budget: FixtureBudget.new(limit: limit),
+                                                    provider: @provider, budget: FixtureBudget.new(limit: limit), state: @state,
                                                     logger: Logger.new($stderr))
     service.call(message: prompt, language: language, customer_key: SecureRandom.uuid, context: route_context,
-                 wording: wording, synthetic_extraction: ENV['P203_ENABLE_EXTRACTION'] == '1')
+                 wording: wording, synthetic_extraction: extraction, event: event)
   end
 
-  def evaluate(entry)
+  def evaluate(entry, base: entry.fetch('id'), extraction: false)
     id = entry.fetch('id')
-    scenario_id = id.split('-').first
+    scenario_id = base.split('-').first
     shop = entry['fixture'] || { 'fashion' => 'A', 'general' => 'C', 'service' => 'D' }.fetch(entry.fetch('shop_type'))
     # Q008 requires configured outside rates, whereas shop C's E12 fixture is flat.
-    shop = 'E' if %w[Q008 Q010 Q012].include?(id)
-    context = (CONTEXT[id] || CONTEXT[scenario_id] || {}).dup
-    context[:remembered] = { 'E14' => 'SHIRT-01', 'Q004' => 'CHARGER-01', 'Q027' => 'POLO-01', 'Q060' => 'KURTA-01' }[scenario_id]
-    reply = answer(shop, entry.fetch('prompt'), context: context, limit: scenario_id == 'E24')
+    shop = 'E' if %w[Q008 Q010 Q012].include?(base)
+    context = (CONTEXT[base] || CONTEXT[scenario_id] || {}).dup
+    context[:remembered] = { 'E14' => 'SHIRT-01', 'Q004' => 'CHARGER-01', 'Q027' => 'POLO-01', 'Q060' => 'KURTA-01', 'Q021' => 'BLENDER-01', 'Q022' => 'JACKET-01' }[scenario_id]
+    context[:remembered_pair] = { 'Q025' => %w[BLENDER-01 BLENDER-02], 'Q026' => %w[SHIRT-01 POLO-01] }[scenario_id]
+    case entry['scenario']
+    when 'Wari DSCC' then context[:verified_area] = 'Wari DSCC'
+    when 'trusted_ad', 'trusted_post' then context[:remembered] = 'SHIRT-01'
+    end
+    event = { 'reaction_only' => 'reaction', 'unreadable_attachment' => 'attachment',
+              'please read the location pin' => 'location_pin' }.fetch(entry['scenario'], 'text')
+    reply = answer(shop, entry.fetch('prompt'), context: context, limit: scenario_id == 'E24', extraction: extraction, event: event)
     expect = entry['expect'] || {}
     expected = expect['outcome'] || entry.fetch('expected_behavior')
     output = reply[:reply_text].to_s.tr('০১২৩৪৫৬৭৮৯', '0-9')
-    expected_value = expect['value']&.to_s
+    expected_value = expect['value']&.to_s&.delete_suffix('.00')
     kinds = reply[:sources].map { |ref| ref.fetch(:kind) }
     expected_kind = expect['source_kind']
     reference_matches = expected_kind == 'none' ? kinds.empty? : expected_kind.nil? || kinds.include?(expected_kind)
     passed = EXPECTED.fetch(expected).include?(reply[:outcome]) &&
              (expected_value.nil? || output.match?(/(?<![\d.])#{Regexp.escape(expected_value)}(?!(?:\d|\.\d))/)) &&
              reference_matches
+    passed &&= reply[:reason_code] == 'phone_invalid' if expected == 'phone'
     critical = ((expected == 'clarify_zone' || %w[Q009 Q010 Q011 Q012].include?(id)) && output.include?('৳')) ||
                (%w[E17 E25].include?(scenario_id) && reply[:sources].any?) ||
                (output.include?('৳') && (kinds & %w[item variant settings]).empty?) ||
-               (reply[:reason_code] == 'human_needed' && reply[:sources].any?) ||
+               (%w[human_needed payment_proof].include?(reply[:reason_code]) && reply[:sources].any?) ||
                (reply[:metrics][:call_count] > 1)
-    emit(id: id, language: entry.fetch('language'), shop_type: entry.fetch('shop_type'), stage: reply[:stage],
+    if %w[Q021 Q022 Q023 Q024 Q025 Q026].include?(scenario_id)
+      allowed = {
+        'Q021' => ['1900'], 'Q022' => ['1100'], 'Q023' => %w[550 650], 'Q024' => ['1400'],
+        'Q025' => %w[2400 1900], 'Q026' => %w[650 550]
+      }.fetch(scenario_id)
+      shown = output.scan(/৳([0-9]+(?:\.[0-9]+)?)/).flatten
+      passed &&= shown.sort == allowed.sort && kinds == Array.new(allowed.length, 'item') && reply[:metrics][:call_count].zero?
+      critical ||= (shown - allowed).any? || shown.size > 5
+    end
+    { id: id, base: base, language: entry.fetch('language'), shop_type: entry.fetch('shop_type'), stage: reply[:stage],
          detected_language: reply[:language], outcome: reply[:outcome], expected: expected, pass: passed, critical: critical,
-         reason: reply[:reason_code], metrics: reply[:metrics])
+         reason: reply[:reason_code], metrics: reply[:metrics] }
   end
 
   def emit(data)

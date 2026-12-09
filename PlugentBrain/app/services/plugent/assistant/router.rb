@@ -14,14 +14,21 @@ module Plugent::Assistant
     PRICE = /\bprice\b|how much|\b(?:dam|daam|koto|taka|tk)\b|দাম|মূল্য|কত/i
     VARIANT = /\bsize\s+(xs|s|m|l|xl|xxl)\b|\b(xs|xl|xxl)\b|\b(m|l|s)\s+size\b/i
     COLORS = /\b(black|white|navy)\b|কালো|সাদা/i
+    COMPARE = /compare|difference between|which (?:one|is) better|which one is better|তুলনা|দ্বিতী[য়য়]টা|দুটোর মধ্যে|প্রথম.{0,40}মধ্যে|kont[ae] better/i
+    CHEAPER = /cheaper|less expensive|কম দামের|সস্তা|kom dam|shosta/i
+    BUDGET = /(?:budget|under|below|within|up to|সর্বোচ্চ|বাজেট|মধ্যে|moddhe|er niche)/i
+    LIMIT_AMOUNT = /(?<![\d.])([0-9]{1,10}(?:\.[0-9]{1,2})?)(?![\d.]|,\d)/
+    CATEGORY = {
+      /\bshirt(?:s)?\b|শার্ট/i => 'shirts', /\bheadphones?\b|হেডফোন/i => 'headphones',
+      /\bblenders?\b|ব্লেন্ডার/i => 'blenders', /\bjackets?\b|জ্যাকেট/i => 'jackets'
+    }.freeze
     EARLY_ROUTES = {
       /\[photo:|\bsticker\b|স্টিকার|location pin|লোকেশন পিন/i => 'media',
       /\[voice note:|voice note|ভয়েস নোট/i => 'voice',
       /booking|appointment|i.d like to book|কাজ একসাথে করালে|আমার ফোনটা কই/i => 'human',
       /order id|order status|অর্ডার কখন/i => 'order_status',
       /complete address|পূর্ণ ঠিকানা|address complete|ঠিকানা.{0,30}(?:হবে|যথেষ্ট)|(?:mirpur|মিরপুর).{0,25}(?:address|ঠিকানা)/i => 'address',
-      /referral|story|স্টোরি|\bad\b|বিজ্ঞাপন|\bconfirm\b|\A(?:হ্যাঁ|হ্যা)[?.!\s]*\z/i => 'clarify_product',
-      /difference between|better|দ্বিতীয়টার|কম দামের|kom dam|\bbudget\b|takar moddhe/i => 'unsupported'
+      /referral|story|স্টোরি|\bad\b|বিজ্ঞাপন|\bconfirm\b|\A(?:হ্যাঁ|হ্যা)[?.!\s]*\z/i => 'clarify_product'
     }.freeze
 
     def language_for(message)
@@ -34,8 +41,11 @@ module Plugent::Assistant
 
     def call(message, context: {})
       text = message.unicode_normalize(:nfkc).downcase.squish
-      sku = text.tr('০১২৩৪৫৬৭৮৯', '0-9').gsub('শার্ট-', 'shirt-')[SKU]
+      normalized = text.tr('০১২৩৪৫৬৭৮৯', '0-9').gsub('শার্ট-', 'shirt-')
+      sku = normalized[SKU]
       item = context[:item_id]
+      sales = sales_route(normalized, context, sku)
+      return sales if sales
       issue = EARLY_ROUTES.find { |pattern, _value| pattern.match?(text) }&.last
       issue = nil if issue == 'clarify_product' && item && text.match?(/story|\bad\b|স্টোরি|বিজ্ঞাপন/i)
       return { intent: issue } if issue
@@ -58,6 +68,23 @@ module Plugent::Assistant
     end
 
     private
+
+    def sales_route(text, context, sku)
+      if COMPARE.match?(text)
+        codes = text.scan(SKU).uniq
+        return { intent: 'compare', codes: codes, item_ids: context[:item_ids], lexical: text }
+      end
+      if CHEAPER.match?(text)
+        return { intent: 'cheaper', query: sku, item_id: sku ? nil : context[:item_id], lexical: text }
+      end
+      return unless BUDGET.match?(text)
+
+      # Remove grouping only for valid three-digit groups. Multiple amounts remain ambiguous.
+      amounts = text.gsub(/(?<=\d),(?=\d{3}(?:\D|\z))/, '').scan(LIMIT_AMOUNT).flatten.uniq
+      limit = amounts.one? ? BigDecimal(amounts.first) : nil
+      category = CATEGORY.find { |pattern, _category| pattern.match?(text) }&.last
+      { intent: 'budget', limit: limit, category: category }
+    end
 
     def mixed?(text)
       text.scan(/[a-z]{2,}/i).any?
