@@ -9,4 +9,4 @@
 | Thin service evidence, synthetic data only | D + C | Add service-shop and messy messages with fictional data. Obtain team approval before ever testing sanitized real customer messages. [Previous evaluation](../P2-03_FOLLOWUP_REVIEW.md) |
 | Credential rotation | A / Orion | Revoke the earlier exposed test credential and put a new key in a private server environment. [Key hygiene](../P2-03_GROUNDED_REPLY_REVIEW.md) |
 | Exact stock count exposure | Orion + C | Decide whether each shop should show counts or only availability. [Current template](../../PlugentBrain/app/services/plugent/assistant/reply_templates.rb) |
-| Old holdout is used | D | Keep its 36 rows and results unchanged. Prepare a fresh holdout with more service shops, then keep it unopened until approved. [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |
+| Old holdout is used | D | Keep its 36 rows and results unchanged. The fresh 48-case holdout includes 24 service cases and remains unrun. [Reserved fixture](../P2-03_FRESH_HOLDOUT_V2.json). [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |

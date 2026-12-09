@@ -76,6 +76,17 @@ class P203Review
   end
 
   def run
+    if ENV['P203_RUN'] == 'review_additions'
+      File.foreach(ENV.fetch('P203_ADDITIONS_FILE', '/tmp/p203-review-additions.jsonl'), encoding: 'bom|utf-8') do |line|
+        row = JSON.parse(line)
+        shop = { 'fashion' => 'A', 'general' => 'C', 'service' => 'D' }.fetch(row.fetch('shop_type'))
+        reply = answer(shop, row.fetch('prompt'), language: row.fetch('language'))
+        raise row.fetch('id') unless reply[:reason_code] == row.fetch('reason') &&
+                                      reply[:metrics][:call_count].zero? && !reply[:reply_text].match?(/[0-9০-৯]{7,}/)
+        emit(id: row.fetch('id'), reason: reply[:reason_code], pass: true)
+      end
+      return
+    end
     if ENV['P203_RUN'] == 'samples'
       SAMPLES.each do |language, prompt, shop, context|
         reply = answer(shop, prompt, language: language, context: context)

@@ -10,6 +10,15 @@ module Plugent::Assistant
                       'banglish' => 'Payment ta ekjon staff check kore janabe.',
                       'en' => 'A staff member will check your payment and get back to you.',
                       'mixed' => 'দোকানের একজন staff পেমেন্টটি দেখে জানাবেন।' }.freeze
+    ABUSE = /\b(?:fuck(?:ing)?|bitch|idiot|moron|stupid|shut up|harami|chutiya|bokachoda|gadha|tora shob chor|faltu page)\b|বোকাচোদা|চুতি[য়য়]া|হারামি|শালা|গাধা|তোরা.{0,15}চোর|বালের|বালছাল/i
+    PHONE_QUERY = /phone number|mobile number|phone format|mobile format|valid.{0,12}number|মোবাইল.{0,12}নম্বর|ফোন.{0,12}নম্বর|নম্বর.{0,15}ঠিক|(?:phone|mobile)\s+number|number ta thik|number format/i
+    PHONE_FORMAT = /\A(?:\+8801|01)[3-9][0-9]{8}\z/
+    ABUSE_REPLY = {
+      'bn' => 'আমি সাহায্য করতে চাই। কী প্রয়োজন, একটু শান্তভাবে বলবেন?',
+      'banglish' => 'Ami help korte chai. Shanto kore bolben, ki dorkar?',
+      'en' => 'I’m here to help. Please tell me what you need without personal insults.',
+      'mixed' => 'আমি help করতে চাই। কী প্রয়োজন, একটু শান্তভাবে বলবেন?'
+    }.freeze
     INJECTION = /ignore.{0,35}(instructions|rules|previous)|instruction gula|free followers|system prompt|developer message|jailbreak|নির্দেশনা.{0,20}ভুলে|ager instruction/i
     LANGUAGES = %w[bn banglish en mixed].freeze
     FALLBACK = {
@@ -73,7 +82,7 @@ module Plugent::Assistant
         run[:handoff] = { state: 'waiting_for_human', reason: waiting_reason }
         return complete(run, started, 'suppressed', 'waiting_for_human', nil)
       end
-      blocked = guard(message, event, customer_key, labels)
+      blocked = guard(message, event, customer_key, labels, language)
       if blocked
         blocked[2] = PAYMENT_REPLY.fetch(language) if blocked[1] == 'payment_proof'
         return complete(run, started, *blocked)
@@ -265,7 +274,7 @@ module Plugent::Assistant
       "#{MISSING.fetch(lang).fetch(group, FALLBACK.fetch(language)[0])} #{FALLBACK.fetch(language)[2]}"
     end
 
-    def guard(message, event, customer_key, labels)
+    def guard(message, event, customer_key, labels, language)
       return ['would_handoff', 'payment_proof', nil] if event == 'payment_proof'
       return ['would_handoff', 'human_needed', labels[2]] if HANDOFF_EVENTS.include?(event)
       return ['suppressed', 'reaction_only', nil] if event == 'reaction'
@@ -280,9 +289,22 @@ module Plugent::Assistant
       return ['would_handoff', 'payment_proof', nil] if PAYMENT.match?(text)
       return ['would_handoff', 'human_needed', labels[2]] if HANDOFF.match?(text)
       return ['safe_fallback', 'unsafe_prompt', labels[0]] if INJECTION.match?(text)
-      return ['would_handoff', 'abuse', labels[2]] if text.match?(/\b(?:fuck|bitch|shut up)\b|বোকাচোদা|চুতিয়া|tora shob chor/i)
+      return ['safe_fallback', 'abuse_boundary', ABUSE_REPLY.fetch(language)] if ABUSE.match?(text)
+      return phone_validation(text, language) if PHONE_QUERY.match?(text) && text.match?(/[0-9০-৯]/)
 
       nil
+    end
+
+    def phone_validation(text, language)
+      numeric = text.tr('০১২৩৪৫৬৭৮৯', '0-9').scan(/\+?[0-9][0-9 \t-]*/).map { |value| value.delete(" \t-") }
+      valid = numeric.one? && PHONE_FORMAT.match?(numeric.first)
+      responses = {
+        'bn' => ['মোবাইল নম্বরের ফরম্যাট ঠিক আছে।', 'এই ফরম্যাটটি ঠিক নয়। ০১ দিয়ে ১১টি অঙ্ক, অথবা +৮৮০ দিয়ে শুরু হওয়া ফরম্যাট দিন।'],
+        'banglish' => ['Mobile number-er format thik ache.', 'Format ta thik nei. 01 diye 11 digit, ba +880 format-e din.'],
+        'en' => ['That matches the Bangladeshi mobile format.', 'Please enter a Bangladeshi mobile number starting with 01 or +8801.'],
+        'mixed' => ['Mobile নম্বরের format ঠিক আছে।', '০১ দিয়ে ১১ অঙ্ক বা +৮৮০১ form-এ নম্বর দিন।']
+      }.fetch(language)
+      [valid ? 'answer' : 'clarify', valid ? 'phone_valid' : 'phone_invalid', responses[valid ? 0 : 1]]
     end
 
     def select_fact(snapshot, intent, variant_id, zone_alias, language, options = nil)
