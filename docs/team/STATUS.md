@@ -20,3 +20,5 @@ Work is on `pramit/phase1-catalogue`. See [open issues](OPEN_ISSUES.md) and [com
 The wording follow-up passed all 152 review cases. See [20 fresh wording samples](WORDING_SAMPLES.md).
 
 Phone format checks and calm abuse replies passed 12 new synthetic review cases. The original holdout stays used; the [fresh 48-case set](../P2-03_FRESH_HOLDOUT_V2.json) has not run. [Review additions](../P2-03_REVIEW_ADDITIONS.jsonl)
+
+The [messy-message check](MESSY_REVIEW.md) passed 25 of 30 cases without changing the router after scoring.
