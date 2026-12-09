@@ -43,3 +43,7 @@ from 3/8 to 8/8 positives. Wrong suggestions on the four labeled no-match
 cases went from one to zero. A visual colour check subsequently rejected
 both caption-free wrong-shop coat probes and preserved the eight original
 matches. [Development comparison and remaining photos](P2_PHOTO_ACCEPTANCE.md)
+
+The v3 intake has one unrelated negative photo, which both pilot shops
+rejected. The six v3 catalogue slots still need verified garments and
+reference photos. [v3 intake and demo checklist](P2_PHOTO_ACCEPTANCE.md)

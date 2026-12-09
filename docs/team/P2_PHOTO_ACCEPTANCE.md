@@ -1,5 +1,58 @@
 # Phase 2 photo implementation and acceptance checkpoint
 
+## v3 intake review · December 10, 2026
+
+Tested app revision `cffead304cd07e952e0540e341ffa428f8ea957f` on the existing
+isolated minified pilot. `D:/Plugent-Photo-Pilot-v3` has six reserved SKU
+rows with blank identity and variant evidence, zero reference photos, and
+one labeled development photo. The apple JPEG matched its manifest hash,
+decoded at 2976 × 3968 and contained no EXIF entries. The original creator
+released it under CC0. [Source and permission](https://commons.wikimedia.org/wiki/File:Apple_on_red_background.jpg)
+
+| Live check before changes | Result |
+| --- | --- |
+| DEV-C001, DHK at 1440 px | No match, no product cards, no rank. Browser observed the result after 2.95 s including upload and polling. |
+| Same photo, CTG at 360 px | No match, no product cards, no rank. Browser observed the result after 3.44 s. This is an extra cross-shop check of the same capture. |
+| v2 development regression | All 8 expected products surfaced. Four labeled no-match cases showed no cards. Both caption-free wrong-shop coat checks stayed negative and both in-shop coat checks matched. |
+| Minified v2 browser regression | Both sizes passed localized photo replies, authorized private image cards, current price follow-up, reset, off/on, payment handoff and M058. The walkthrough also verified malformed bytes, foreign and Staff denial, already-indexed hidden and archived items, and the name-or-SKU fallback when the encoder stopped. |
+| Focused Rails specs | 12 examples, zero failures. |
+
+There was no failing matcher case to fix, so the application and v3 pack
+are unchanged. The two apple checks represent one unrelated negative
+capture tested against two active v2 catalogues. Importing the unverified
+v3 placeholders would create ungrounded product records. v3 garment
+matching, lighting, capture independence, and near-lookalike coverage are
+blocked until the team adds real references and buyer-style queries.
+
+Observed localized photo reply excerpts were “ছবির সঙ্গে মিল আছে। কোন পণ্যটি
+খুঁজছেন।” and “Chobir sathe mil ache. Kon product ta khujchen?” Both browser
+runs recorded zero attempted external destinations. One regression retry hit
+the normal login rate limit and passed after the window reset.
+
+**Five-minute local demo:** open the existing pilot at
+`http://127.0.0.1:3372/app/login` with the private synthetic Owner logins.
+Upload the v3 apple in each shop and check the clarification without
+cards. Upload the v2 tan coat in DHK, then in CTG, and compare their
+match and no-match replies. In DHK, choose the photo card and ask the
+suggested follow-up about price to see current catalogue facts.
+
+**Teammate checklist:** once Orion shares the local review branch, verify
+that the tested code is `cffead3` and use the [photo setup commands](P2_PHOTO_LOCAL_RUN.md).
+Start two isolated Fashion shops, confirm the verified v2 imports in the
+local sandbox, attach approved reference images, and repeat the five-minute
+demo. Record the SHA, browser sizes, observed cards, and any failed check.
+Leave the v3 slots empty until their identities are verified. On a fresh
+PC, use the documented minified build command below and the restricted
+runtime role. No production go-ahead follows from this developer review.
+
+**Reviewer custody:** the folder README identifies the files in
+`reviewer-templates/` as templates. Their contents were left unopened.
+Assign a reviewer to copy the templates into their own private folder
+with the independently captured final images and answers. Keep those
+files outside development access until the matcher, catalogue and
+thresholds are frozen. Buyer-photo retention and deletion through backup
+restore remain open before using real buyer photos.
+
 ## Caption-free coat check · December 10, 2026
 
 With no caption colour available, matching now checks whether the query photo
