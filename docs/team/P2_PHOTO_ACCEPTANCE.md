@@ -1,5 +1,33 @@
 # Phase 2 photo implementation and acceptance checkpoint
 
+## Caption-free coat check · December 10, 2026
+
+With no caption colour available, matching now checks whether the query photo
+and the shortlisted catalogue reference show strongly different warm hues.
+The check uses a small central sample and abstains if either photo has too
+little usable warm colour. It can veto a shortlist entry after shop-scoped
+ranking. It cannot add a match. The gallery vectors, encoder,
+database schema and minified frontend assets were unchanged.
+
+| Live development check | Before | After |
+| --- | ---: | ---: |
+| In-shop caption-free coat matches | 2/2 | 2/2 |
+| Opposite-shop caption-free coat photos that surfaced a suggestion | 2/2 | 0/2 |
+| Expected SKU surfaced in the original development positives | 8/8 | 8/8 |
+| Original labeled no-match rows with any suggestion | 0/4 | 0/4 |
+
+The uncaptioned tan coat photo returned `P2-DHK-TAN` in DHK and no match in
+CTG. The uncaptioned oxblood photo returned `P2-CTG-OXB` in CTG and no match
+in DHK. The pilot used revision `cffead304cd07e952e0540e341ffa428f8ea957f`
+and local image `sha256:db88a1f0e8fe3dc561e9ff46356a7a0dcd03068195a14d4247398b75a3668be3`,
+layered on the previously verified minified image. The focused colour and
+encoder specs passed 12 examples. Edge repeated both in-shop and wrong-shop
+caption-free checks at 1440 px in DHK and 360 px in CTG, with zero attempted
+external browser destinations. The comparison used only the existing
+development photos, the restricted runtime role and the isolated encoder.
+The team still needs independently captured colour lookalikes under varied
+lighting and backgrounds to check generalization.
+
 ## Development matcher refinement · December 10, 2026
 
 Compared the same 13 pilot-v2 development case rows on the same two live Fashion shops. The baseline was the app at `3e0ad7d`. The revised Rails and Sidekiq code was `925b65ae5fb618ed5307d151a798e30e47c76f27`, layered onto the previously verified minified app image. The tuned image is `sha256:0b1e75be5b91df07ff97fb23b445e8974341b09337c9e8f4dc38ab85c9691d38`. The encoder was rebuilt locally. No frontend assets or stored gallery embeddings changed.

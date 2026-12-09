@@ -40,5 +40,6 @@ and the release decision remain open. [Photo checkpoint](P2_PHOTO_ACCEPTANCE.md)
 
 Crop and colour-cue tuning improved the live development photo shortlist
 from 3/8 to 8/8 positives. Wrong suggestions on the four labeled no-match
-cases went from one to zero. The same coat without a colour cue could still
-produce a tentative lookalike. [Development comparison and remaining photos](P2_PHOTO_ACCEPTANCE.md)
+cases went from one to zero. A visual colour check subsequently rejected
+both caption-free wrong-shop coat probes and preserved the eight original
+matches. [Development comparison and remaining photos](P2_PHOTO_ACCEPTANCE.md)
