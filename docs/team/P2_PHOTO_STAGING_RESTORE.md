@@ -33,9 +33,27 @@ The first setup request used the wrong route and received HTTP 404. The harness 
 | Live delete and worker | The delete route returned 204. The cancelled preview returned 404 and its photo disappeared from the temporary store. Sidekiq completed the second upload as `photo_no_match` through the local encoder and the temporary store was then empty. |
 | Backup recovery and deletion replay | A separate recovery stack restored the fictional Owner and could sign in. The local-storage marker and two pending turn records came back. The fresh temporary store was empty and the recovered database still had zero catalogue-image and blob rows. Replaying the known cancellation returned 204 and a follow-up read returned 404 before the recovery worker was started. |
 | Log privacy | The original run logged the synthetic filename and temporary path twice. During the clean rerun, both production-mode Rails requests logged a filtered photo field. The inspected Rails logs contained neither synthetic filename nor caption. Log retention on the target host remains untested. |
-| Final recovery worker | Before the fix, both recovered jobs returned `photo_expired` with a clarification and no cards. The post-fix recovery reached deletion replay, then HTTP requests and Docker log and stop commands stalled. The worker response and post-worker deletion check on that final run remain unverified. D: had roughly 174 MiB free at the time. No shared Docker restart was performed. |
+| Final recovery worker | Before the fix, both recovered jobs returned `photo_expired` with a clarification and no cards. The post-fix recovery reached deletion replay, then HTTP requests and Docker log and stop commands stalled. D: had roughly 174 MiB free at the time. The outstanding worker and post-worker deletion checks were moved to the focused follow-up below. |
 
 The backup was taken while both turns were pending. Restoring that queue brought back the cancelled turn record. Replaying the deletion before opening the recovered stack is necessary even though the backup cannot recover the photo or caption.
+
+## Docker recovery and restored-worker follow-up
+
+Docker Desktop's normal restart timed out. The Docker WSL distribution and the stuck Desktop processes were stopped and Desktop was relaunched. Docker Engine 29.9.3 responded again. D: recovered from about 141 MiB to about 5.3 GiB free after recovery and moving one archived crash-evidence copy to C:. The copied file's SHA-256 matched before the source copy was removed. The move did not involve Docker's active disk, volumes, or backups.
+
+The earlier Redis snapshot's preview records had already expired. This follow-up generated two fresh synthetic multipart uploads and took another Redis, PostgreSQL, and local-storage backup while both turns were pending. It stopped the source stack after cancellation, then restored into a separate recovery stack with fresh temporary photo storage. The recovery test did not need the encoder because the restored jobs had no photo bytes to encode.
+
+| Backup | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Redis queue RDB | 5,560 | `5ff1309240191d4834332727cef8020cc48574139a668afef004aea24bccff7f` |
+| PostgreSQL custom dump | 583,770 | `bccbd3c34ddc27084b3efc13296f5db96d64f7a558f3972c1de557dca68848b8` |
+| Local Active Storage tar | 2,560 | `04ab1d498610401ad1f4dc55530dfa34e1f64eb2fc0d9c2d833cd34bd9327d0c` |
+
+The real restored Sidekiq job completed with outcome `clarify`, reason `photo_expired`, and no product cards. The authenticated API returned this reply:
+
+> I’m the AI assistant for Fictional Photo Staging Shop. I couldn’t find a reliable match. Which item in the photo do you mean? Send its name, SKU, or a closer photo.
+
+The other turn returned HTTP 404 after its deletion was replayed and again after the restored worker processed the queue. Both local recovery checks passed.
 
 ## What the team must approve before real buyer photos
 
