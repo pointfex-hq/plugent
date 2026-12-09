@@ -22,4 +22,4 @@ Targeted Bengali complaint, implicit booking and multi-question fixes passed foc
 | --- | --- | --- |
 | Active Gemini limits and rotation | Orion | Confirm RPM, TPM and RPD in AI Studio and verify revocation of the exposed key. [Quota and scan evidence](GEMINI_LIMITS.md) |
 | Photo pilot and acceptance | Orion, then tracks C and D | Collect and independently score a fresh photo set against the agreed thresholds. [Acceptance evidence](P2_PHOTO_ACCEPTANCE.md) |
-| Buyer-photo backup policy | B and deployment owner | Exclude the temporary store from platform snapshots, retire older backups with inline photos, and rehearse deletion and restore in the target environment. [Local restore evidence](P2_PHOTO_ACCEPTANCE.md) |
+| Buyer-photo backup policy | B and deployment owner | Local queue deletion and restore were rehearsed. In target staging, verify snapshot exclusions and every other storage path, retire older recoverable backups with buyer photos, and approve the seven-day receipt and restore procedure. [Local evidence](P2_PHOTO_ACCEPTANCE.md) · [Operator checklist](P2_PHOTO_LOCAL_RUN.md) |

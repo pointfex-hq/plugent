@@ -203,3 +203,19 @@ Ran the standalone development harness from `D:/Temp/plugent-phase2-photo/develo
 - `b7a2772` adds the Owner-only Test Chat usage display and separates transient buyer photo bytes and captions from the durable job queue. The production image built in 171 seconds and contains the minified Vite manifest. The browser verified both pilot shops at 1440 and 360 px, including a successful private photo match, one additional photo attempt and unchanged model spend. A separate browser pass covered compound price and stock, a Bengali missed visit, an implicit booking, Staff denial and cross-shop usage denial.
 - A real Redis probe verified the five-turn-per-minute preview limit per Owner, photo quota isolation between shops, and model reservation rejection above budget. The probe saved a durable Redis backup while a fictional photo turn was pending, then cancelled the turn and restored the backup into a fresh Redis instance. The restored queue still contained the turn metadata. It could not recover the deleted original or caption. The current worker also refused an old inline photo payload.
 - Deployment sign-off still needs confirmation that the temporary Redis service is excluded from platform snapshots and any older backups containing inline photo data are retired under the SRS seven-day deletion rule. Keep independent photo scoring separate and use the agreed 85% top-three recall, at most 5% false acceptance and zero cross-shop or ineligible results. Gate 1 and reserved evaluations were left untouched.
+
+## Seven-day photo deletion and backup restore rehearsal
+
+The December 10 local run used the minified production app image from `b7a277235c34ad5758a26035d085a54cb108c80d` with `RAILS_ENV=production`, pinned Redis 7.4.12, new empty stores on an internal Docker network, and a synthetic image and caption. The temporary service used a private memory-backed filesystem, no published ports, and no snapshot or append-only persistence. The probe exercised the app's preview store and the same one-time read the worker uses. It did not boot the full web stack or restore PostgreSQL, object storage, host snapshots, or external backups. Rails logged a nonfatal startup warning for the intentionally absent PostgreSQL server.
+
+| Check | Observed result |
+| --- | --- |
+| Unsafe photo-store settings | Rails rejected an absent endpoint, a separate database on the durable Redis server, and a temporary endpoint with persistence enabled. The misconfigured store remained empty. |
+| Backup while all three photo turns were pending | Redis saved a real RDB. Durable rows had an empty text field and a photo marker. They held neither the photo nor its caption. The snapshot checksum was `A4FD386B247F930D2948E07B5239F0E29B453652A49FB1BFD4F2D25031303610`. |
+| Cancel and consume | Cancellation removed the first payload immediately, and the cancelled preview was unavailable. A different actor could not claim that turn. The worker-store read returned the second payload once and erased it from Redis. |
+| Restore before expiry | A fresh Redis loaded the unrelated control and all three pending turn records. With a fresh temporary store, none of the restored records could recover a photo or caption. The upgraded reader refused synthetic legacy inline photo data. |
+| Natural expiry and second restore | The unprocessed photo and caption expired on the normal five-minute timer. The matching turn metadata expired in both queue instances. A second fresh restore of the same RDB after expiry loaded only the unrelated control key. No clock or TTL changes were made. |
+
+The first restore attempt exposed a Docker setup issue. The Redis container's startup script tried to change ownership of the read-only mounted RDB. The successful attempt explicitly ran the container as the image's Redis user. The archived snapshot remained read-only during restore.
+
+[Target deployment rehearsal and sign-off checklist](P2_PHOTO_LOCAL_RUN.md)
