@@ -1,5 +1,36 @@
 # Phase 2 photo implementation and acceptance checkpoint
 
+## Minified two-shop rerun · December 10, 2026
+
+**The local combined walkthrough passed. Formal Phase 2 acceptance is still open.** Tested app revision `3e0ad7dc1078ada9bc85a993c2301e102228dd96` in image `sha256:1690f19ba81b31838bfa7674498e634f0a120b5c727ce6cbe70d9ebad57cc61d`. Build time was 129.07 s, including 50.76 s for the minified Vite dashboard. Edge loaded the production dashboard asset (`dashboard-B_kc5bRP.js`) at desktop and 360 px. The local pilot is on port 3372. The previously running Plugent demos on ports 3336 and 3368 were restarted after the run and both returned HTTP 200 on the login page.
+
+Two failures were fixed. After Docker's graceful restart timed out, a forced Desktop stop and normal start restored the Linux engine. A 3 GiB Node heap then ran out of memory during minification. The late asset build argument keeps heap changes from invalidating cached dependency installs, and the 4 GiB heap succeeded. Fresh database setup originally tried to seed while the photo migration was pending. The schema snapshot now calls the same photo schema installer as the upgrade migration. The final image passed fresh `db:chatwoot_prepare` without a separate migration command.
+
+```powershell
+$rev = '3e0ad7dc1078ada9bc85a993c2301e102228dd96'
+docker build --progress plain --build-arg "PLUGENT_REVISION=$rev" --build-arg 'NODE_OPTIONS=--max-old-space-size=4096 --openssl-legacy-provider' --build-arg 'PLUGENT_ASSET_NODE_OPTIONS=--max-old-space-size=4096 --openssl-legacy-provider' -f PlugentBrain/docker/Dockerfile -t plugentbrain:p2-photo-integration PlugentBrain
+docker run --rm --network none --entrypoint cat plugentbrain:p2-photo-integration /app/.git_sha
+```
+
+| Check | Observed result |
+| --- | --- |
+| Separate Fashion imports | Pukurpar Casuals accepted and imported 2 DHK rows. Hillview Basics accepted and imported 3 CTG rows. Preview showed the expected image warnings, and nine gallery photos were attached afterward. |
+| Combined Test Chat | The tan coat in DHK and the oxblood coat in CTG produced photo cards and catalogue references. The follow-up quoted the corresponding current price. Reset and assistant off/on worked in both viewport checks. |
+| Text regressions | Payment proof entered the local human-check state. Both M058 turns returned their exact fixed reply, recorded zero model calls and suppressed the next sales message. The Banani DNCC fee came from each shop's updated settings. Unqualified Banani and borderline Gazipur asked for clarification without a fee. Temporary fee settings were restored. |
+| Isolation and lifecycle | A DHK blue tee returned no match in CTG. Foreign account requests failed in both directions. Staff saw no send control and the Test Chat API rejected them. A previously indexed hidden item disappeared. A previously indexed archived item and its private photo disappeared from a cached result and the media endpoint. |
+| Resilience | Invalid image bytes returned HTTP 422. Stopping the local encoder produced the safe name-or-SKU fallback. The encoder was restarted. No external destinations were attempted by the browser, and Rails and Sidekiq ran on the internal network. |
+| Database and rollback | Under the non-owner runtime role, DHK saw 4 indexed references and CTG saw 5. Each saw zero foreign rows. A query without shop context saw zero image rows. A separate disposable database verified fresh schema, migration down and migration up with photo-column counts of 3, 0 and 3. This is migration rollback evidence. |
+
+The run used the local scratch harnesses `smoke-final.cjs`, `delivery-final.cjs`, `verify-rls.rb`, and `rollback-probe.ps1` under `D:/Temp/plugent-phase2-photo`. The encoder container reported a peak memory counter of about 625 MiB. The focused live walkthrough was run. The full application suite, live Gemini, the candidate final photo set, and seven-day deletion through a production-equivalent backup restore were outside the verified results. Gate 1, the text holdout and its frozen evidence were unchanged.
+
+### Team sign-off and remaining engineering
+
+- **Track D and Orion** supply an independently collected and rights-cleared final photo set, keep answers separate from tuning, and approve the outcome against the planned recall, false-acceptance and zero leakage gates. The existing 4/8 surfaced development positives and 1/4 wrong-shop lookalike suggestions leave a matcher-quality gap for Track C to address.
+- **Track B and the deployment owner** approve the buyer-photo retention and restore policy after seven-day deletion has been demonstrated across working copies and backups. The local archive result covers a catalogue reference and its attached vector.
+- **Orion and the team** review the known mixed-message text gaps before release. The owner-facing photo usage view and broader photo quota checks remain engineering work. If the pilot uses live Gemini, the project owner verifies the quota and private credentials and the team reviews a separate provider smoke-test result.
+
+## Previous checkpoint · December 9, 2026
+
 December 9, 2026. Local branch `pramit/phase2-photo-acceptance`, based on `c0f41cc81996cb872487c043c2b54c2efca74537`.
 
 | Ticket | Status | Evidence and remaining work |
