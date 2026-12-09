@@ -6,8 +6,8 @@ Rails.application.config.filter_parameters += [
   :install_url, :otp_secret, :otp_code, :backup_code, :mfa_token, :otp_backup_codes
 ]
 
-# Business knowledge and uploaded catalogue files can contain private shop data.
-Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|text|preview_session_id)\z/]
+# Uploaded photos can expose the original filename and temporary path when logged.
+Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|photo|text|preview_session_id)\z/]
 
 # Canned response `files` are signed blob ids, which open the file without a session.
 Rails.application.config.filter_parameters += [/\Afiles\z/]
