@@ -19,6 +19,23 @@ class P203Latency
   REQUESTS = 100
 
   def run
+    if ENV['P203_SAMPLE_COUNT']
+      count = Integer(ENV.fetch('P203_SAMPLE_COUNT'), 10)
+      spacing = Integer(ENV.fetch('P203_MIN_INTERVAL_SECONDS'), 10)
+      abort 'Invalid throttle' unless count.between?(1, 100) && spacing >= 15
+
+      provider = Plugent::Assistant::Gemini.new(logger: Logger.new(File::NULL))
+      abort 'Gemini key and model are required' unless provider.configured?
+      count.times do |index|
+        sleep(spacing) if index.positive?
+        row = measure(provider, index)
+        puts JSON.generate(row)
+        $stdout.flush
+        break if row[:http_status] == 429
+      end
+      return
+    end
+
     pending = Queue.new
     REQUESTS.times { |index| pending << index }
     results = Queue.new

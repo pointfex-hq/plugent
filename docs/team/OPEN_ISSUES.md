@@ -12,3 +12,5 @@
 | Old holdout is used | D | Keep its 36 rows and results unchanged. The fresh 48-case holdout includes 24 service cases and remains unrun. [Reserved fixture](../P2-03_FRESH_HOLDOUT_V2.json). [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |
 
 The [Test Chat handoff component](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChatHandoff.vue) shows the local waiting state. It does not notify a real inbox. Phase 3 needs an authorized conversation-to-staff mapping, a durable notification job with deduplication, an acknowledgement/resume action and a real Meta inbox demo.
+
+[Free-tier quota follow-up](GEMINI_LIMITS.md) records the paced test and console information still needed.
