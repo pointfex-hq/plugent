@@ -32,3 +32,5 @@ NFR-10 requires deletion requests completed within seven days. TC-19 requires a 
 5. Check older backup generations before enabling uploads. If any recoverable legacy backup contains buyer photo data, isolate it and arrange verified erasure or expiry within the applicable seven-day deadline. Keep a deletion receipt and restore gate. Reapply outstanding deletions before reopening restored services. An application worker refusing to decode old data does not delete that data from backup storage.
 
 Track B and the deployment owner record the target-environment evidence and name the operator responsible for deletion receipts, backup expiry and approving restores. Keep independent photo accuracy as a separate sign-off.
+
+[Clean staging rehearsal with the real upload and backups](P2_PHOTO_STAGING_RESTORE.md)
