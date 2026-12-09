@@ -1,0 +1,18 @@
+# Team status
+
+Read this page, [Architecture](ARCHITECTURE_OVERVIEW.md), [Run locally](HOW_TO_RUN.md), then your [track handoff](ROLE_HANDOFFS.md). Use the [main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) for acceptance and the [team workflow](../../plan/team-workflow.md) for review.
+
+| Phase or ticket | Status and evidence |
+| --- | --- |
+| Gate 1 / P1-01–P1-04 | Source and runtime checks passed locally. Independent run on `f498779` and official Go are still open. Contract decisions remain with tracks A–D. [Decision](../../plan/gate-1/GO-NO-GO.md) · [Sign-off](../../plan/gate-1/API-DB-SIGNOFF.md) |
+| P1-05 | Meta test setup remains a team task. [Phase 1 plan](../../plan/01-foundation.md) |
+| P1-06–P1-09 | Local tenant isolation, catalogue create/list and browser demo verified. `298bfec`, `ffc40f3`, `ab104dc`. [Evidence](../../plan/evidence/phase1-progress.md) |
+| P1-10–P1-13 | Local details, private images, variants, six templates, saved setup and Bangla CSV verified. `8c7012b`, `55e6296`. [Evidence](../../plan/evidence/phase1-progress.md) |
+| P1-14–P1-15 | Local desktop/360 px, development build and restore passed. Staging, further browser coverage and team release sign-off remain. `81e4de8`. [Evidence](../../plan/evidence/phase1-progress.md) |
+| P2-01–P2-02 | Contract, review fixtures, fee settings and tenant-scoped retrieval established. `de05404`, `b3b2f30`. [Contract and preflight](../P2-01_TEST_CHAT_CONTRACT.md) |
+| P2-03 | Grounded text service and catalogue lookups implemented. Base `d329b2d`, follow-up `bdfb401`. Frozen review 152/152, paraphrases 100/100, used holdout 28/36. Wording, phone/abuse and quota follow-ups are pending. [Results](../P2-03_FOLLOWUP_REVIEW.md) |
+| P2-04, P2-05a, P2-06 | Photo matching is later. Owner text Test Chat and its source panel are next, followed by integration. [Blueprint](../AI_ENGINE_ARCHITECTURE_PLAN.md) |
+| Phase 3 | Live Meta channels, staff notification and actual takeover remain. [Phase 3](../../plan/03-meta-inbox-handoff.md) |
+| Phase 4 | Orders, bookings, receipts and pilot remain. [Phase 4](../../plan/04-orders-pilot.md) |
+
+Work is on `pramit/phase1-catalogue`. See [open issues](OPEN_ISSUES.md) and [commit history](CHANGELOG.md) before reviewing or merging.

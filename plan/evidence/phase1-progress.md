@@ -100,3 +100,7 @@ A clean Compose base build completed with no layer cache on source revision `55e
 ### Team release evidence
 
 The local candidate keeps bounded image bytes in PostgreSQL. A and B review that storage decision, backup retention and staging capacity. A chooses and verifies HTTPS staging, owns the release decision and records approvals. B verifies the restricted role and recovery in staging. C signs off role, catalogue and import behavior. D signs off the browser matrix. Staged rollback, production-scale recovery targets and additional browsers/devices remain open. Screenshots or test results from Orion's PC cannot provide independent evidence. Orion asked to defer the independent Gate 1 check until Phase 1 is fully complete. This branch is `pramit/phase1-catalogue` and remains local.
+
+## Team handoff
+
+Start with [team status](../../docs/team/STATUS.md). It links current Phase 2 evidence, run instructions, decisions and track ownership.

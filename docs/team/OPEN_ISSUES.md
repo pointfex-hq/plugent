@@ -1,0 +1,12 @@
+# Open issues
+
+| Issue | Owner | Next action and evidence |
+| --- | --- | --- |
+| Independent Gate 1 rerun | A and one independent teammate | Run `f498779` in a clean sandbox, post the exact SHA and result, and let A record Go. [Guide](../../plan/gate-1/README.md) |
+| Gemini quota and project plan | A, with C measuring | Orion reports Google AI Studio free tier. Confirm this project's active limits in the console. Prior run returned 81 HTTP 429 responses. [Benchmark](../P2-03_LATENCY_RESULTS.jsonl) |
+| Staff notification | C + D, Phase 3 | Connect the stored reason to staff work and an inbox notification, then test acknowledgement, assignment and resume. [Conversation state](../../PlugentBrain/app/services/plugent/assistant/conversation_state.rb), [Phase 3 plan](../../plan/03-meta-inbox-handoff.md) |
+| Delivery coverage | B + Orion | Review authoritative DNCC/DSCC and outside examples before real addresses. Unknown areas stay uncertain. [Pilot file](../../PlugentBrain/config/plugent_delivery_zones.json) |
+| Thin service evidence, synthetic data only | D + C | Add service-shop and messy messages with fictional data. Obtain team approval before ever testing sanitized real customer messages. [Previous evaluation](../P2-03_FOLLOWUP_REVIEW.md) |
+| Credential rotation | A / Orion | Revoke the earlier exposed test credential and put a new key in a private server environment. [Key hygiene](../P2-03_GROUNDED_REPLY_REVIEW.md) |
+| Exact stock count exposure | Orion + C | Decide whether each shop should show counts or only availability. [Current template](../../PlugentBrain/app/services/plugent/assistant/reply_templates.rb) |
+| Old holdout is used | D | Keep its 36 rows and results unchanged. Prepare a fresh holdout with more service shops, then keep it unopened until approved. [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |
