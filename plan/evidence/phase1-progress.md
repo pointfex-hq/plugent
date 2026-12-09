@@ -74,7 +74,7 @@ Edge completed the fashion shop at desktop width and the service business at 360
 
 The normal test Compose image also built successfully and reported the supplied source SHA. The final production-style image was built from `6555a8c13944299f07f95d044c052f5393c66733`, with image ID `sha256:1094e784349e5afc5da257a764c8527cc843638579a7eec4de11004ae991143d` and migration `20261208194726`. In a separate local project, recovery took 19 seconds to a native attachment read. The restored app also served the expected private image bytes to its Owner and denied foreign and anonymous requests. On the recovered copy, the older Stage 6 image passed health and a database read before the current image was restarted. The rehearsal changed neither the live application database schema nor its deployment. Small synthetic data on a local disk gives no production recovery time or backup frequency guarantee.
 
-The cold development build was stopped while compiling native gRPC after the machine ran low on memory. A separate production rebuild stalled with both local stacks running, and passed after Docker Desktop recovered and those stacks were stopped for the build. The full repository test suite and the fresh cold development Compose build remain unverified in this run.
+During feature development, the cold development build was stopped while compiling native gRPC after the machine ran low on memory. The production rebuild passed after Docker Desktop recovered and the two local application stacks were stopped for the build. The follow-up results are recorded below.
 
 ### Rehearse a local restore
 
@@ -82,6 +82,20 @@ The cold development build was stopped while compiling native gRPC after the mac
 2. Pause writes in the synthetic source environment. Capture a PostgreSQL custom-format dump and a separate archive of `/app/storage` for native attachments. Keep both artifacts outside Git. Resume source services.
 3. Restore the dump into a new empty database with the appropriate migration owner and runtime role already present. Restore native attachments to the rehearsal volume. The SQL dump also contains the private Plugent catalogue images.
 4. Boot Rails and Sidekiq against the recovered database and isolated queue. Sign in as the Owner, open a restored product, compare image bytes, and verify an anonymous session and an Owner of another shop cannot load it. Read a restored native attachment, record elapsed time and keep the source database available.
+
+### Full test run on December 9, 2026
+
+| Suite | Result |
+| --- | --- |
+| Community Edition Rails, all 718 spec files across two isolated PostgreSQL and Redis test databases | 8,562 examples, zero failures, two pending because the Enterprise audit module is absent |
+| Vue and JavaScript with coverage | 5,569 tests passed across 589 files |
+| Repository Playwright suite against a fresh local instance in Edge | Five passed, including sign-in, invalid password, agent onboarding and API inbox creation |
+
+The first runs exposed stale signup, version-job, email, and support-link tests. The updated tests verify Plugent's local behavior. The stylesheet config already used `postcss-import` through another package. Declaring the same locked version directly fixed 64 frontend files that failed to load in a clean test install. The Rails tests for website branding now stub both DNS checks and HTTP responses. The installer tests ran with Bash in the test container. The Rails and browser test applications could reach only their isolated dependencies. The browser was configured to block external traffic.
+
+### Development build
+
+A clean Compose base build completed with no layer cache on source revision `55e6296`. The Rails and Vite development images then built from the local Plugent base on `0b22ace`, reusing the compiled gems. After the Compose-only Vite settings fix, isolated smoke checks passed for Rails health, the Vite client served to another container, and the Sidekiq worker heartbeat. The Windows checkout retains Unix line endings for Docker entrypoints.
 
 ### Team release evidence
 
