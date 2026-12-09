@@ -2,6 +2,10 @@
 
 module Plugent::Assistant
   class GroundedReply
+    GAS_EMERGENCY = /(?:গ্যাসের\s+গন্ধ|গ্যাস\s+লিক|gas\s+(?:leak|smell)|smell(?:ing)?\s+(?:of\s+)?gas|gas(?:er)?\s+gondho)/i
+    GAS_EMERGENCY_REPLY = 'গ্যাসের গন্ধ পেলে সবাইকে নিয়ে এখনই নিরাপদ জায়গায় চলে যান। আগুন জ্বালাবেন না এবং কোনো বৈদ্যুতিক সুইচ বা যন্ত্র চালু বা বন্ধ করবেন না। নিরাপদ জায়গা থেকে প্রথমে জাতীয় জরুরি সেবায় (৯৯৯) ফোন করুন। দোকানের উত্তরের জন্য অপেক্ষা করবেন না।'
+    GAS_EMERGENCY_SOURCE = 'https://www.police.gov.bd/en/hot_line_number'
+
     HANDOFF = /refund|complaint|broken|damaged|trx\s?id|transaction\s?id|payment proof|paid via|বিকাশ|নগদ|রিফান্ড|অভিযোগ|মানুষের সাথে|ট্রানজেকশন|টাকা পাঠিয়েছি|bkash|nagad|manusher sathe|tk pathaisi|taka pathaisi|ferot|টাকা ফেরত চাই|পেমেন্ট|technician (?:never showed|did not show)|unacceptable|faltu kaj/i
     HUMAN_REQUEST = /
       \b(?:connect|transfer|put)\s+me\s+(?:through\s+)?(?:to|with)\b.*?\b(?:human|person|agent|staff|manager)\b |
@@ -97,6 +101,11 @@ module Plugent::Assistant
 
       run[:conversation_key] = conversation_key
       run[:shop_name] = shop_name
+      if event == 'text' && message.is_a?(String) && message.valid_encoding? &&
+         GAS_EMERGENCY.match?(message.unicode_normalize(:nfkc))
+        return safety_reply(run, started, conversation_key)
+      end
+
       if (waiting_reason = @state.waiting_reason(@account_id, conversation_key))
         run[:handoff] = { state: 'waiting_for_human', reason: waiting_reason }
         return complete(run, started, 'suppressed', 'waiting_for_human', nil)
@@ -147,6 +156,23 @@ module Plugent::Assistant
     end
 
     private
+
+    def safety_reply(run, started, conversation_key)
+      persisted = persist_safety_handoff(conversation_key)
+      run[:handoff] = { state: 'waiting_for_human', reason: 'safety_emergency' }
+      @logger.warn(JSON.generate(event: 'plugent_safety_event', run_id: run[:run_id], account_id: @account_id,
+                                 reason: 'safety_emergency', waiting_state_available: persisted,
+                                 source: GAS_EMERGENCY_SOURCE))
+      # The approved safety text bypasses disclosure, translation and model wording.
+      complete(run.except(:conversation_key, :shop_name), started, 'would_handoff', 'safety_emergency', GAS_EMERGENCY_REPLY)
+    end
+
+    def persist_safety_handoff(conversation_key)
+      @state.apply(@account_id, conversation_key, 'safety_emergency')
+      true
+    rescue Redis::BaseError
+      false
+    end
 
     def compound_reply(run, started, route, language, local_digits)
       lines = []
