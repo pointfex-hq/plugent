@@ -30,13 +30,12 @@ Messy v2 ran locally. DEV improved to 33/39 full passes; the locked regression s
 
 | Run 2 item | Status and evidence |
 | --- | --- |
-| P2-03 / P2-05a | Minified image and Test Chat passed at desktop and 360 px. M058 also passed separately. Known locked text gaps remain. [Run 2 evidence](P2_RUN2_VERIFICATION.md) |
-| P2-04 / P2-05b | Photo design is ready for Orion to review. Implementation remains. [Photo plan](P2-04_PHOTO_PLAN.md) |
-| P2-06 | Combined acceptance follows the photo work. [Run 2 evidence](P2_RUN2_VERIFICATION.md) |
+| P2-03 / P2-05a | Minified image and Test Chat passed at desktop and 360 px. M058 also passed separately. Targeted follow-up fixes passed focused specs. The historical locked score remains frozen. [Run 2 evidence](P2_RUN2_VERIFICATION.md) |
+| P2-04 / P2-05b | Local matching and Photo Test Chat are implemented and demonstrated in both pilot shops. Independent accuracy is pending. [Photo evidence](P2_PHOTO_ACCEPTANCE.md) |
+| P2-06 | Minified local build, Owner usage, limits and synthetic backup restore passed. Target-environment restore and independent photo acceptance remain. [Engineering checkpoint](P2_PHOTO_ACCEPTANCE.md) |
 
 The local photo branch passed the minified build and combined walkthrough in
-both pilot shops. Independent photo accuracy, buyer-photo backup deletion,
-and the release decision remain open. [Photo checkpoint](P2_PHOTO_ACCEPTANCE.md)
+both pilot shops. Independent photo accuracy, deployment backup policy approval, and the release decision remain open. [Photo checkpoint](P2_PHOTO_ACCEPTANCE.md)
 
 Crop and colour-cue tuning improved the live development photo shortlist
 from 3/8 to 8/8 positives. Wrong suggestions on the four labeled no-match
