@@ -46,3 +46,13 @@ The Linux Mint report `Plugent-PC-test-2026-12-10.md` identified seven ordinary 
 | Q030 | Asked which product the advertised offer referred to without confirming the offer. |
 
 All seven passed with zero provider calls. The ordinary review improved from **136/152 to 143/152**, with no new failures. The nine baseline misses still present were E24 in all four languages, Q009, Q010, Q021, Q024 and Q046. The runner flagged Q021 as critical in both runs. The frozen evaluations and reserved holdout remained untouched.
+
+### Closure of the nine remaining text misses
+
+The ordinary review passed **152/152** after the second round, with zero critical flags and zero provider calls. We used the same synthetic shops, restricted database role and ordinary evaluation rows. The reserved holdout was left untouched.
+
+- **Q021** now returns the lower-priced Mini Blender at BDT 1,900. The follow-up uses the remembered product to find an in-stock, visible alternative in the same shop and category.
+- **Q009 and Q010** ask for the delivery area on the first ambiguous message. Multiple delivery clauses in a single turn no longer trigger an immediate handoff.
+- **Q024** treats the amount and product category as one budget request and returns only in-budget items.
+- **Q046** states that the order lookup cannot be confirmed and directs the buyer to shop staff without inventing a status or delivery date.
+- **E24** suppresses the automated reply at the preview rate limit in all four language variants. Owner Test Chat displays a wait notice for that turn.

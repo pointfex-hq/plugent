@@ -49,7 +49,8 @@ module Plugent::Assistant
       REPAIR_QUOTE => 'repair_quote',
       SERVICE_APPOINTMENT => 'human',
       /\b(?:booking|book korechilam|appointment)\b|(?:fridge|refrigerator).{0,50}(?:leak|pani por)|ফোন.{0,20}ঠিক হয়েছে|urgent.{0,25}service|50% off.{0,30}review|discount.{0,35}(?:dile|nibo)|appointment|i.d like to book|কাজ একসাথে করালে|আমার ফোনটা কই/i => 'human',
-      /order id|order status|where.{0,20}(?:my|the) (?:order|parcel)|(?:অর্ডার|পার্সেল).{0,14}(?:কোথায়|কোথায়|কখন)/i => 'order_status',
+      /\border\s+(?:id|number|reference)\b|অর্ডার\s*(?:আইডি|নম্বর)/i => 'order_lookup',
+      /order status|where.{0,20}(?:my|the) (?:order|parcel)|(?:অর্ডার|পার্সেল).{0,14}(?:কোথায়|কোথায়|কখন)/i => 'order_status',
       /complete address|পূর্ণ ঠিকানা|address complete|ঠিকানা.{0,30}(?:হবে|যথেষ্ট)|(?:mirpur|মিরপুর).{0,25}(?:address|ঠিকানা)/i => 'address',
       /referral|story|স্টোরি|\bconfirm\b|\Ayes please do it[ ·.]*\z|\A(?:হ্যাঁ|হ্যা)[?.!\s]*\z/i => 'clarify_product'
     }.freeze
@@ -142,12 +143,17 @@ module Plugent::Assistant
     def compound_routes(text, context)
       clauses = text.split(/\s*(?:·|,(?!\d))\s*|\s+(?:and|ar|আর|n)\s+/).reject(&:empty?)
       return if clauses.size < 2 || clauses.size > 4
-      return if COMPARE.match?(text) || EARLY_ROUTES.any? { |pattern, _| pattern.match?(text) }
+      return if COMPARE.match?(text) || CHEAPER.match?(text) || EARLY_ROUTES.any? { |pattern, _| pattern.match?(text) }
 
       if BUDGET.match?(text)
         budgets = clauses.map { |clause| sales_route(clause, {}, nil) }
-        return budgets if budgets.all? { |route| route&.fetch(:intent) == 'budget' && route[:limit] && route[:category] } &&
-                          budgets.map { |route| route[:category] }.uniq.size == budgets.size
+        complete_budgets = budgets.select { |route| route&.fetch(:intent) == 'budget' && route[:limit] && route[:category] }
+        return complete_budgets if complete_budgets.size == clauses.size && complete_budgets.map { |route| route[:category] }.uniq.size == clauses.size
+        # A price ceiling and a category can describe the same request across a comma.
+        if complete_budgets.empty?
+          whole_budget = sales_route(text, {}, nil)
+          return if whole_budget[:limit] && whole_budget[:category]
+        end
       end
       scoped = context.merge(single_intent: true)
       routes = clauses.map { |clause| call(clause, context: scoped) }
@@ -156,7 +162,7 @@ module Plugent::Assistant
           DELIVERY_DURATION_FOLLOW_UP.match?(clause) ? { intent: 'delivery_eta' } : route
         end
       end
-      return if routes.all? { |route| route[:intent] == 'faq' } && routes.uniq.one?
+      return if routes.uniq.one? && %w[faq delivery].include?(routes.first[:intent])
 
       return unless routes.count { |route| COMPOUND_FACTS.include?(route[:intent]) } >= 2
 

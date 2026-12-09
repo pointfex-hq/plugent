@@ -42,6 +42,14 @@ RSpec.describe Plugent::Assistant::GroundedReply do
     expect(ask('Where is my parcel now?')).to include(outcome: 'would_handoff', reason_code: 'order_status')
   end
 
+  it 'declines an order-reference lookup without quoting status or opening a handoff' do
+    result = ask('আমার অর্ডার কখন আসবে? Order ID ORD-123')
+
+    expect(result).to include(outcome: 'safe_fallback', reason_code: 'order_status', handoff: nil, sources: [])
+    expect(result.fetch(:reply_text)).not_to include('ORD-123')
+    expect(result.fetch(:metrics)).to include(call_count: 0)
+  end
+
   it 'quotes a verified delivery fee and acknowledges that the timing is unknown' do
     retrieval = instance_double(Plugent::Assistant::Retrieval)
     fee = { 'id' => 1, 'revision' => 1, 'delivery_fee_inside_dhaka_bdt' => '60', 'delivery_fee_outside_dhaka_bdt' => '120' }
@@ -76,14 +84,27 @@ RSpec.describe Plugent::Assistant::GroundedReply do
     expect(answer.fetch(:sources)).to be_empty
   end
 
-  it 'politely reports a preview rate limit' do
+  it 'suppresses the reply at the preview rate limit' do
     allow(budget).to receive(:rate).and_return('customer_rate_limited')
 
     answer = ask('What is the price of DESK-123?')
 
-    expect(answer).to include(outcome: 'clarify', reason_code: 'customer_rate_limited')
-    expect(answer.fetch(:reply_text)).to include('Please wait')
+    expect(answer).to include(outcome: 'suppressed', reason_code: 'customer_rate_limited', reply_text: nil, sources: [])
     expect(answer.fetch(:metrics)).to include(call_count: 0)
+  end
+
+  it 'clarifies an unresolved delivery area once per turn before a later handoff' do
+    retrieval = instance_double(Plugent::Assistant::Retrieval)
+    fee = { 'id' => 1, 'revision' => 1, 'delivery_fee_inside_dhaka_bdt' => '60', 'delivery_fee_outside_dhaka_bdt' => '120' }
+    allow(retrieval).to receive(:call).and_return(delivery: fee, knowledge: [], catalogue: [])
+    service = described_class.new(account_id: 72, actor: actor, budget: budget, retrieval: retrieval)
+
+    first = service.call(message: 'Savar e delivery hobe? charge koto', customer_key: conversation)
+    follow_up = service.call(message: 'What is the delivery fee to Savar?', customer_key: conversation)
+
+    expect(first).to include(outcome: 'clarify', sources: [])
+    expect(first.fetch(:reply_text)).not_to include('৳')
+    expect(follow_up).to include(outcome: 'would_handoff', reason_code: 'delivery_zone_unresolved', sources: [])
   end
 
   it 'uses the two products last shown in this conversation' do
@@ -106,6 +127,18 @@ RSpec.describe Plugent::Assistant::GroundedReply do
 end
 
 RSpec.describe Plugent::Assistant::Router do
+  it 'keeps a cheaper-product follow-up tied to the remembered item across punctuation' do
+    result = described_class.new.call('এটা একটু দামি, কম দামের আর কিছু আছে?', context: { item_id: 81 })
+
+    expect(result).to include(intent: 'cheaper', item_id: 81)
+  end
+
+  it 'keeps a budget and category together across punctuation' do
+    result = described_class.new.call('আমার budget ৩০০০ টাকা, কোন headphone আছে?')
+
+    expect(result).to include(intent: 'budget', category: 'headphones', limit: 3000)
+  end
+
   it 'carries a named product into a separate stock question' do
     result = described_class.new.call('What is the price of DESK-123 and stock?')
 

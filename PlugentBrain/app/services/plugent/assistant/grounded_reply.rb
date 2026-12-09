@@ -204,7 +204,8 @@ module Plugent::Assistant
       lines = []
       refs = []
       needs_clarification = false
-      route.fetch(:parts).each do |part|
+      asked_for_zone = false
+      route.fetch(:parts).uniq.each do |part|
         if (note = UNVERIFIED_SERVICE.fetch(language)[part[:intent]])
           lines << note
           needs_clarification ||= part[:intent] != 'delivery_eta'
@@ -216,7 +217,7 @@ module Plugent::Assistant
             needs_clarification = true
             lines << missing_text('price', language, true)
           else
-            matches = rows.reject { |row| row['above_budget'] }.take([5 - refs.count { |ref| ref[:kind] == 'item' }, 0].max)
+            matches = rows.take([5 - refs.count { |ref| ref[:kind] == 'item' }, 0].max)
             if matches.empty?
               lines << "#{part[:category]}: #{ReplyTemplates.words(language).fetch(:no_fit)}"
             else
@@ -238,8 +239,11 @@ module Plugent::Assistant
         when Hash
           lines << ReplyTemplates.item_unavailable(language, ReplyTemplates.name(fact.fetch(:item), language), fact.fetch(:reason))
         when :uncertain
+          next if asked_for_zone
+
           return finish_fact(run, started, fact, part, language, local_digits, 'grounded') unless @state.first_zone_question?(@account_id, run.fetch(:conversation_key))
 
+          asked_for_zone = true
           needs_clarification = true
           lines << FALLBACK.fetch(language)[1]
         else
@@ -290,14 +294,7 @@ module Plugent::Assistant
         lines = lines.zip(rows).map { |line, row| "#{line} [#{row.fetch('category')}]" }
       end
       refs = rows.map { |row| source('item', row, ReplyTemplates.name(row, language), 'price_bdt').merge(fields_used: fields) }
-      if rows.any? { |row| row['above_budget'] }
-        intro = { 'bn' => 'বাজেটের মধ্যে কিছু নেই। সবচেয়ে কম দামের পণ্যটি: ',
-                  'banglish' => 'Budget-er moddhe kichu nei. Shobcheye kom daamer option: ',
-                  'en' => 'Nothing fits that budget. The lowest-priced option is ',
-                  'mixed' => 'Budget-এর মধ্যে কিছু নেই। সবচেয়ে কম দামের পণ্যটি: ' }.fetch(language)
-      else
-        intro = ReplyTemplates.list_intro(language, rows.length, route[:intent])
-      end
+      intro = ReplyTemplates.list_intro(language, rows.length, route[:intent])
       if comparison
         gap = (BigDecimal(rows[0].fetch('price_bdt')) - BigDecimal(rows[1].fetch('price_bdt'))).abs
         value = ReplyTemplates.taka(Plugent::Money.format(gap))
@@ -413,6 +410,7 @@ module Plugent::Assistant
       when 'media', 'clarify_product', 'greeting' then ['clarify', intent, missing_text('price', language, true)]
       when 'address' then ['clarify', 'address_incomplete', labels[1]]
       when 'voice' then ['safe_fallback', intent, typed_request(language)]
+      when 'order_lookup' then ['safe_fallback', 'order_status', "#{labels[0]} #{labels[2]}"]
       when 'order_status' then ['would_handoff', intent, "#{labels[0]} #{labels[2]}"]
       when 'repair_quote' then ['would_handoff', intent, "#{UNVERIFIED_SERVICE.fetch(language).fetch(intent)} #{labels[2]}"]
       when 'delivery_eta', 'visit_fee' then ['clarify', intent, "#{UNVERIFIED_SERVICE.fetch(language).fetch(intent)} #{labels[2]}"]
@@ -457,6 +455,7 @@ module Plugent::Assistant
       end
 
       error = @budget.rate(@account_id, customer_key)
+      return ['suppressed', error, nil] if error == 'customer_rate_limited'
       return ['clarify', error, RATE_LIMIT_REPLY.fetch(language)] if error
       payment_question = text.match?(/can i pay|how (?:do|can) i pay|what.s your number|advance.{0,30}(?:hobe|dite)|payment method|কীভাবে পেমেন্ট/i)
       return ['would_handoff', 'payment_proof', nil] if !payment_question && (PAYMENT.match?(text) || text.match?(/\bpaid already\b/i))

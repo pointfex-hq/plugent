@@ -183,7 +183,10 @@ watch(assistantEnabled, enabled => {
             class="space-y-2 rounded-lg border border-n-weak bg-n-solid-1 p-3"
           >
             <p class="break-words text-sm text-n-slate-11">{{ turn.message }}</p>
-            <p class="whitespace-pre-wrap break-words text-n-slate-12">
+            <p v-if="turn.reason_code === 'customer_rate_limited'" class="text-sm text-n-slate-11">
+              {{ t('PLUGENT_TEST_CHAT.rateLimited') }}
+            </p>
+            <p v-else class="whitespace-pre-wrap break-words text-n-slate-12">
               {{ turn.reply_text || t('PLUGENT_TEST_CHAT.noReply') }}
             </p>
             <TestChatHandoff :handoff="turn.handoff" :locale="locale" />
