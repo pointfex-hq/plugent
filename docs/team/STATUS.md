@@ -47,3 +47,7 @@ matches. [Development comparison and remaining photos](P2_PHOTO_ACCEPTANCE.md)
 The v3 intake has one unrelated negative photo, which both pilot shops
 rejected. The six v3 catalogue slots still need verified garments and
 reference photos. [v3 intake and demo checklist](P2_PHOTO_ACCEPTANCE.md)
+
+The controlled lighting and crop batch passed all 68 development checks
+after a second-pass query change. Both matching cutoffs and the independent
+photo acceptance requirement remain unchanged. [Controlled rerun](P2_PHOTO_ACCEPTANCE.md)

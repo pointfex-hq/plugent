@@ -1,5 +1,38 @@
 # Phase 2 photo implementation and acceptance checkpoint
 
+## Controlled lighting and crop rerun · December 10, 2026
+
+The original search and both similarity cutoffs (0.77 and 0.67 with a
+matching caption colour) are unchanged. When that search yields no
+acceptable card, the local encoder tries bounded channel balancing and
+slightly wider crops. The retry uses the same shop scope and caption
+constraints. Visual colour conflicts still use the actual query photo.
+Neither gallery vectors nor frontend assets changed.
+
+| Controlled development result | Before | After |
+| --- | ---: | ---: |
+| Original positives | 10/10 after retry | 10/10 |
+| Warm-light positives | 8/10 | 10/10 |
+| Centre-crop positives | 9/10 | 10/10 |
+| Neutral-frame positives | 10/10 | 10/10 |
+| No-match cases without product cards | 24/24 | 24/24 |
+| Ambiguous cases without product cards | 4/4 | 4/4 |
+
+The recovered cases were the warm-light black tee in CTG and the warm-light
+and cropped tan cuffs in DHK. All 68 case/shop/condition IDs were unchanged.
+DHK passed 32 checks and CTG passed 36. Median service time increased from
+623 ms to 717 ms and p95 increased from 922 ms to 1,208 ms on this run,
+including upload normalization and shop ranking. The old original image
+timeout passed on a separate retry and is not counted as a matching miss.
+
+The pilot is running app revision `214159f88ac1035f479dbdd892666c03a363726d`.
+The rerun used the same two isolated shops and separate benchmark usage
+counters, so it did not consume the demo's normal photo quota. The three
+focused spec files passed 13 examples. Evidence is in
+`D:/Plugent-Photo-Workspace/controlled-development`. The transforms reuse
+eight source captures and do not establish independent photo accuracy.
+Gate 1 and the reserved photo and text evaluations were untouched.
+
 ## v3 intake review · December 10, 2026
 
 Tested app revision `cffead304cd07e952e0540e341ffa428f8ea957f` on the existing
