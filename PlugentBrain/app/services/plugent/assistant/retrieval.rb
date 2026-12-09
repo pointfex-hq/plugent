@@ -11,11 +11,11 @@ module Plugent::Assistant
       @actor = actor
     end
 
-    def call(query: nil, item_id: nil)
+    def call(query: nil, item_id: nil, lexical: nil)
       validate_input!(query, item_id)
       term = query.to_s.unicode_normalize(:nfkc).strip
       Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) do |account|
-        items = matching_items(account.id, term, item_id)
+        items = matching_items(account.id, term, item_id, lexical)
         {
           catalogue: catalogue_facts(account.id, items),
           knowledge: knowledge_facts(account.id, term),
@@ -33,15 +33,40 @@ module Plugent::Assistant
       raise Plugent::RequestError.new(:unprocessable_entity, 'invalid_fields', ['item_id']) unless valid_item
     end
 
-    def matching_items(account_id, term, item_id)
+    def matching_items(account_id, term, item_id, lexical)
       scope = Plugent::CatalogueItem.where(account_id: account_id, status: 'visible')
       return scope.where(id: item_id).to_a if item_id
+      return lexical_items(scope, lexical) if term.empty? && lexical.present?
       return [] if term.empty?
 
       exact = scope.find_by(normalized_sku: term.downcase)
       return [exact] if exact
 
       scope.where(contains(scope.klass.arel_table[:name], term)).order(:id).limit(LIMIT).to_a
+    end
+
+    def lexical_items(scope, text)
+      words = words_for_phrase(text)
+      # Match a whole saved name only. Partial or ambiguous names require clarification.
+      return [] unless words.size.between?(1, 40)
+
+      terms = words.uniq.select { |word| word.length >= 3 }
+      return [] if terms.empty?
+
+      name = scope.klass.arel_table[:name]
+      candidates = scope.where(terms.map { |word| contains(name, word) }.reduce(&:or)).order(:id).limit(51).to_a
+      return [] if candidates.size > 50
+
+      candidates.select do |item|
+        item.name.unicode_normalize(:nfkc).downcase.split('/').any? do |name_part|
+          phrase = words_for_phrase(name_part)
+          phrase.any? && words.each_cons(phrase.length).any? { |window| window == phrase }
+        end
+      end.take(LIMIT)
+    end
+
+    def words_for_phrase(text)
+      text.scan(/[\p{L}\p{M}\p{N}]+/).map { |word| word.sub(/ের\z/, '') }
     end
 
     def catalogue_facts(account_id, items)
@@ -83,4 +108,3 @@ module Plugent::Assistant
     end
   end
 end
-
