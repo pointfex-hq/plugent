@@ -160,7 +160,7 @@ module Plugent::Assistant
         fields += ['category']
         lines = lines.zip(rows).map { |line, row| "#{line} [#{row.fetch('category')}]" }
       end
-      refs = rows.map { |row| source('item', row, 'Catalogue', 'price_bdt').merge(fields_used: fields) }
+      refs = rows.map { |row| source('item', row, ReplyTemplates.name(row, language), 'price_bdt').merge(fields_used: fields) }
       if rows.any? { |row| row['above_budget'] }
         intro = { 'bn' => 'বাজেটের মধ্যে কিছু নেই। সবচেয়ে কম দামের পণ্যটি: ',
                   'banglish' => 'Budget-er moddhe kichu nei. Shobcheye kom daamer option: ',
@@ -326,13 +326,13 @@ module Plugent::Assistant
       return unless record
 
       field = intent.end_with?('stock') ? 'stock' : 'price_bdt'
-      label = field == 'stock' ? labels[1] : labels[0]
       value = record[field]
-      ref = source(variant ? 'variant' : 'item', record, label, field)
+      source_label = ReplyTemplates.item_label(item, variant ? record['options'] : nil, language)
+      ref = source(variant ? 'variant' : 'item', record, source_label, field)
       if value.nil?
         return unless field == 'price_bdt' && !variant && item['price_mode'] == 'quote'
 
-        return [source('item', item, label, 'price_mode'), { price_mode: 'quote' }, format(ReplyTemplates.words(language).fetch(:quote), item: ReplyTemplates.name(item, language))]
+        return [source('item', item, source_label, 'price_mode'), { price_mode: 'quote' }, format(ReplyTemplates.words(language).fetch(:quote), item: ReplyTemplates.name(item, language))]
       end
 
       ref[:fields_used] += ['name'] unless variant
@@ -360,7 +360,7 @@ module Plugent::Assistant
 
       return if body.match?(/৳|\bBDT\b|\bTK\b|টাকা|\bstock\b|স্টক|(?:delivery|shipping)\s+fee/i)
 
-      [source('faq', record, 'FAQ', 'body'), { field: 'faq', available: true }, body]
+      [source('faq', record, record.fetch('title'), 'body'), { field: 'faq', available: true }, body]
     end
 
     def delivery(settings, area, label, language)

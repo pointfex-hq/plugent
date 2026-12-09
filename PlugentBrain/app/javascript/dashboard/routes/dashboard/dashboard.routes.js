@@ -4,6 +4,7 @@ import {
   catalogueImportRoute,
   catalogueRoute,
   setupRoute,
+  testChatRoute,
 } from './plugent/routes';
 import conversation from './conversation/conversation.routes';
 import { routes as searchRoutes } from '../../modules/search/search.routes';
@@ -38,6 +39,7 @@ export default {
         catalogueImportRoute,
         catalogueDetailsRoute,
         setupRoute,
+        testChatRoute,
         ...captainRoutes,
         ...copilotRoutes,
         ...inboxRoutes,

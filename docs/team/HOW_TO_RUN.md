@@ -23,3 +23,5 @@ Get-Content -Raw -Encoding UTF8 PlugentBrain/script/plugent_p203_review.rb | doc
 ```
 
 Sanitize logs before sharing. Evidence lives in [Phase 1 progress](../../plan/evidence/phase1-progress.md), [Gate 1 Go/No-Go](../../plan/gate-1/GO-NO-GO.md) and [P2-03 results](../P2-03_FOLLOWUP_REVIEW.md).
+
+For the 12 phone and abuse additions, copy the [fixture](../P2-03_REVIEW_ADDITIONS.jsonl) into the isolated runner and pass its path as "P203_ADDITIONS_FILE" and set "P203_RUN" to "review_additions". For the Owner preview walkthrough, use the [Test Chat setup and browser script](TEST_CHAT.md).

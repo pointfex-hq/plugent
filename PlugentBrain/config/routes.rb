@@ -57,6 +57,8 @@ Rails.application.routes.draw do
 
         scope module: :accounts do
           namespace :plugent do
+            post 'test_chat/turns', to: 'test_chat#create'
+            get 'test_chat/turns/:id', to: 'test_chat#show'
             resource :setup, only: [:show, :update], controller: 'setup'
             get 'templates', to: 'setup#templates'
             resource :settings, only: [:show, :update], controller: 'settings'

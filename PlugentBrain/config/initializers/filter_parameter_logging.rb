@@ -7,7 +7,7 @@ Rails.application.config.filter_parameters += [
 ]
 
 # Business knowledge and uploaded catalogue files can contain private shop data.
-Rails.application.config.filter_parameters += [/\A(?:body|instructions|file)\z/]
+Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|text|preview_session_id)\z/]
 
 # Canned response `files` are signed blob ids, which open the file without a session.
 Rails.application.config.filter_parameters += [/\Afiles\z/]

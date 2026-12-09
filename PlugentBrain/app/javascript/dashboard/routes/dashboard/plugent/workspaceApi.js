@@ -10,5 +10,5 @@ export const updateWorkspace = (accountId, path, data) =>
 export const deleteWorkspaceRecord = (accountId, path, data = undefined) =>
   axios.delete(url(accountId, path), { data });
 
-export const createWorkspaceRecord = (accountId, path, data) =>
-  axios.post(url(accountId, path), data);
+export const createWorkspaceRecord = (accountId, path, data, options) =>
+  axios.post(url(accountId, path), data, options);

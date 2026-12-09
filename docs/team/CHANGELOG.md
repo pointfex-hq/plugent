@@ -217,3 +217,27 @@ pramit. feat(plugent): refine P2-03 replies and add grounded catalogue discovery
 Files: [PlugentBrain/app/services/plugent/assistant/conversation_state.rb](../../PlugentBrain/app/services/plugent/assistant/conversation_state.rb), [PlugentBrain/app/services/plugent/assistant/grounded_reply.rb](../../PlugentBrain/app/services/plugent/assistant/grounded_reply.rb), [PlugentBrain/app/services/plugent/assistant/reply_templates.rb](../../PlugentBrain/app/services/plugent/assistant/reply_templates.rb) and 12 more; see `git show --stat bdfb401`.
 
 152/152 review, 100/100 paraphrases, 28/36 holdout. [Evidence](../P2-03_FOLLOWUP_REVIEW.md)
+
+## 420de9b · 2026-12-09 · Team onboarding
+
+pramit. Added the eight team handoff documents and linked them from Phase 1 evidence. Documentation-only change. [Start here](STATUS.md)
+
+## fe123ed · 2026-12-09 · P2-03 wording
+
+pramit. Updated reply templates, catalogue comparisons and budget handling. The 152-case review and focused repeated-zone handoff probe passed. [Samples](WORDING_SAMPLES.md)
+
+## d9110ce · 2026-12-09 · P2-03 phone and abuse
+
+pramit. Added format validation and calm abuse replies. Twelve fresh cases passed. The 48-case new holdout is reserved. [New cases](../P2-03_REVIEW_ADDITIONS.jsonl) · [New holdout](../P2-03_FRESH_HOLDOUT_V2.json)
+
+## f541afa · 2026-12-09 · P2-05a handoff presentation
+
+pramit. Added a waiting-for-human component. Localized payment label, empty state and safe unknown-reason fallback passed a Node check. [Component](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChatHandoff.vue)
+
+## 8f719bf · 2026-12-09 · P2-03 quotas
+
+pramit. Paced six Gemini attempts. Four completed and two timed out, with zero 429s. [Evidence](GEMINI_LIMITS.md)
+
+## f764257 · 2026-12-09 · P2-03 generalization
+
+pramit. Checked 30 separately written messages. Twenty-five passed and five gaps were preserved for review. [Evidence](MESSY_REVIEW.md)

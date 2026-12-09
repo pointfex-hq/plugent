@@ -25,3 +25,10 @@ export const catalogueRoute = {
   component: () => import('./Catalogue.vue'),
   meta: { permissions: ['administrator', 'agent'] },
 };
+
+export const testChatRoute = {
+  path: 'plugent/test-chat',
+  name: 'plugent_test_chat',
+  component: () => import('./TestChat.vue'),
+  meta: { permissions: ['administrator'] },
+};

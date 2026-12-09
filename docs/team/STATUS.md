@@ -11,7 +11,7 @@ Read this page, [Architecture](ARCHITECTURE_OVERVIEW.md), [Run locally](HOW_TO_R
 | P1-14–P1-15 | Local desktop/360 px, development build and restore passed. Staging, further browser coverage and team release sign-off remain. `81e4de8`. [Evidence](../../plan/evidence/phase1-progress.md) |
 | P2-01–P2-02 | Contract, review fixtures, fee settings and tenant-scoped retrieval established. `de05404`, `b3b2f30`. [Contract and preflight](../P2-01_TEST_CHAT_CONTRACT.md) |
 | P2-03 | Grounded text service and catalogue lookups implemented. Base `d329b2d`, follow-up `bdfb401`. Frozen review 152/152, paraphrases 100/100, used holdout 28/36. Wording, phone/abuse and quota follow-ups are pending. [Results](../P2-03_FOLLOWUP_REVIEW.md) |
-| P2-04, P2-05a, P2-06 | Photo matching is later. Owner text Test Chat and its source panel are next, followed by integration. [Blueprint](../AI_ENGINE_ARCHITECTURE_PLAN.md) |
+| P2-04, P2-05a, P2-06 | Photo matching is later. P2-05a passed its local two-shop browser exit test and awaits Orion’s review. P2-06 integration is next after approval. [Test Chat evidence](TEST_CHAT.md) [Blueprint](../AI_ENGINE_ARCHITECTURE_PLAN.md) |
 | Phase 3 | Live Meta channels, staff notification and actual takeover remain. [Phase 3](../../plan/03-meta-inbox-handoff.md) |
 | Phase 4 | Orders, bookings, receipts and pilot remain. [Phase 4](../../plan/04-orders-pilot.md) |
 

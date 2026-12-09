@@ -4,9 +4,10 @@ import catalogue from 'dashboard/i18n/locale/en/plugentCatalogue.json';
 import details from 'dashboard/i18n/locale/en/plugentDetails.json';
 import csv from 'dashboard/i18n/locale/en/plugentImport.json';
 import setup from 'dashboard/i18n/locale/en/plugentSetup.json';
+import testChat from 'dashboard/i18n/locale/en/plugentTestChat.json';
 import bn from './bn.json';
 
-const en = { ...catalogue, ...details, ...csv, ...setup };
+const en = { ...catalogue, ...details, ...csv, ...setup, ...testChat };
 
 let selectedLanguage = 'en';
 
