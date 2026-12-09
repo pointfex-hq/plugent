@@ -5,7 +5,7 @@ module Plugent::Assistant
     SPELLINGS = { 'kto' => 'koto', 'koito' => 'koto', 'daam' => 'dam', 'paowa' => 'pawa',
                   'plz' => 'please', 'pls' => 'please', 'dhk' => 'dhaka', 'delivry' => 'delivery',
                   'delivary' => 'delivery', 'hv' => 'have' }.freeze
-    SKU = /(?<![\p{Alnum}-])[a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d[a-z0-9]*(?![\p{Alnum}-])|(?<![\p{Alnum}-])(?:hidden|secret)-[a-z0-9]+(?![\p{Alnum}-])/i
+    SKU = /(?<![\p{Alnum}-])(?:(?=[a-z0-9-]*\d)[a-z][a-z0-9]*(?:-[a-z0-9]+)+|(?:hidden|secret)-[a-z0-9]+)(?![\p{Alnum}-])/i
     FAQ = {
       /open(?:ing)?|hours|closing|friday|খোলা|খোলেন|bondho|kholen|khole|খোলে/i => 'opening',
       /\bcod\b|cash on delivery|ক্যাশ অন ডেলিভারি|payment method|\b(?:advance (?:payment|dite)|pay in advance)\b/i => 'payment',
@@ -128,7 +128,7 @@ module Plugent::Assistant
 
     def normalize(message)
       message.unicode_normalize(:nfkc).downcase.tr('০১২৩৪৫৬৭৮৯', '0-9')
-             .gsub(/\b(?:#{Regexp.union(SPELLINGS.keys).source})\b/) { |word| SPELLINGS.fetch(word) }
+             .gsub(Regexp.union(SKU, /\b(?:#{Regexp.union(SPELLINGS.keys).source})\b/)) { |term| SPELLINGS.fetch(term, term) }
              .gsub(/\bpolo(?:\s+er|(?=\s+(?:black|white|navy)))(?!\s+shirt)/, 'polo shirt')
              .gsub(/[\p{So}&&[^৳]]/, ' ').gsub(/[!?;]+/, ' · ').squish
     end

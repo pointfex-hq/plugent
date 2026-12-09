@@ -127,6 +127,15 @@ RSpec.describe Plugent::Assistant::GroundedReply do
 end
 
 RSpec.describe Plugent::Assistant::Router do
+  it 'recognizes a catalogue code whose last segment is letters' do
+    router = described_class.new
+
+    expect(router.call('What is the price of P2-DHK-TAN?')).to include(intent: 'price', query: 'p2-dhk-tan')
+    expect(router.call('Is P2-DHK-TAN in stock?')).to include(intent: 'stock', query: 'p2-dhk-tan')
+    expect(router.call('How much for the off-white coat?')).to include(intent: 'price', query: nil)
+    expect(router.normalize('delivery to dhk')).to eq('delivery to dhaka')
+  end
+
   it 'keeps a cheaper-product follow-up tied to the remembered item across punctuation' do
     result = described_class.new.call('এটা একটু দামি, কম দামের আর কিছু আছে?', context: { item_id: 81 })
 
