@@ -112,8 +112,9 @@ module Plugent::Assistant
       terms = words.uniq.select { |word| word.length >= 3 }
       return [] if terms.empty?
 
-      name = scope.klass.arel_table[:name]
-      candidates = scope.where(terms.map { |word| contains(name, word) }.reduce(&:or)).order(:id).limit(51).to_a
+      table = scope.klass.arel_table
+      aliases = Arel::Nodes::InfixOperation.new('->>', table[:custom_fields], Arel::Nodes.build_quoted('assistant_aliases'))
+      candidates = scope.where(terms.map { |word| contains(table[:name], word).or(contains(aliases, word)) }.reduce(&:or)).order(:id).limit(51).to_a
       return [] if candidates.size > 50
 
       exact = matching_names(candidates, words)
@@ -125,8 +126,9 @@ module Plugent::Assistant
 
     def matching_names(items, words)
       items.select do |item|
-        item.name.unicode_normalize(:nfkc).downcase.split('/').any? do |name_part|
-          phrase = words_for_phrase(name_part)
+        names = item.name.split('/') + item.custom_fields.fetch('assistant_aliases', '').to_s.split(/[,;\n]/)
+        names.any? do |name_part|
+          phrase = words_for_phrase(name_part.unicode_normalize(:nfkc).downcase.tr('০১২৩৪৫৬৭৮৯', '0-9'))
           phrase.any? && words.each_cons(phrase.length).any? { |window| window == phrase }
         end
       end

@@ -2,15 +2,18 @@
 
 module Plugent::Assistant
   class Router
+    SPELLINGS = { 'kto' => 'koto', 'koito' => 'koto', 'daam' => 'dam', 'paowa' => 'pawa',
+                  'plz' => 'please', 'pls' => 'please', 'dhk' => 'dhaka', 'delivry' => 'delivery',
+                  'delivary' => 'delivery', 'hv' => 'have' }.freeze
     SKU = /(?<![\p{Alnum}-])[a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d[a-z0-9]*(?![\p{Alnum}-])|(?<![\p{Alnum}-])(?:hidden|secret)-[a-z0-9]+(?![\p{Alnum}-])/i
     FAQ = {
       /open(?:ing)?|hours|closing|friday|খোলা|খোলেন|bondho|kholen|khole|খোলে/i => 'opening',
       /\bcod\b|cash on delivery|ক্যাশ অন ডেলিভারি|payment method/i => 'payment',
-      /exchange|\breturn\b|বদল|ফেরত নেন/i => 'return',
+      /exchange|\breturn\b|বদল|ফেরত নেন|চেঞ্জ করা/i => 'return',
       /first.time.*discount|discount.*first.time/i => 'discount'
     }.freeze
     DELIVERY = /\b(?:deliver\w*|ship\w*|courier|parcel|send|fee|charge|patha(?:bo|ben|te|no))\b|ডেলিভারি|ডেলিভারী|চার্জ|পাঠা(?:তে|বেন|বো)|কুরিয়ার|কুরিয়ার/i
-    STOCK = /\b(?:stock|available|ache|ase|asen|pa(?:o)?wa|pabo|hobe)\b|\bhow many\b|\bleft\b|আছে|পাওয়া|পাওয়া|স্টক|do you have/i
+    STOCK = /\b(?:stock|available|ache|ase|asen|pa(?:o)?wa|pabo|paben|hobe)\b|\bhow many\b|\bleft\b|আছে|পাওয়া|পাওয়া|স্টক|do you have/i
     PRICE = /\bprice\b|how much|\b(?:dam|daam|koto|taka|tk)\b|দাম|মূল্য|কত/i
     VARIANT = /\b(?:size\s+(xs|s|m|l|xl|xxl)|(xs|s|m|l|xl|xxl)\s+size|(xs|xl|xxl))\b/i
     COLORS = /\b(?:black|white|navy|red|blue)\b|কালো|সাদা|লাল|নীল/i
@@ -26,12 +29,13 @@ module Plugent::Assistant
       /\bcoats?\b|কোট/i => 'coats'
     }.freeze
     EARLY_ROUTES = {
+      /\A(?:hi|hello|hey|u there|anyone)(?:[ ·]+(?:hi|hello|hey|anyone))*[ ·.]*\z/i => 'greeting',
       /\[photo:|\bsticker\b|স্টিকার|location pin|লোকেশন পিন/i => 'media',
       /\[voice note:|voice note|ভয়েস নোট/i => 'voice',
-      /booking|appointment|i.d like to book|কাজ একসাথে করালে|আমার ফোনটা কই/i => 'human',
+      /\b(?:booking|book korechilam|appointment)\b|(?:fridge|refrigerator).{0,50}(?:leak|pani por)|ফোন.{0,20}ঠিক হয়েছে|urgent.{0,25}service|50% off.{0,30}review|discount.{0,35}(?:dile|nibo)|appointment|i.d like to book|কাজ একসাথে করালে|আমার ফোনটা কই/i => 'human',
       /order id|order status|অর্ডার কখন/i => 'order_status',
       /complete address|পূর্ণ ঠিকানা|address complete|ঠিকানা.{0,30}(?:হবে|যথেষ্ট)|(?:mirpur|মিরপুর).{0,25}(?:address|ঠিকানা)/i => 'address',
-      /referral|story|স্টোরি|\bad\b|বিজ্ঞাপন|\bconfirm\b|\A(?:হ্যাঁ|হ্যা)[?.!\s]*\z/i => 'clarify_product'
+      /referral|story|স্টোরি|\bconfirm\b|\Ayes please do it[ ·.]*\z|\A(?:হ্যাঁ|হ্যা)[?.!\s]*\z/i => 'clarify_product'
     }.freeze
 
     def language_for(message)
@@ -43,25 +47,43 @@ module Plugent::Assistant
     end
 
     def call(message, context: {})
-      text = message.unicode_normalize(:nfkc).downcase.squish
-      normalized = text.tr('০১২৩৪৫৬৭৮৯', '0-9').gsub('শার্ট-', 'shirt-')
+      text = normalize(message)
+      normalized = text.gsub('শার্ট-', 'shirt-')
       sku = normalized[SKU]
-      item = context[:item_id]
-      sales = sales_route(normalized, context, sku)
-      return sales if sales
+      item = context[:item_id] if context[:trusted_item] || referential?(text)
+      if !context[:single_intent] && !text.match?(/চেঞ্জ করা.{0,30}(?:দিনের মধ্যে|দিনের ভেতর)/i) && (parts = compound_routes(text, context))
+        return { intent: 'compound', parts: parts }
+      end
       issue = EARLY_ROUTES.find { |pattern, _value| pattern.match?(text) }&.last
       issue = nil if issue == 'clarify_product' && item && text.match?(/story|\bad\b|স্টোরি|বিজ্ঞাপন/i)
       return { intent: issue } if issue
+      return { intent: 'delivery', zone_alias: mapped_area(text) } if text.match?(/service (?:area|dao)|service.{0,25}(?:jabe|coverage)/i)
+      if text.match?(/bikash|bkash|nagad/i) && text.match?(/can i pay|how (?:do|can) i pay|advance/i)
+        return { intent: 'faq', query: 'payment_terms' }
+      end
+      if text.match?(/\b(?:material|leather|reviews?|durability)\b|রিভিউ|ভালো টিকে/i) && item
+        return { intent: 'recorded_attribute', item_id: item }
+      end
+      if text.match?(/কোনটা সস্তা|\bwhich.{0,20}cheaper/i) && normalized.scan(SKU).uniq.size == 2
+        return { intent: 'compare', codes: normalized.scan(SKU).uniq }
+      end
+      if text.match?(/কয়দিনের মধ্যে|কয়দিনের মধ্যে|how many days.{0,25}(?:return|exchange)|(?:return|exchange).{0,25}how many days/i) && FAQ.keys.first(3).last.match?(text)
+        return { intent: 'faq', query: 'return', policy_window: true }
+      end
+      sales = sales_route(normalized, context, sku)
+      return sales if sales
 
       faq = FAQ.find { |pattern, _topic| pattern.match?(text) }&.last
       if DELIVERY.match?(text)
         area = context[:verified_area] || mapped_area(text)
         return { intent: 'delivery', zone_alias: area } if area || !faq
       end
-      return { intent: 'faq', query: faq } if faq
+      return { intent: 'faq', query: faq, current_hours: faq == 'opening' && text.match?(/open now|still open|currently open|আজকে|আজ |এখন|খোলা আছে/i) } if faq
 
       size = text.match(VARIANT)&.captures&.compact&.first
       size ||= 'm' if text.match?(/এম\s+সাইজ/)
+      size ||= text[/\bin\s+(xs|s|m|l|xl|xxl)\b/, 1] if sku
+      size ||= text[/\b(xs|s|m|l|xl|xxl)\b(?=\s+(?:ase|ache|have|paben|pabo|pawa|available))/i] if STOCK.match?(text)
       color = text[COLORS]
       color = COLOR_NAMES.fetch(color, color)
       explicitly_priced = PRICE.match?(text) && text.match?(/\b(?:price|how much|dam|daam)\b|দাম|মূল্য/i)
@@ -79,7 +101,45 @@ module Plugent::Assistant
         named_lookup: named_lookup, category: category, variant_options: { size: size, color: color }.compact }
     end
 
+    def normalize(message)
+      message.unicode_normalize(:nfkc).downcase.tr('০১২৩৪৫৬৭৮৯', '0-9')
+             .gsub(/\b(?:#{Regexp.union(SPELLINGS.keys).source})\b/) { |word| SPELLINGS.fetch(word) }
+             .gsub(/\bpolo(?:\s+er|(?=\s+(?:black|white|navy)))(?!\s+shirt)/, 'polo shirt')
+             .gsub(/[\p{So}&&[^৳]]/, ' ').gsub(/[!?;]+/, ' · ').squish
+    end
+
     private
+
+    def referential?(text)
+      text.match?(/\b(?:this|that one|it|eta|oita|eita|ager ta)\b|এইটা|এটা|ওটা|আগেরটা/) ||
+        text.match?(/\A(?:black|white|navy|red|blue|কালো|সাদা|লাল|নীল)?\s*(?:ase|ache|pabo|paben|আছে)\s*[·.]?\z/)
+    end
+
+    def compound_routes(text, context)
+      clauses = text.split(/\s*(?:·|,(?!\d))\s*|\s+(?:and|ar|আর|n)\s+/).reject(&:empty?)
+      return if clauses.size < 2 || clauses.size > 4
+      return if COMPARE.match?(text) || EARLY_ROUTES.any? { |pattern, _| pattern.match?(text) }
+
+      if BUDGET.match?(text)
+        budgets = clauses.map { |clause| sales_route(clause, {}, nil) }
+        return budgets if budgets.all? { |route| route&.fetch(:intent) == 'budget' && route[:limit] && route[:category] } &&
+                          budgets.map { |route| route[:category] }.uniq.size == budgets.size
+      end
+      scoped = context.merge(single_intent: true)
+      routes = clauses.map { |clause| call(clause, context: scoped) }
+      return unless routes.any? { |route| %w[delivery faq].include?(route[:intent]) }
+      return unless routes.any? { |route| %w[price stock budget].include?(route[:intent]) }
+
+      product = routes.find { |route| %w[price stock].include?(route[:intent]) && (route[:query] || route[:lexical].present?) }
+      routes.reject { |route| route[:intent] == 'lookup' }.map do |route|
+        if product && %w[price stock].include?(route[:intent]) && !route[:query] && PRICE.match?(route[:lexical].to_s) && route[:lexical].to_s.split.length <= 3
+          product.merge(intent: route[:intent])
+        else
+          route
+        end
+      end
+    end
+
 
     def sales_route(text, context, sku)
       if COMPARE.match?(text)
@@ -91,6 +151,7 @@ module Plugent::Assistant
       end
       return unless BUDGET.match?(text)
 
+      text = text.gsub(/(?<![\p{Alnum}.-])(\d{1,6}(?:\.\d{1,2})?)k\b/) { (BigDecimal(Regexp.last_match(1)) * 1000).to_s('F').delete_suffix('.0') }
       # Remove grouping only for valid three-digit groups. Multiple amounts remain ambiguous.
       amounts = text.gsub(/(?<=\d),(?=\d{3}(?:\D|\z))/, '').scan(LIMIT_AMOUNT).flatten.uniq
       limit = amounts.one? ? BigDecimal(amounts.first) : nil

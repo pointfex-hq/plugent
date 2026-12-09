@@ -25,8 +25,16 @@ module Plugent::CatalogueFields
 
     fields = body['custom_fields']
     fields.is_a?(Hash) && fields.size <= 20 && fields.all? do |key, value|
-      /\A[a-z][a-z0-9_]{0,39}\z/.match?(key) && valid_custom_value?(value)
+      /\A[a-z][a-z0-9_]{0,39}\z/.match?(key) && valid_custom_value?(value) &&
+        (key != 'assistant_aliases' || valid_aliases?(value))
     end
+  end
+
+  def self.valid_aliases?(value)
+    return false unless value.is_a?(String)
+
+    aliases = value.split(/[,;\n]/).map(&:strip).reject(&:empty?)
+    aliases.size <= 10 && aliases.all? { |entry| entry.length <= 80 && entry.match?(/[\p{L}\p{N}]/) }
   end
 
   def self.valid_custom_value?(value)

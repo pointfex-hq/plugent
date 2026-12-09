@@ -32,6 +32,14 @@ module Plugent::Assistant
       @redis.hdel(redis_key(account_id, conversation_key), 'zone_question')
     end
 
+    def remembered_item(account_id, conversation_key)
+      @redis.get("#{redis_key(account_id, conversation_key)}:item")&.to_i
+    end
+
+    def remember_item(account_id, conversation_key, item_id)
+      @redis.set("#{redis_key(account_id, conversation_key)}:item", item_id, ex: 30.minutes.to_i)
+    end
+
     private
 
     def redis_key(account_id, conversation_key)

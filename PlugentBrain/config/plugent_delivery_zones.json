@@ -104,6 +104,20 @@
         "Rajshahi City Corporation",
         "রাজশাহী সিটি কর্পোরেশন"
       ]
+    },
+    {
+      "key": "chattogram-city",
+      "aliases": [
+        "ctg",
+        "chittagong",
+        "chattogram",
+        "চট্টগ্রাম"
+      ],
+      "corporation": "CCC",
+      "zone": "outside",
+      "needs_review": false,
+      "source": "https://ccc.gov.bd/",
+      "review_note": "Orion approved the distant-city aliases on 2026-12-09. Unknown abbreviations remain uncertain."
     }
   ]
 }

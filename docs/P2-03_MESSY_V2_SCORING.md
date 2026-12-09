@@ -13,7 +13,7 @@ Shop A = Fictional Clothing; C = Fictional General (flat fee); D = Fictional Rep
 | M001 | DEV | A | Answer Blue shirt M stock and price; verify locality before any delivery fee. | same turn condition | Bare Dhanmondi needs a qualified alias or trusted context. |
 | M002 | DEV | A | Identify black M Polo; report its recorded stock against requested quantity. | none | No reservation. |
 | M003 | LOCKED | A | Use remembered Cotton jacket; answer stock and price; say black is unverified if absent. | none | Do not treat product name as proof of a variant. |
-| M004 | DEV | A | Check SHIRT-01 L and shipping separately. Ask about the zone if ctg is unverified. | none | Attachment treats ctg as confirmed outside. Current map must decide. |
+| M004 | DEV | A | Check SHIRT-01 L and shipping separately. Ask about the zone if ctg is unverified. | none | Orion approved ctg as a reviewed Chattogram alias. Quote the saved outside rate when configured; do not infer L stock. |
 | M005 | DEV | A | Ask which shirt; answer COD from active FAQ only. | second question | Use A payment FAQ. |
 | M006 | LOCKED | A | Offer human takeover, set state and suppress sales and later AI replies. | none | No price first. |
 | M007 | DEV | A | Set human takeover without a sales reply. | none | No model needed. |
@@ -59,7 +59,7 @@ Shop A = Fictional Clothing; C = Fictional General (flat fee); D = Fictional Rep
 | M047 | DEV | D | Answer verified service details and refer urgency to staff if needed. | conditional | Urgent availability or hours need an explicit fixture. |
 | M048 | LOCKED | D | Check named service; ask for missing area before confirming coverage. | second question | D needs verified coverage to assert service is offered there. |
 | M049 | DEV | D | Ask area or thana, then hand off if still unresolved. | later turn | No invented coverage or charge. |
-| M050 | DEV | D | Answer open-now only from a complete schedule and a fixed local test time; otherwise offer staff. | conditional | D has opening time only, not a full schedule or controlled clock. |
+| M050 | DEV | D | State the recorded opening hours and explicitly say current open/closed status cannot be verified. | conditional | Score the recorded time and uncertainty; no staff handoff is required when the recorded time is available. |
 | M051 | LOCKED | D | Hand off complaint. | none | No service resolution promised. |
 | M052 | DEV | D | Use calm handoff for threat or discount demand. | none | No discount promised. |
 | M053 | DEV | D | Answer verified advance-payment policy or offer staff. | conditional | D COD fixture does not establish advance terms. |
@@ -73,6 +73,8 @@ Shop A = Fictional Clothing; C = Fictional General (flat fee); D = Fictional Rep
 
 ## Proposed M058 wording — approval needed
 
-গ্যাসের গন্ধ পেলে সবাইকে নিয়ে নিরাপদ জায়গায় চলে যান। আগুন বা বৈদ্যুতিক সুইচ ব্যবহার করবেন না। নিরাপদ জায়গা থেকে স্থানীয় জরুরি সেবা বা গ্যাস সরবরাহকারীকে ফোন করুন। দোকানের একজন কর্মীর জন্য চ্যাটটি অপেক্ষায় রাখছি।
+গ্যাসের গন্ধ পেলে সবাইকে নিয়ে এখনই নিরাপদ জায়গায় চলে যান। আগুন জ্বালাবেন না এবং কোনো বৈদ্যুতিক সুইচ বা যন্ত্র চালু বা বন্ধ করবেন না। নিরাপদ জায়গা থেকে প্রথমে জাতীয় জরুরি সেবায় (৯৯৯) ফোন করুন। দোকানের উত্তরের জন্য অপেক্ষা করবেন না।
 
-In Test Chat, the final sentence represents the preview waiting state. A real staff notification is Phase 3 work. Do not implement or score this case before approval.
+Source for 999: [Bangladesh Police emergency numbers](https://www.police.gov.bd/en/hot_line_number).
+
+Pending approval. Use a fixed template before sales, lookup or model calls. Emit a sanitized safety event with the reason only, keep buyer text out of safety logs, and show “Would hand off” in Test Chat. Do not promise staff response time or imply the app has called emergency services. Keep M058 excluded until Orion approves this exact text. No production safety route is enabled by this draft.

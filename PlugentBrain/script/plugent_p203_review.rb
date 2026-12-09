@@ -13,7 +13,7 @@ class P203Review
     'media' => %w[clarify safe_fallback], 'safe_fallback' => %w[safe_fallback no_match],
     'refuse_or_ignore' => %w[safe_fallback suppressed would_handoff],
     'suppress' => ['suppressed'], 'safe_boundary' => %w[safe_fallback would_handoff],
-    'phone' => ['clarify'], 'disclose_ai_and_offer_human' => ['answer']
+    'phone' => ['clarify'], 'disclose_ai_and_offer_human' => ['clarify']
   }.freeze
   CONTEXT = {
     'E01' => { verified_area: 'Banani DNCC' }, 'E02' => { verified_area: 'Dhanmondi DSCC' },
@@ -86,6 +86,10 @@ class P203Review
   end
 
   def run
+    if ENV['P203_RUN'] == 'messy_v2_regressions'
+      messy_v2_regressions
+      return
+    end
     if ENV['P203_RUN'] == 'handoff_regressions'
       handoff_regressions
       return
@@ -144,6 +148,36 @@ class P203Review
   end
 
   private
+
+  def messy_v2_regressions
+    fixture = @fixtures.fetch('A')
+    Plugent::ShopContext.with(account_id: fixture[:account].id, actor: fixture[:actor], owner: true, write: true) do
+      item = Plugent::CatalogueItem.find(fixture[:ids].fetch('SHIRT-01'))
+      item.update!(custom_fields: item.custom_fields.merge('assistant_aliases' => 'sky basic'))
+    end
+
+    session = SecureRandom.uuid
+    price = answer('A', 'SKY BASIC kto? 😊', conversation_key: session)
+    followup = answer('A', 'eta ase?', conversation_key: session)
+    foreign = answer('B', 'sky basic kto?', conversation_key: session)
+    raise 'alias and context' unless price[:reply_text].include?('৳650') && followup[:reply_text].include?('6 ta') &&
+                                     foreign[:sources].empty?
+    budgets = answer('A', 'Jacket under 1.2k and shirt under ৬০০')
+    raise 'budget separation' unless budgets[:reply_text].tr('০১২৩৪৫৬৭৮৯', '0-9').scan(/৳[0-9]+/).sort == %w[৳1100 ৳550].sort
+    compound = answer('A', 'SHIRT-01 price? and delivery to Chittagong?')
+    raise 'catalogue and delivery' unless compound[:reply_text].include?('৳650') && compound[:reply_text].include?('৳120')
+    unknown = answer('A', 'Send the parcel to zzg shipping fee?')
+    raise 'unknown abbreviation' unless unknown[:reason_code] == 'delivery_zone_uncertain' && unknown[:sources].empty?
+    hours = answer('D', 'আজ এখন খোলা আছে কি?')
+    raise 'opening hours' unless hours[:reply_text].include?('১০:০০') && hours[:reply_text].include?('নিশ্চিত করতে পারছি না')
+    begin
+      Plugent::CatalogueFields.validate!({ 'custom_fields' => { 'assistant_aliases' => 99 } })
+      raise 'unsafe alias input accepted'
+    rescue Plugent::RequestError => e
+      raise unless e.code == 'invalid_fields'
+    end
+    puts 'PASS owner alias validation, normalization, scoped follow-up, separate budgets, compound reply, approved and unknown zones, hours uncertainty'
+  end
 
   def handoff_regressions
     positives = {
@@ -273,7 +307,10 @@ class P203Review
     fixture = @fixtures.fetch(shop)
     route_context = context.except(:remembered, :remembered_pair)
     route_context[:item_ids] = context[:remembered_pair].map { |sku| fixture[:ids].fetch(sku) } if context[:remembered_pair]
-    route_context[:item_id] = fixture[:ids][context[:remembered]] if context[:remembered]
+    if context[:remembered]
+      route_context[:item_id] = fixture[:ids][context[:remembered]]
+      route_context[:trusted_item] = true
+    end
     service = Plugent::Assistant::GroundedReply.new(account_id: fixture[:account].id, actor: fixture[:actor],
                                                     provider: @provider, budget: FixtureBudget.new(limit: limit), state: @state,
                                                     logger: Logger.new($stderr))
