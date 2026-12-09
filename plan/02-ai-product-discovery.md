@@ -1,6 +1,6 @@
 # ফেজ ২ · AI Sales Assistant ও Product Discovery
 
-**Current checkpoint.** The 152 ordinary cases passed at `6e77037`. Photo matching and restore have local evidence. Phase acceptance still needs fresh fictional conversations, an independent 120 positive / 120 negative photo evaluation, and real-host latency, memory, deletion and restore evidence. See T1–T7 in the shared ticket list for the next assistant and photo changes. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+**Current checkpoint.** The 152 ordinary cases and 31 focused specs passed at `c52d8f9`. Photo matching and restore have local evidence. Phase acceptance still needs fresh fictional conversations, an independent 120 positive / 120 negative photo evaluation, and real-host latency, memory, deletion and restore evidence. See T1–T7 in the shared ticket list for the next assistant and photo changes. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
@@ -30,6 +30,14 @@ Owner Dashboard Test Chat-এ বাংলা, ইংরেজি ও Banglish �
 | P2-04 · Photo matching | দিন ৩–৭, P2-02 index | C builds, B storage, D evaluates | Approved image upload, embeddings, tenant-filtered similarity search, threshold ও no-match fallback, top matches। একই fixture-এ known, similar ও unrelated image evaluation। |
 | P2-05 · Dashboard Test Chat | দিন ৩–৮, P2-01, P2-03/04 | D | Chat transcript, photo upload, result cards, on/off state, loading/error/empty states, reset ও debug source display। Playwright on desktop/360 px। |
 | P2-06 · Integrate ও demo | দিন ৮–১০ | A + all, D evaluates | Real API/model runs, latency/usage snapshots, regression report, fallback ও rollback walkthrough। |
+
+## Phase 2 answer-quality follow-up
+
+Extend **P2-03** through T1 (Interpreter seam), T3 (adapter contracts) and T7 (clarification behavior). Use **P2-05a** for Owner Test Chat and **P2-06** to compare the current path with the candidate. T2 and T4 govern settings and shadow rollout. C implements the typed actions and validation, B reviews tenant-scoped retrieval and approved facts, D curates fresh cases and checks Test Chat, and A records the provider and release decision.
+
+Keep the local path for clear, grounded turns. For difficult language, evaluate a bounded interpreter that can propose the same approved read actions. The catalogue and settings provide live facts. Approved shop knowledge provides policies. Answer verified parts and ask one question if a missing field would change the answer. Update shop data for repeated policy gaps and add a new action only when there is an actual workflow to support.
+
+Use 30–50 fresh fictional multi-turn cases across Bangla, Banglish, English and mixed language, covering retail and service shops. Compare task success, grounding, repeated questions, handoff, latency and model calls with the existing path. Preserve all ordinary text regressions, safety and tenant checks. Freeze the reserved evaluations. Phase 3 owns live delivery and staff notifications. Phase 4 owns confirmed transactions. [Interpreter design](../docs/team/ARCHITECTURE_OVERVIEW.md#interpreter-contract) · [Test commands](../docs/team/HOW_TO_RUN.md#ordinary-text-review)
 
 ## Assistant contract
 

@@ -3,6 +3,8 @@
 Review draft · 9 December 2026 · Team Pointfex
 Baseline: `pramit/phase1-catalogue` at `81e4de841b16420a8cb4af7c0ef3b1f9600b35cb` and Main SRS v1.3 (7 December 2026). Phase 1 is implemented and locally tested. Team release acceptance remains separate. The independent Gate 1 run later passed and Go was recorded at `cbdff1f`. This document records the original detailed design proposals. Follow the [canonical architecture](team/ARCHITECTURE_OVERVIEW.md) for current boundaries and rollout, and [team status](team/STATUS.md) for verified evidence.
 
+For current implementation, follow the [Phase 2 Interpreter contract](team/ARCHITECTURE_OVERVIEW.md#interpreter-contract). Put the current rules behind that interface first, then evaluate an optional model for typed actions on difficult language. The existing wording adapter is separate.
+
 ## 1. Recommendation and Phase 1 handoff
 
 Build a thin Rails workflow with a replaceable Gemini REST adapter, PostgreSQL as the durable source of truth, and Sidekiq for slow work. Start with **Owner Test Chat for two synthetic shops**. Answer exact SKU, price, variant, stock and FAQ questions in Bangla, Banglish and English, handle one scoped follow-up and admit missing answers. Use lexical retrieval and a fake provider for most automated tests. After approval, validate the real model with synthetic data. Owner previews use a separate session and sink, so they cannot send channel messages or create orders. Add low-confidence photo retrieval next. Leave voice, real channel sends and transactions for their respective approvals.

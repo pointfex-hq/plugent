@@ -28,12 +28,21 @@ Use the same catalogue and policy actions across shop types. Enable different co
 
 ## Interpreter contract
 
+This is **Phase 2 work under P2-03**, with P2-05a Owner Test Chat as the preview surface and P2-06 as the acceptance checkpoint. Phase 3 connects approved behavior to live channels and real staff handoff. Phase 4 owns confirmed orders and bookings. The first Phase 2 slice preserves the current rules behind the interface. A model-assisted interpreter is a candidate to evaluate. The existing Gemini wording capability does not perform this job.
+
 The proposed interface is `Interpreter.call(message:, context:) → ordered list of typed actions`. A message carries normalized text or caption, event type, and locale. Trusted context is constructed by Rails from the authorized conversation and includes confirmed product or variant references, confirmed delivery area, pending question, and enabled capabilities. User text cannot supply trusted shop identity or override context.
 
 - Use existing deterministic routing first for exact SKU, clear FAQ and fee questions, known follow-ups, and requested handoff. Put current behavior behind the interface before changing it.
 - Start with named read actions such as `find_product`, `check_variant`, `quote_delivery`, and `get_policy`, plus `clarify` and `request_handoff`. Use typed, bounded fields like a search term, a size/colour, or an area hint. Resolution of products, verified addresses, and quoted values belongs to Rails.
 - An optional model may later propose the same typed actions for ambiguous language. It has a bounded deadline and call count, uses a strict schema, and cannot write orders, trigger notifications, or make arbitrary tool calls. Validate its action names, fields, count, and context before execution. Reject unknown or unauthorized actions, then use the deterministic response or ask a focused question.
 - The existing Gemini wording adapter is a separate capability. Text and photos must have working local paths with provider credentials unset.
+
+### How to handle new customer questions
+
+- Reuse the approved actions for new phrasing, typos, corrections and compound requests. The interpreter may propose that a buyer means a product, variant or location. Rails resolves the candidate against the authorized shop before answering. Keep confirmed details in bounded conversation context and replace them when the buyer corrects them.
+- Read changing facts such as price, stock, variants and delivery fees from current shop records. Retrieve approved shop knowledge for policy, warranty and service questions. Update the shop’s knowledge when a policy is missing. Improve search when a correct record exists but is repeatedly missed.
+- Combine verified facts in one reply and ask one focused question if that would help. For example, an item price can be answered while asking which part of Gazipur the buyer means. Unavailable facts get a clear fallback. A real staff handoff requires a recorded transition, and staff takeover still takes priority. Owner Test Chat only previews that behavior.
+- Compare rules and the candidate on 30–50 fresh fictional multi-turn conversations in Bangla, Banglish, English and mixed language. Include retail and service shops, changed details, missing data, unsupported requests and human requests. Record correct intent, correct grounded answers, unnecessary clarification, handoff, latency and calls. Repeat selected cases when using a model. Keep the 152 ordinary cases as regressions and leave the holdout and locked sets untouched. Enable a candidate only after it improves fresh results and preserves the safety checks. [Phase 2 plan](../../plan/02-ai-product-discovery.md) · [Implementation tickets](OPEN_ISSUES.md#next-tickets-in-dependency-order)
 
 ## Feature settings and provider replacement
 

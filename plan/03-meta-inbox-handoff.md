@@ -10,7 +10,7 @@
 
 ## Current review baseline
 
-Retain SRS FR-39–41 handoff. Test waiting alerts, timed automatic return, indefinite takeover and explicit resume. A stale timer or queued AI reply must not override a newer takeover.
+Use the validated Phase 2 Interpreter and reply contract through the channel adapter. Phase 3 owns delivery, actual staff notification and takeover. Retain SRS FR-39–41 handoff. Test waiting alerts, timed automatic return, indefinite takeover and explicit resume. A stale timer or queued AI reply must not override a newer takeover.
 
 ক্রেতার Messenger, Instagram ও WhatsApp Cloud API message Chatwoot Inbox-এ যাবে। Plugent-এর grounded assistant উত্তর দিতে পারবে। অভিযোগ, refund বা মানুষের অনুরোধ হলে Staff দায়িত্ব নেবেন এবং ওই conversation-এ AI pause থাকবে।
 
