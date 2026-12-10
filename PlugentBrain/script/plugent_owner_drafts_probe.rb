@@ -17,7 +17,9 @@ end
 
 http.post(path, params: request, headers: owner_headers, as: :json)
 result = JSON.parse(http.response.body)
+drafts = result.fetch('data')
 raise 'Expected manual fallback' unless http.response.status == 200 && result.dig('meta', 'manual_fallback') &&
-                                        result.fetch('data').empty?
+                                        drafts.size == 3 && drafts.none? { |row| row.fetch('active') } &&
+                                        drafts.last.fetch('private_entry')
 
 puts 'PASS Authorized Owner receives manual fallback with the provider disabled'

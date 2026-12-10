@@ -17,17 +17,20 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
   end
 
   def suggestions
-    text = request_body('body')['body']
+    body = request_body('body', 'manual')
+    text = body['body']
     invalid!('body') unless valid_draft_input?(text)
+    invalid!('manual') unless [true, false].include?(body.fetch('manual', false))
 
-    drafts = ::Plugent::KnowledgeDrafts.new(account_id: params[:account_id], actor: current_user).call(text)
-    render json: { data: drafts || [], meta: { manual_fallback: drafts.nil? } }
+    result = ::Plugent::KnowledgeDrafts.new(account_id: params[:account_id], actor: current_user).call(text, manual: body.fetch('manual', false))
+    render json: { data: result.drafts, meta: { manual_fallback: result.manual_fallback } }
   end
 
   def create
     attributes = validate_fields!(request_body(*FIELDS))
     data = with_shop(write: true) do |account|
-      record = ::Plugent::KnowledgeEntry.create!(attributes.merge('account_id' => account.id))
+      record = ::Plugent::KnowledgeEntry.new(attributes.merge('account_id' => account.id))
+      save_entry!(record)
       ::Plugent::ShopContext.mark_data_started!(account)
       serialize(record)
     end
@@ -40,13 +43,21 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
     data = with_shop(write: true) do |account|
       record = ::Plugent::KnowledgeEntry.find_by(id: params[:id], account_id: account.id) || missing_resource!
       check_revision!(body['revision'], record)
-      record.update!(attributes.merge(revision: record.revision + 1))
+      record.assign_attributes(attributes.merge(revision: record.revision + 1))
+      save_entry!(record)
       serialize(record)
     end
     render json: { data: data }
   end
 
   private
+
+  def save_entry!(record)
+    text = [record.title, record.body].compact.join(' ')
+    record.private_entry = true if ::Plugent::KnowledgeText.private?(text)
+    record.timed_offer = true if ::Plugent::KnowledgeText::OFFER.match?(text)
+    record.save!
+  end
 
   def validate_fields!(attributes)
     invalid = attributes.reject { |field, value| valid_field?(field, value) }

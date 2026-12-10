@@ -30,7 +30,7 @@ async function checkCatalogue(id) {
     catalogue.value[id] = null;
   }
 }
-async function suggest() {
+async function suggest(manual = false) {
   const source = pasted.value;
   suggesting.value = true;
   usedManualFallback.value = false;
@@ -38,10 +38,10 @@ async function suggest() {
     const { data } = await createWorkspaceRecord(
       props.accountId,
       'knowledge/suggestions',
-      { body: source }
+      manual ? { body: source, manual: true } : { body: source }
     );
     if (source !== pasted.value) return;
-    if (data.meta.manual_fallback) throw new Error('manual_fallback');
+    usedManualFallback.value = data.meta.manual_fallback;
     proposals.value = data.data.map((row, index) => ({
       ...row,
       index,
@@ -81,10 +81,7 @@ function publish(row) {
     <h3 id="plugent-knowledge-intake" class="font-semibold">
       {{ t('PLUGENT_SETUP.intake') }}
     </h3>
-    <form
-      class="grid gap-2"
-      @submit.prevent="proposals = proposeKnowledge(pasted)"
-    >
+    <form class="grid gap-2" @submit.prevent="suggest(true)">
       <label class="grid gap-1">
         {{ t('PLUGENT_SETUP.pasteOrDictate') }}
         <textarea
@@ -104,7 +101,7 @@ function publish(row) {
         type="button"
         :disabled="working || suggesting || !pasted.trim()"
         :label="t('PLUGENT_SETUP.suggestDrafts')"
-        @click="suggest"
+        @click="suggest()"
       />
       <p v-if="usedManualFallback" role="status">
         {{ t('PLUGENT_SETUP.suggestionFallback') }}
@@ -123,6 +120,7 @@ function publish(row) {
             :is="index % 2 ? 'mark' : 'span'"
             v-for="(part, index) in highlightKnowledge(row.original)"
             :key="index"
+            :class="index % 2 ? 'text-lg font-semibold' : undefined"
           >
             {{ part }}
           </component>
@@ -217,7 +215,7 @@ function publish(row) {
           <input v-model="row.reviewed" type="checkbox" required />
           {{ t('PLUGENT_SETUP.confirmDraftReview') }}
         </label>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <Button
             type="submit"
             :disabled="

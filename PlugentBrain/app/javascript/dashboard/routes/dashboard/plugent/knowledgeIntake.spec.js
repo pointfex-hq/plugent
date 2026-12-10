@@ -72,9 +72,12 @@ describe('knowledge intake', () => {
     expect(wrapper.findAll('form')).toHaveLength(1);
   });
 
-  it('falls back to manual drafts when the suggestion service is unavailable', async () => {
+  it('shows the screened server drafts when the model is unavailable', async () => {
     createWorkspaceRecord.mockResolvedValue({
-      data: { data: [], meta: { manual_fallback: true } },
+      data: {
+        data: proposeKnowledge('Supplier margin is private'),
+        meta: { manual_fallback: true },
+      },
     });
     const wrapper = shallowMount(KnowledgeIntake, { props: { accountId: 1 } });
     await wrapper.get('textarea').setValue('Supplier margin is private');

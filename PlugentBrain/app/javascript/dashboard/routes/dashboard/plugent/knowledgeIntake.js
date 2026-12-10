@@ -3,7 +3,8 @@ const privatePattern =
 const cataloguePattern =
   /৳|\b(?:price|stock|availability|bdt|tk|dam|daam)\b|দাম|মূল্য|স্টক|মজুদ/i;
 const offerPattern = /\boffer\b|\bdiscount\b|\bsale ends\b|অফার|ছাড়|ছাড়/i;
-const numericPattern = /([0-9০-৯]+(?:[-/.][0-9০-৯]+)*)/u;
+const numericPattern =
+  /([0-9০-৯]+(?:[-/.,][0-9০-৯]+)*|(?:আগামী\s*)?(?:শুক্রবার|শনিবার|রবিবার|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার)|\b(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|একশ|দুইশ|তিনশ|চারশ|পাঁচশ|সাতশ|হাজার)/iu;
 
 export const highlightKnowledge = line => line.split(numericPattern);
 

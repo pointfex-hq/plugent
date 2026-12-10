@@ -8,3 +8,4 @@ docs/team/STATUS.md text eol=lf
 plan/02-ai-product-discovery.md text eol=lf
 plan/05-source-code-review.md text eol=lf
 plan/evidence/phase2-answer-quality/** text eol=lf
+plan/evidence/phase2-answer-quality/**/*.png binary

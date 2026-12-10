@@ -11,14 +11,12 @@ RSpec.describe Plugent::KnowledgeDrafts do
   let(:scope) { instance_double(ActiveRecord::Relation) }
   let(:product) { instance_double(Plugent::CatalogueItem, id: 15) }
   let(:service) { described_class.new(account_id: 1, actor: actor, provider: provider, budget: budget) }
-  let(:paragraph) do
-    'Canvas bag price 800; কম্বল bed offer ঈদের আগে; Exchange: receipt required; Private supplier cost 320'
-  end
+  let(:paragraph) { 'Canvas bag price 800; কম্বল bed offer ঈদের আগে; Exchange: receipt required; Kena dam 320' }
   let(:proposals) do
     [
-      { excerpt: 'Canvas bag price 800', title: 'Canvas bag', scope: 'product', subject: 'Canvas bag', kind: 'other', flags: ['ambiguous_amount'] },
-      { excerpt: 'কম্বল bed offer ঈদের আগে', title: 'কম্বল', scope: 'product', subject: 'কম্বল', kind: 'other', flags: ['ambiguous_date'] },
-      { excerpt: 'Exchange: receipt required', title: 'Exchange', scope: 'shop', subject: '', kind: 'policy', flags: [] }
+      entry(1, 'Canvas bag price 800', 'Canvas bag', scope: 'product', subject: 'Canvas bag'),
+      entry(2, 'কম্বল bed offer ঈদের আগে', 'কম্বল', scope: 'product', subject: 'কম্বল'),
+      entry(3, 'Exchange: receipt required', 'Exchange', kind: 'policy')
     ]
   end
 
@@ -26,44 +24,54 @@ RSpec.describe Plugent::KnowledgeDrafts do
     allow(Plugent::Assistant::PreviewPolicy).to receive(:load).with(account_id: 1, actor: actor).and_return(policy)
     allow(Plugent::ShopContext).to receive(:with).with(account_id: 1, actor: actor, owner: true).and_yield(account)
     allow(Plugent::CatalogueItem).to receive(:where).with(account_id: 1, status: 'visible').and_return(scope)
-    allow(scope).to receive(:where).and_return(scope)
-    allow(scope).to receive(:or).and_return(scope)
+    allow(scope).to receive_messages(where: scope, or: scope)
     allow(scope).to receive(:limit).with(2).and_return(scope)
     allow(scope).to receive(:to_a).and_return([product], [])
   end
 
-  it 'retains excerpts, isolates private lines and separates unresolved drafts without persisting' do
+  def entry(id, excerpt, title, scope: 'shop', subject: '', kind: 'other')
+    { item_id: id, excerpt: excerpt, title: title, scope: scope, subject: subject, kind: kind, flags: [], confidence: 'high',
+      private_entry: false, numbers: Plugent::KnowledgeText.numbers(excerpt), dates: Plugent::KnowledgeText.dates(excerpt) }
+  end
+
+  it 'sends only screened items and preserves their order and exact excerpts' do
     expect(provider).to receive(:call).once do |facts:, language:, mode:|
-      source_match = a_string_including('Canvas bag price 800', 'Exchange: receipt required')
-      expect([mode, language, facts.fetch(:text)]).to match([:drafts, 'mixed', source_match])
-      expect(facts.fetch(:text)).not_to include('supplier', '320')
-      { output: JSON.generate(drafts: proposals) }
+      expect([mode, language]).to eq([:drafts, 'mixed'])
+      expect(facts.fetch(:items).pluck(:item_id)).to eq([1, 2, 3])
+      expect(facts.fetch(:items).pluck(:text)).to eq(proposals.pluck(:excerpt))
+      { output: JSON.generate(drafts: proposals.reverse) }
     end
     expect(Plugent::KnowledgeEntry).not_to receive(:create!)
-    drafts = service.call(paragraph)
+    result = service.call(paragraph)
 
-    expected_drafts = [
-      a_hash_including(active: false, catalogue_item_id: 15, original: 'Canvas bag price 800', review_flags: ['ambiguous_amount']),
-      a_hash_including(active: false, timed_offer: true, review_flags: contain_exactly('ambiguous_date', 'ambiguous_product')),
-      a_hash_including(active: false, kind: 'policy', body: 'Exchange: receipt required'),
-      a_hash_including(active: false, private_entry: true, original: 'Private supplier cost 320')
-    ]
-    expect(drafts).to match(expected_drafts)
+    expect(result.manual_fallback).to be(false)
+    expect(result.drafts).to match([
+                                     a_hash_including(active: false, catalogue_item_id: 15, review_flags: ['ambiguous_amount']),
+                                     a_hash_including(active: false, timed_offer: true,
+                                                      review_flags: contain_exactly('ambiguous_date', 'ambiguous_product')),
+                                     a_hash_including(active: false, kind: 'policy', body: 'Exchange: receipt required'),
+                                     a_hash_including(active: false, private_entry: true, original: 'Kena dam 320')
+                                   ])
   end
 
-  it 'uses manual fallback when the model invents a number' do
-    proposals.first[:excerpt] = 'Canvas bag price 700'
-    allow(provider).to receive(:call).and_return(output: JSON.generate(drafts: proposals))
+  it 'retries once when structurally valid model rows merge or invent facts' do
+    invalid = proposals.first.merge(excerpt: "#{proposals.first[:excerpt]} #{proposals.second[:excerpt]}", numbers: ['700'])
+    expect(provider).to receive(:call).twice.and_return({ output: JSON.generate(drafts: [invalid]) }, { output: JSON.generate(drafts: proposals) })
 
-    expect(service.call(paragraph)).to be_nil
+    expect(service.call(paragraph).manual_fallback).to be(false)
   end
 
-  it 'uses manual fallback when settings disable the model or it times out' do
-    allow(policy).to receive(:model_enabled?).and_return(false)
-    expect(service.call(paragraph)).to be_nil
+  it 'keeps separate deterministic drafts when both validation attempts fail' do
+    expect(provider).to receive(:call).twice.and_return(output: '{')
+    result = service.call(paragraph)
 
-    allow(policy).to receive(:model_enabled?).and_return(true)
-    allow(provider).to receive(:call).and_raise(Plugent::Assistant::Gemini::Error, 'provider_timeout')
-    expect(service.call(paragraph)).to be_nil
+    expect(result.manual_fallback).to be(true)
+    expect(result.drafts.pluck(:original)).to eq(proposals.pluck(:excerpt) + ['Kena dam 320'])
+  end
+
+  it 'does not call a model in manual mode or retry a provider timeout' do
+    expect(provider).to receive(:call).once.and_raise(Plugent::Assistant::ProviderAdapter::Error, 'provider_timeout')
+    expect(service.call(paragraph, manual: true).drafts.size).to eq(4)
+    expect(service.call(paragraph).manual_fallback).to be(true)
   end
 end
