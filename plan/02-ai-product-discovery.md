@@ -52,7 +52,7 @@ Track B owns knowledge and tenant scope. Track C owns Rails and model behavior, 
 4. Photo upload-এ MIME, size, storage access ও retention validate করুন। Approved item photo-র embedding version লিখুন এবং image change/hide/delete হলে index update/reconcile করুন। Link score কম হলে ছবি বদলাতে, নাম/SKU দিতে বলুন। Buyer photo logs-এ সংরক্ষণ এড়ান এবং retention freeze করুন।
 5. Response envelope-এ message, language, result item IDs, source refs, confidence/fallback, trace ID ও usage metadata রাখুন। Worker reply text, card ও attachment payload আলাদা করতে পারবে। User-visible copy-তে exact stock/delivery promise business record থেকে আসবে।
 
-Owner-এর paste/dictation → review → publish flow is defined in the [knowledge intake design](../docs/team/ARCHITECTURE_OVERVIEW.md#owner-knowledge-intake). বাংলা glossary ও Gemini key flow পরের workflow design। বর্তমান eval commands ও evidence on the [run guide](../docs/team/HOW_TO_RUN.md). [AI-01–AI-04](08-ai-voice-and-deployment.md)
+Owner-এর paste/dictation → split → review → publish flow-তে Rails sensitive clauses আলাদা রাখে। Model বন্ধ থাকলেও পৃথক draft review করা যায়। Catalogue-এর বর্তমান দাম ও stock authoritative। [Knowledge intake design](../docs/team/ARCHITECTURE_OVERVIEW.md#owner-knowledge-intake) · [Desktop and mobile evidence](evidence/phase2-answer-quality/knowledge-intake-browser/README.md) · [Run guide](../docs/team/HOW_TO_RUN.md)
 
 ## Exit evidence
 

@@ -28,7 +28,11 @@ The build order follows the [Phase 2 plan](../../plan/02-ai-product-discovery.md
 
 ## Release evidence still open
 
-The isolated fictional evaluation found three answer-quality gaps. Intake can merge separate public topics into one draft. The Eid question can retrieve an unrelated but published FAQ. Tailored replies can repeat fixed framing. Provider-layer review, the fixes, desktop and 360 px Knowledge walkthrough, Bangla-speaking review and independent comparison remain open. Gemini's active plan and limits still require console evidence. Groq was authorized for this fictional evaluation. [Recorded failures and samples](../../plan/evidence/phase2-answer-quality/README.md)
+The original isolated evaluation found merged public drafts, a mismatched Eid FAQ and repeated framing. The later fixes and fresh results are recorded below. Gemini's active plan and limits still require console evidence. [Recorded failures and samples](../../plan/evidence/phase2-answer-quality/README.md)
+
+### Current answer-quality review
+
+Separate intake drafts and the desktop and mobile Owner review passed locally. The focused offer and alias checks passed. Fresh testing still found gaps in attached Bangla SKU suffixes, variant corrections, delivery rephrasings, service handoff and policy-body matching. Groq matched the local verdict counts and Gemini remained unavailable. Bangla-speaking review and the decision on any continued candidate work remain open. [Misses and fallbacks](../../plan/evidence/phase2-answer-quality/fresh-misses.md) · [Evaluation and limits](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md)
 
 ### Part 1 provider review
 

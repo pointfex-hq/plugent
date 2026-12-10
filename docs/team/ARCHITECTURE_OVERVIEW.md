@@ -38,7 +38,7 @@ Use the deterministic path first for exact SKU, clear FAQ and fee questions, kno
 
 ### Owner knowledge intake
 
-Make paste and device dictation the primary ways to submit knowledge. Keep the existing forms, CSV import, and manual publishing. In a single review screen, show the original text alongside proposed entries, highlight numbers and dates, and flag likely private content and catalogue conflicts. Require an end date for each timed offer. Prefer shop-wide or category notes and keep product exceptions explicit. Custom product fields are optional and serve attributes owners need to filter or compare. Owners must be able to publish manually with the model off.
+Owners can paste or dictate notes alongside the existing forms and import workflow. Rails splits notes into candidates before any provider call and keeps sensitive clauses out of that request. The provider classifies one row per original item. Rails validates the correspondence and requested metadata, retries once on invalid output, and still returns separate drafts when the provider is unavailable or disabled. Approval remains explicit. The review screen displays original excerpts, highlights numbers and dates, identifies private notes and checks conflicting amounts against the current catalogue. Timed offers require expiry. Published entries can carry shop-scoped search aliases. [Two-width browser evidence](../../plan/evidence/phase2-answer-quality/knowledge-intake-browser/README.md)
 
 ### Publication and retrieval
 

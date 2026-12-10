@@ -1,0 +1,51 @@
+# Phase 2 fresh fictional evaluation
+
+December 10, 2026 · Runner isolated from live channels and customer data
+
+## Method
+
+The [case fixture](fresh-conversations.json) contains 40 new two-turn fictional dialogues across fashion, general retail and service shops. Five scripted personas ran three times each on every available path, adding 15 two-turn conversations. The local-only and Groq paths used the same dated offers, current catalogue, variants, fees and policies on fresh conversation keys. Shop settings remained default-off. The isolated runner enabled the open-question rules explicitly for both paths and enabled model calls only for the selected provider path. Automatic provider switching was disabled during measurement.
+
+A diagnostic batch exposed a shared clarification template with two questions on four turns per path. Part 3 was corrected and verified with a separate focused case. The diagnostic set was set aside and the replacement fixture was written before scoring. The 65 diagnostic Groq attempts cost an estimated USD 0.00637035 and are separate from the reported scores. No application change was made against the replacement set. The locked and holdout sets were untouched.
+
+The scorer checks source references against a fixture ledger scoped to each shop, exact amounts and expected stock sources, exclusions for drafts and private or expired data, guard outcomes, offer relevance, and unsupported claims. A conversation is full when every required check passes, partial when only some pass, and fail when a critical check fires or no required check passes. The classifier does not establish subjective usefulness or linguistic quality. [All replies and metrics](fresh-summary.json) · [Every miss and provider fallback](fresh-misses.md) · [25 samples for language review](fresh-samples.md)
+
+## Results
+
+| Path | Fresh dialogues full / partial / fail | Persona runs full / partial / fail | All conversations full / partial / fail | Reply p50 / p95 |
+| --- | --- | --- | --- | --- |
+| Local only | 22 / 14 / 4 | 12 / 3 / 0 | 34 / 17 / 4 | 14 / 27 ms |
+| Groq GPT-OSS 20B | 22 / 14 / 4 | 12 / 3 / 0 | 34 / 17 / 4 | 320 / 784 ms |
+
+Both paths had 81 full turns and 29 partial turns, with zero critical flags under the scorer. Each scored 61.8% full conversations. Groq made 60 attempts. It returned HTTP 200 on 58 of 60, with 53 outputs accepted and 51 replies rendered as tailored prose. Five outputs failed validation and two HTTP 400 responses fell back locally. Groq's adapter p50/p95 was 523/876 ms. Across 110 turns, Groq used 23,949 input, 2,087 visible output and 2,292 reasoning tokens, and an estimated USD 0.00564777. That is 257.53 tokens and USD 0.00005134 per reply including local turns, or 472.13 tokens and USD 0.00009413 per turn with an attempt. The deterministic path made zero provider calls. [Local results](local-fresh.jsonl) · [Groq results](groq-fresh.jsonl)
+
+The candidate did not improve the measured conversation verdicts. Some Bangla suffixes joined to SKUs prevented lookup, including the published Puja test. Variant corrections without a repeated product and several delivery rephrasings lost context. Both paths also missed some service handoff and body matching requests. The two variants reported as wrong for dialogue 11 were catalogue numbers for the wrong level of detail. The scorer records those as contextual misses. Its critical-money check catches values outside a shop's verified ledger. The [miss ledger](fresh-misses.md) lists every unmet check and fallback.
+
+Gemini's bounded smoke returned HTTP 503 in 537 ms at the adapter, and the local grounded reply was returned in 631 ms. Gemini did not run the conversation set. Live Groq headers reported 8,000 TPM and 1,000 RPD. Account billing, active RPM and TPD remain unverified. At 472 tokens per attempted reply, observed TPM alone supports about 16 replies per minute before other traffic or overhead. The prior 721-token smoke size supports 11. Neither bound meets the SRS example of 50 simultaneous conversations each needing one model turn per minute. [Gemini smoke](part4-gemini-smoke.jsonl) · [Provider and limits checkpoint](provider-layer.md)
+
+The Groq intake smoke returned five separate unpublished drafts through the authenticated Owner endpoint, including one private item and one expiry review. Provider latency was 665 ms with 474 input, 254 output and 110 reasoning tokens, estimated at USD 0.00021162. The model was enabled only temporarily in the synthetic shop. [Draft smoke](part4-draft-smoke.jsonl)
+
+## Regression gates
+
+The final synthetic regression passed 152/152 ordinary with zero critical flags, zero provider calls and zero verdict or reason-code changes. The restricted-role Rails probe passed 32/32 including Rajshahi and POLO-01 size M context, corrections, stock and current fees, Staff and tenant scope. Standalone M058 passed 1/1. The open-question probe passed 4/4. Rails returned 85 examples with no failures and Vue returned 8/8. The desktop and mobile walkthrough used the actual Setup and Owner Test Chat components with a minimal isolated Vite shell. [Screenshots and browser commands](knowledge-intake-browser/README.md)
+
+## Reproduction
+
+Use the isolated containers from the [existing runner setup](README.md#reproduction) and read the [ordinary review instructions](../../../docs/team/HOW_TO_RUN.md#ordinary-text-review). The comparison writes only fictional messages and sanitized output. Set the selected provider variables privately in the process environment. The isolated runner uses a local filesystem output path before the results are archived.
+
+```powershell
+$evidence = 'plan/evidence/phase2-answer-quality/runners'
+$output = Join-Path $env:TEMP 'plugent-phase2-fresh'
+New-Item -ItemType Directory -Force $output | Out-Null
+& "$evidence/run-fresh-evaluation.ps1" local "$output/local-fresh.jsonl"
+& "$evidence/run-provider-layer-smoke.ps1" gemini
+& "$evidence/run-fresh-evaluation.ps1" groq "$output/groq-fresh.jsonl"
+node "$evidence/summarize-fresh-evaluation.cjs" $output
+
+& "$evidence/prepare-fallback-regression.ps1"
+& "$evidence/verify-tailored-regression.ps1"
+docker exec -w /tmp/tracked-source -e POSTGRES_DATABASE=plugent_quality_specs -e GEMINI_API_KEY= -e GROQ_API_KEY= -e OPENAI_API_KEY= plugent-t1-spec bundle exec rspec spec/services/plugent/assistant spec/services/plugent/knowledge_drafts_spec.rb spec/services/plugent/knowledge_text_spec.rb
+# Run this from PlugentBrain.
+.\node_modules\.bin\vitest.cmd run app/javascript/dashboard/routes/dashboard/plugent
+git diff --check
+```

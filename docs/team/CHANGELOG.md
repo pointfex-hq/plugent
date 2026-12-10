@@ -249,3 +249,7 @@ Built the minified image from `74657f3`, passed the desktop and 360 px Edge walk
 ## Phase 2 · 2026-12-10 · Part 0 audit
 
 Recorded the local T1 sign-off, audited the pending implementation at `bcef23a`, and archived the sanitized fictional Gemini and Groq results. Intake splitting and Eid offer relevance remain open. This checkpoint contains documentation and evaluation evidence. [Audit and runners](../../plan/evidence/phase2-answer-quality/README.md)
+
+## Phase 2 · 2026-12-10 · Parts 2–4
+
+Added deterministic intake splitting and privacy screening, the dated-offer lookup and current-price fallback, shop-scoped aliases, and tighter reply validation. Verified the Owner browser workflow at 1440 px and 360 px. The final ordinary gate passed 152/152 with zero provider calls. The fresh local and Groq paths each scored 34 full, 17 partial and four failed conversations. The candidate stays off by default. [Results and follow-up gaps](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md)
