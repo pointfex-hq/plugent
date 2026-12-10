@@ -8,7 +8,9 @@ Start with the [team status](docs/team/STATUS.md), [architecture](docs/team/ARCH
 
 Plugent now uses the source-included Chatwoot Community Edition core as a Rails/Vue modular monolith. Build and run the team-owned PlugentBrain image. The first AI milestone is a grounded sales and support assistant over approved business facts and catalogue data. Photo matching remains in scope, virtual try-on is dropped, and the SRS handoff and COD order behavior still applies.
 
-Gate 1 Go is recorded in `cbdff1f` after the independent run at `f498779`. Phase acceptance and integration into `dev` require their own evidence. Use the candidate SHA named by the lead and the local bootstrap guide.
+Start new work from the latest `dev` and create a feature branch. Follow the [local run guide](docs/team/HOW_TO_RUN.md) and use the assigned SHA for any pinned acceptance run.
+
+Gate 1 Go is recorded in `cbdff1f` after the independent run at `f498779`. The team status tracks the remaining Phase 1 sign-offs and Phase 2 acceptance checks.
 
 - [Scope decisions and four-phase roadmap](plan/README.md)
 - [Clean Gate 1 evidence](plan/gate-1/GO-NO-GO.md) · [Run on your PC](plan/gate-1/README.md) · [Sign-offs](plan/gate-1/API-DB-SIGNOFF.md)

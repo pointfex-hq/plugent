@@ -1,6 +1,7 @@
 # P2-01 Test Chat contract
 
-Review checkpoint · 9 December 2026 · Phase 2 text slice  
+Review checkpoint · 9 December 2026 · Phase 2 text slice
+
 Status: review requested. P2-02 is pending APPROVED P2-01. Independent Gate 1 is deferred.
 
 ## Inputs and authority
