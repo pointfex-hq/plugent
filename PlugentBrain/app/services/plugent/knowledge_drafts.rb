@@ -12,7 +12,7 @@ class Plugent::KnowledgeDrafts
   /ix
   TIMED = /\boffer\b|\bdiscount\b|\bsale ends\b|অফার|ছ[াড়ড়]+/i
 
-  def initialize(account_id:, actor:, provider: Plugent::Assistant::Gemini.new, budget: Plugent::Assistant::ReplyBudget.new)
+  def initialize(account_id:, actor:, provider: Plugent::Assistant::ProviderRouter.configured, budget: Plugent::Assistant::ReplyBudget.new)
     @account_id = account_id
     @actor = actor
     @provider = provider
@@ -42,7 +42,7 @@ class Plugent::KnowledgeDrafts
 
     response = @provider.call(facts: { text: text }, language: language, mode: :drafts)
     parse(response[:output], text)
-  rescue Plugent::Assistant::Gemini::Error
+  rescue Plugent::Assistant::ProviderAdapter::Error
     nil
   end
 

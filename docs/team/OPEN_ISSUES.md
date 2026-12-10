@@ -28,7 +28,13 @@ The build order follows the [Phase 2 plan](../../plan/02-ai-product-discovery.md
 
 ## Release evidence still open
 
-The isolated fictional evaluation found three answer-quality gaps. Intake can merge separate public topics into one draft. The Eid question can retrieve an unrelated but published FAQ. Tailored replies can repeat fixed framing. The provider layer, fixes, desktop and 360 px Knowledge walkthrough, Bangla-speaking review and independent comparison remain open. Gemini's active plan and limits still require console evidence. Groq was authorized for this fictional evaluation. [Recorded failures and samples](../../plan/evidence/phase2-answer-quality/README.md)
+The isolated fictional evaluation found three answer-quality gaps. Intake can merge separate public topics into one draft. The Eid question can retrieve an unrelated but published FAQ. Tailored replies can repeat fixed framing. Provider-layer review, the fixes, desktop and 360 px Knowledge walkthrough, Bangla-speaking review and independent comparison remain open. Gemini's active plan and limits still require console evidence. Groq was authorized for this fictional evaluation. [Recorded failures and samples](../../plan/evidence/phase2-answer-quality/README.md)
+
+### Part 1 provider review
+
+The shared Gemini and Groq adapter and bounded fallback are implemented for review. Active account tiers and the paid limits for a model-assisted pilot remain unverified. The isolated Groq smoke returned 1,000 daily requests and 8,000 tokens per minute in its headers. That token budget supports 11 model replies per minute at the measured 721-token size. Gemini returned HTTP 503. [Provider limits, contract and smoke](../../plan/evidence/phase2-answer-quality/provider-layer.md)
+
+Before any customer-data use, verify billing and data controls in the deployment's provider console. On December 10, 2026, the unpaid Gemini terms permitted product improvement and human review. Paid Gemini excludes product improvement, but abuse monitoring can retain prompts and responses for 55 days and allow authorized review. Groq's standard inference policy excludes training for Groq's own purposes and allows up to 30 days of reliability or abuse retention, with Zero Data Retention available to all customers. The active ZDR setting and tier-specific human access terms remain unverified. Keep customer data out of free tiers. [Gemini terms](https://ai.google.dev/gemini-api/terms) · [Gemini abuse monitoring](https://ai.google.dev/gemini-api/docs/usage-policies) · [Groq data controls](https://console.groq.com/docs/your-data) · [Groq Trust Center](https://trust.groq.com/faq)
 
 | Issue | Owner | Next action and evidence |
 | --- | --- | --- |

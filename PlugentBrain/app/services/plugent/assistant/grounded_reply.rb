@@ -79,7 +79,7 @@ module Plugent::Assistant
     USD_BDT = BigDecimal('125')
     RESERVED_INPUT = 4096
     RESERVED_OUTPUT = 256
-    PROVIDER_ERRORS = %w[provider_unconfigured provider_quota provider_timeout provider_unavailable invalid_output].freeze
+    PROVIDER_ERRORS = %w[provider_unconfigured provider_quota provider_timeout provider_unavailable provider_circuit_open invalid_output].freeze
     CANDIDATE_INTENT_TYPES = { 'price' => :find_product, 'stock' => :find_product, 'faq' => :get_policy, 'delivery' => :quote_delivery }.freeze
     GENERAL_ADVICE = {
       'compare_options' => {
@@ -96,7 +96,7 @@ module Plugent::Assistant
       }
     }.freeze
 
-    def initialize(account_id:, actor:, provider: Gemini.new, budget: ReplyBudget.new,
+    def initialize(account_id:, actor:, provider: ProviderRouter.configured, budget: ReplyBudget.new,
                    logger: Rails.logger, state: ConversationState.new, retrieval: Retrieval.new(account_id: account_id, actor: actor))
       @account_id = account_id
       @actor = actor
@@ -115,7 +115,7 @@ module Plugent::Assistant
       language = Interpreter.language_for(message) || 'en' unless Interpreter::LANGUAGES.include?(language)
       labels = FALLBACK.fetch(language)
       run = { run_id: SecureRandom.uuid, account_id: @account_id, language: language, intent: nil,
-              adapter_version: Gemini::VERSION, prompt_version: 2, model: @provider.model, model_version: nil,
+              adapter_version: ProviderRouter::VERSION, prompt_version: 2, model: @provider.model, model_version: nil,
               call_count: 0, input_tokens: nil, output_tokens: nil, thinking_tokens: nil,
               estimated_cost_bdt: '0', source_refs: [] }
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -458,7 +458,7 @@ module Plugent::Assistant
       return [nil, 'provider_unconfigured'] unless @provider.configured?
       return [nil, 'fact_too_large'] if JSON.generate(fact).bytesize > 3000
 
-      reserve = @budget.reserve(@account_id, cost(RESERVED_INPUT, RESERVED_OUTPUT).ceil)
+      reserve = @budget.reserve(@account_id, provider_reservation.ceil)
       run[:reservation] = reserve || 'reserved'
       return [nil, reserve] if reserve
 
@@ -472,7 +472,7 @@ module Plugent::Assistant
       run[:provider] = result[:telemetry] if result[:telemetry]
       capture_usage(run, result)
       [result, nil]
-    rescue Gemini::Error => e
+    rescue ProviderAdapter::Error => e
       run[:provider] = e.telemetry unless e.telemetry.empty?
       [nil, PROVIDER_ERRORS.include?(e.message) ? e.message : 'provider_unavailable']
     end
@@ -739,22 +739,31 @@ module Plugent::Assistant
         revision: record.fetch('revision'), label: label, fields_used: [field] }
     end
 
+    def provider_reservation
+      return @provider.reservation_microusd(RESERVED_INPUT) * USD_BDT if @provider.is_a?(ProviderRouter)
+
+      cost(RESERVED_INPUT, RESERVED_OUTPUT)
+    end
+
     # Rates per million tokens times BDT/USD give micro-BDT per token.
     def cost(input, output)
-      input_rate, output_rate = Gemini::RATES.fetch(@provider.model)
+      rates = @provider.is_a?(ProviderAdapter) ? @provider.rates : Gemini::RATES.fetch(@provider.model)
+      input_rate, output_rate = rates
       (input_rate * input + output_rate * output) * USD_BDT
     end
 
     def capture_usage(run, result)
+      run[:model] = result[:model] if result[:model]
       version = result[:version]
-      run[:model_version] = version if version.is_a?(String) && version.match?(/\Agemini-[a-z0-9.-]{1,80}\z/)
+      run[:model_version] = version if version.is_a?(String) && version.match?(%r{\A(?:gemini-|openai/)[a-z0-9.-]{1,80}\z})
       { input: :input_tokens, output_tokens: :output_tokens, thinking: :thinking_tokens }.each do |input, output|
         value = result[input]
         run[output] = value if value.is_a?(Integer) && value >= 0
       end
       return unless run.values_at(:input_tokens, :output_tokens, :thinking_tokens).all?
 
-      run[:estimated_cost_bdt] = (cost(run[:input_tokens], run[:output_tokens] + run[:thinking_tokens]) / 1_000_000).to_s('F')
+      usd = result[:cost_usd] || cost(run[:input_tokens], run[:output_tokens] + run[:thinking_tokens]) / (USD_BDT * 1_000_000)
+      run[:estimated_cost_bdt] = (usd * USD_BDT).to_s('F')
     end
 
     def complete(run, started, outcome, reason, reply, sources = [], confirmed: [])

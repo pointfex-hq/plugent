@@ -20,6 +20,8 @@ The combined pending implementation passed 152/152 ordinary cases with zero crit
 
 Gemini returned HTTP 503 and timed out on the retry. Groq passed the isolated Owner Test Chat smoke. Its reply candidate passed 6/7 factual checks against 7/7 on the local path. The remaining gaps are a merged draft from mixed Owner notes, an unrelated FAQ used for an Eid offer question, and repeated framing. Owner editing and publication worked through the authenticated API. The new Knowledge browser walkthrough and Bangla-speaking review remain open. The candidate is disabled for real customers. [Provider and workflow evidence](../../plan/evidence/phase2-answer-quality/README.md#provider-and-workflow-results)
 
+The local Part 1 provider layer shares structured contracts across Gemini and Groq. The Groq smoke validated a reply, and Gemini's 503 returned the grounded local reply. Pilot billing, throughput and retention remain open. [Part 1 review evidence](../../plan/evidence/phase2-answer-quality/provider-layer.md)
+
 ## Evidence and what remains
 
 | Feature | Proven scope and revisions | Remaining test or decision |

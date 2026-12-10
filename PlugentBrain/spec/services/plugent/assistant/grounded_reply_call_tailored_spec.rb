@@ -67,4 +67,23 @@ RSpec.describe Plugent::Assistant::GroundedReply, '#call' do
     expect(answer[:metrics]).to include(call_count: 1, model_fallback: 'provider_timeout')
     expect(ask('What is the price of P2-DHK-TAN?', enabled: false)[:metrics]).to include(call_count: 0)
   end
+
+  context 'when both providers reject the request' do
+    let(:provider) do
+      Plugent::Assistant::ProviderRouter.new(providers: [gemini, groq], circuit: Plugent::Assistant::ProviderCircuit.new)
+    end
+    let(:gemini) { Plugent::Assistant::Gemini.new(key: 'fixture', model: 'gemini-3.1-flash-lite') }
+    let(:groq) { Plugent::Assistant::Groq.new(key: 'fixture', model: 'openai/gpt-oss-20b') }
+
+    it 'renders the local verified reply with both attempts recorded as one generation' do
+      rejection = Plugent::Assistant::ProviderAdapter::Error.new('provider_unavailable', { http_status: 503 })
+      expect(gemini).to receive(:call).once.and_raise(rejection)
+      expect(groq).to receive(:call).once.and_raise(rejection)
+
+      answer = ask('What is the price of P2-DHK-TAN?')
+      expect(answer[:reply_text]).to include('৳635')
+      expect(answer[:metrics]).to include(call_count: 1, model_fallback: 'provider_unavailable')
+      expect(answer.dig(:metrics, :provider, :attempts)).to match([include(provider: 'gemini'), include(provider: 'groq')])
+    end
+  end
 end

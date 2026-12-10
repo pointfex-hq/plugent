@@ -12,6 +12,9 @@ end
 
 # Standalone execution uses the same adapter as Rails.
 require 'active_support/core_ext/object/blank'
+require_relative '../app/services/plugent/assistant/model_contract'
+require_relative '../app/services/plugent/assistant/provider_prompts'
+require_relative '../app/services/plugent/assistant/provider_adapter'
 require_relative '../app/services/plugent/assistant/gemini'
 
 class P203Latency
