@@ -210,6 +210,13 @@ watch(assistantEnabled, enabled => {
                 <li v-for="source in turn.sources" :key="source.id" class="break-words">
                   {{ source.label }} · {{ t('PLUGENT_TEST_CHAT.revision') }}
                   {{ source.revision }} · {{ source.fields_used.join(', ') }}
+                  <span v-if="source.kind === 'faq'">
+                    {{
+                      t('PLUGENT_TEST_CHAT.knowledgeReference', {
+                        id: source.id,
+                      })
+                    }}
+                  </span>
                   <span v-if="source.reference_id"> · {{ t('PLUGENT_TEST_CHAT.reference') }} {{ source.reference_id }}</span>
                 </li>
               </ul>

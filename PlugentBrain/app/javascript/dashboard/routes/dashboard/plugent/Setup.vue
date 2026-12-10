@@ -104,6 +104,14 @@ const goTo = (step, completed = false) =>
     }
   });
 
+const setPreviewModelOverride = event => {
+  const value = event.target.value;
+  const overrides = { ...settings.value.assistant_channel_overrides.test_chat };
+  if (value === 'inherit') delete overrides.model_written_replies;
+  else overrides.model_written_replies = value === 'true';
+  settings.value.assistant_channel_overrides.test_chat = overrides;
+};
+
 const saveSettings = () =>
   save(async (shop, isCurrent) => {
     const {
@@ -286,6 +294,38 @@ onBeforeUnmount(() => {
                 rows="3"
                 maxlength="4000"
               />
+            </label>
+            <label
+              ><input v-model="settings.assistant_enabled" type="checkbox" />
+              {{ t('PLUGENT_SETUP.shopAssistant') }}</label
+            >
+            <label
+              ><input
+                v-model="settings.model_written_replies"
+                type="checkbox"
+              />
+              {{ t('PLUGENT_SETUP.modelReplies') }}</label
+            >
+            <label>
+              {{ t('PLUGENT_SETUP.previewModelOverride') }}
+              <select
+                :value="
+                  settings.assistant_channel_overrides.test_chat
+                    ?.model_written_replies ?? 'inherit'
+                "
+                :class="fieldClass"
+                @change="setPreviewModelOverride"
+              >
+                <option value="inherit">
+                  {{ t('PLUGENT_SETUP.inheritShop') }}
+                </option>
+                <option value="true">
+                  {{ t('PLUGENT_SETUP.enablePreviewModel') }}
+                </option>
+                <option value="false">
+                  {{ t('PLUGENT_SETUP.disablePreviewModel') }}
+                </option>
+              </select>
             </label>
             <Button
               type="submit"

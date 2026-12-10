@@ -15,6 +15,7 @@
     "owner": "Only the shop owner can use Test Chat.",
     "sources": "What this reply used",
     "revision": "revision",
+    "knowledgeReference": " · Knowledge reference {id}",
     "noSources": "This reply used no shop records.",
     "noReply": "No automated reply was sent.",
     "rateLimited": "Please wait a moment before sending another test message.",

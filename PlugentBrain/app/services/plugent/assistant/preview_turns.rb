@@ -35,14 +35,14 @@ module Plugent::Assistant
       @photos = photos
     end
 
-    def create(request_id:, preview_session_id:, text:, photo: nil)
+    def create(request_id:, preview_session_id:, text:, photo: nil, policy_revision: nil)
       id = valid_id(request_id, 'request_id')
       session_key = preview_session_id ? verify_session(preview_session_id) : SecureRandom.uuid
       digest_input = photo ? "#{text}\0#{Digest::SHA256.hexdigest(photo)}" : text
       digest = OpenSSL::HMAC.hexdigest('SHA256', Rails.application.secret_key_base, digest_input)
       row = { turn_id: id, request_id: id, status: 'queued', session_key: session_key,
               preview_session_id: preview_session_id || verifier.generate([@account_id, @actor_id, session_key], expires_in: TTL),
-              text: photo ? '' : text, digest: digest }
+              policy_revision: policy_revision, text: photo ? '' : text, digest: digest }
       if photo
         row[:photo] = true
         @photos.set(photo_key(row), text, photo, PHOTO_TTL)
@@ -63,7 +63,9 @@ module Plugent::Assistant
     end
 
     def show(id)
-      public_data(read(valid_id(id, 'turn_id')))
+      row = read(valid_id(id, 'turn_id'))
+      row = yield(row) if block_given? && row[:status] == 'completed'
+      public_data(row)
     end
 
     def claim(id)
@@ -93,7 +95,7 @@ module Plugent::Assistant
     private
 
     def public_data(row)
-      row.except(:text, :photo, :digest, :session_key)
+      row.except(:text, :photo, :digest, :session_key, :policy_revision)
     end
 
     def read(id)

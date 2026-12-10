@@ -2,7 +2,8 @@
 
 class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugent::BaseController
   ZONE_FEES = %w[delivery_fee_inside_dhaka_bdt delivery_fee_outside_dhaka_bdt].freeze
-  FIELDS = %w[language tone delivery_fee_bdt instructions].concat(ZONE_FEES).freeze
+  FIELDS = (%w[language tone delivery_fee_bdt instructions assistant_channel_overrides] +
+            ZONE_FEES + ::Plugent::BusinessSetting::ASSISTANT_FLAGS).freeze
 
   def show
     data = with_shop { |account| serialize(record_for(account)) }
@@ -27,14 +28,19 @@ class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugen
   private
 
   def validate_attributes!(attributes)
-    invalid_fields = attributes.reject do |field, value|
-      case field
-      when *ZONE_FEES then value.nil? || ::Plugent::Money.valid?(value)
-      when 'delivery_fee_bdt' then ::Plugent::Money.valid?(value)
-      else value.is_a?(String)
-      end
-    end
+    invalid_fields = attributes.reject { |field, value| valid_attribute?(field, value) }
     invalid!(*invalid_fields.keys) if invalid_fields.any?
+  end
+
+  def valid_attribute?(field, value)
+    return true if value.nil? && ZONE_FEES.include?(field)
+
+    case field
+    when *ZONE_FEES, 'delivery_fee_bdt' then ::Plugent::Money.valid?(value)
+    when *::Plugent::BusinessSetting::ASSISTANT_FLAGS then [true, false].include?(value)
+    when 'assistant_channel_overrides' then value.is_a?(Hash)
+    else value.is_a?(String)
+    end
   end
 
   def record_for(account)
@@ -51,7 +57,7 @@ class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugen
   end
 
   def serialize(settings)
-    settings.slice(:language, :tone, :instructions).merge(
+    settings.slice(:language, :tone, :instructions, :assistant_enabled, :model_written_replies, :assistant_channel_overrides).merge(
       delivery_fee_bdt: ::Plugent::Money.format(settings.delivery_fee_bdt),
       delivery_fee_inside_dhaka_bdt: format_optional_fee(settings.delivery_fee_inside_dhaka_bdt),
       delivery_fee_outside_dhaka_bdt: format_optional_fee(settings.delivery_fee_outside_dhaka_bdt),
