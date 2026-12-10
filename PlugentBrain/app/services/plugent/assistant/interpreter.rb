@@ -57,10 +57,12 @@ class Plugent::Assistant::Interpreter
     'cheaper' => [:find_product, %i[query item_id lexical]],
     'compare' => [:find_product, %i[codes item_ids lexical]],
     'faq' => [:get_policy, %i[query policy_window current_hours item_id scope_sku]],
+    'visit_fee' => [:clarify, %i[query]],
+    'repair_quote' => [:request_handoff, %i[query]],
     'delivery' => [:quote_delivery, %i[zone_alias]]
   }.merge(
-    %w[greeting media clarify_product address delivery_eta visit_fee].index_with { [:clarify, []] },
-    %w[human order_status repair_quote payment_proof].index_with { [:request_handoff, []] },
+    %w[greeting media clarify_product address delivery_eta].index_with { [:clarify, []] },
+    %w[human order_status payment_proof].index_with { [:request_handoff, []] },
     %w[voice order_lookup unsupported].index_with { [:fallback, []] }
   ).freeze
 
@@ -124,7 +126,7 @@ class Plugent::Assistant::Interpreter
     return { intent: 'human' } if human_requested?(normalized)
     return { intent: 'payment_proof' } if payment_proof?(normalized)
 
-    Plugent::Assistant::Router.new.call(text, context: context.slice(:item_id, :item_ids, :trusted_item, :verified_area, :remembered_area))
+    Plugent::Assistant::Router.new.call(text, context: context.slice(:item_id, :item_ids, :trusted_item, :verified_area, :remembered_area, :pending_delivery_area))
   end
 
   def self.valid_action_count?(actions)

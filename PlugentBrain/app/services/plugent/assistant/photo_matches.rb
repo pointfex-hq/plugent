@@ -39,7 +39,10 @@ module Plugent::Assistant
 
     def call(bytes, language:, text:)
       labels = REPLIES.fetch(language, REPLIES.fetch('en'))
-      cards = direct_cards(text)
+      caption = Router.new.normalize(text.to_s).gsub(Router::SKU, ' ')
+      requested_colour = PhotoColourHint.from_caption(caption)
+      size = caption.match(Router::VARIANT)&.captures&.compact&.first
+      cards = direct_cards(text, requested_colour, size)
       if cards.empty?
         limit = @budget.reserve_photo(@account_id)
         if limit
@@ -48,10 +51,9 @@ module Plugent::Assistant
                    sources: [], cards: [] }
         end
 
-        requested_colour = PhotoColourHint.from_caption(text)
         query_hue = PhotoWarmHue.measure(bytes) unless requested_colour
-        cards = ranked_cards(@encoder.query(bytes), requested_colour, query_hue)
-        cards = ranked_cards(@encoder.query(bytes, balanced: true), requested_colour, query_hue) if cards.empty?
+        cards = ranked_cards(@encoder.query(bytes), requested_colour, query_hue, size)
+        cards = ranked_cards(@encoder.query(bytes, balanced: true), requested_colour, query_hue, size) if cards.empty?
       end
       { outcome: cards.empty? ? 'clarify' : 'answer', reason_code: cards.empty? ? 'photo_no_match' : 'photo_candidates',
         language: language, reply_text: labels.fetch(cards.empty? ? 1 : 0), cards: cards, sources: cards.map { |entry| entry.fetch(:source) } }
@@ -68,7 +70,7 @@ module Plugent::Assistant
           image_id = candidate.dig(:source, :reference_id)
           next unless item && (!image_id || valid_reference?(item, image_id))
 
-          card(item, image_id)
+          card(item, image_id, candidate[:requested_colour]&.to_sym, candidate[:requested_size])
         end
       end
       return turn.merge(cards: cards, sources: cards.map { |entry| entry.fetch(:source) }) unless cards.empty?
@@ -79,21 +81,25 @@ module Plugent::Assistant
 
     private
 
-    def direct_cards(text)
+    def direct_cards(text, requested_colour, size)
+      normalized = Router.new.normalize(text.to_s)
+      codes = normalized.scan(Router::SKU).uniq
+      return [] if normalized.blank? || codes.size > 1
+
       in_shop do
-        item = eligible_items.find_by(normalized_sku: text.unicode_normalize(:nfkc).downcase) if text.present?
-        item ? [card(item, nil)] : []
+        item = eligible_items.find_by(normalized_sku: codes.first || normalized)
+        item ? [card(item, nil, requested_colour, size)].compact : []
       end
     end
 
-    def ranked_cards(vectors, requested_colour, query_hue)
+    def ranked_cards(vectors, requested_colour, query_hue, size)
       in_shop do
         scope = Plugent::CatalogueImage.where(account_id: @account_id, catalogue_item_id: eligible_items.select(:id),
                                               photo_embedding_version: PhotoEncoder::VERSION)
         candidates = vectors.flat_map { |vector| nearest_references(scope, vector) }
                             .sort_by { |image_id, item_id, distance| [distance, item_id, image_id] }
         records = eligible_items.where(id: candidates.map(&:second)).index_by(&:id)
-        eligible_cards(candidates, records, requested_colour, scope, query_hue)
+        eligible_cards(candidates, records, requested_colour, scope, query_hue, size)
       end
     end
 
@@ -104,18 +110,19 @@ module Plugent::Assistant
       end
     end
 
-    def eligible_cards(candidates, records, requested_colour, scope, query_hue)
-      ranked = candidates.uniq(&:second).select do |(_, item_id, distance)|
+    def eligible_cards(candidates, records, requested_colour, scope, query_hue, size)
+      cards = {}
+      candidates.each do |image_id, item_id, distance|
         item = records[item_id]
-        item && acceptable?(item, requested_colour, 1 - distance)
-      end
-      return [] if ranked.empty?
+        next if cards.key?(item_id) || !item || !acceptable?(item, requested_colour, 1 - distance)
+        next if !cards.empty? && distance - cards.values.first.last > CLOSE_GAP
+        next unless consistent_reference?(scope, image_id, query_hue)
 
-      best = ranked.first.last
-      shortlist = ranked.take_while { |(_, _, distance)| distance - best <= CLOSE_GAP }.first(MAX_CARDS)
-      shortlist.filter_map do |image_id, item_id, _|
-        card(records.fetch(item_id), image_id) if consistent_reference?(scope, image_id, query_hue)
+        candidate = card(item, image_id, requested_colour, size)
+        cards[item_id] = [candidate, distance] if candidate
+        break if cards.size >= MAX_CARDS
       end
+      cards.values.map(&:first)
     end
 
     def consistent_reference?(scope, image_id, query_hue)
@@ -127,10 +134,8 @@ module Plugent::Assistant
 
     def acceptable?(item, requested_colour, similarity)
       recorded = PhotoColourHint.from_catalogue(item.custom_fields['colour']) if requested_colour
-      return similarity >= MIN_SIMILARITY unless recorded
-      return false if recorded != requested_colour
-
-      similarity >= CORROBORATED_MIN_SIMILARITY
+      threshold = recorded && recorded == requested_colour ? CORROBORATED_MIN_SIMILARITY : MIN_SIMILARITY
+      similarity >= threshold
     end
 
     def eligible_items
@@ -143,12 +148,36 @@ module Plugent::Assistant
                                      photo_embedding_version: PhotoEncoder::VERSION)
     end
 
-    def card(item, image_id)
+    def card(item, image_id, requested_colour, size)
+      recorded = PhotoColourHint.from_catalogue(item.custom_fields['colour']) if requested_colour
+      if size || (requested_colour && recorded != requested_colour)
+        variant = eligible_variant(item, size, requested_colour, recorded)
+      end
+      return if variant == :unavailable
+
+      price = variant ? variant.price_bdt : item.price_bdt
+      stock = variant ? variant.stock : item.stock
       fields = %w[name sku price_bdt stock]
       fields << 'reference_photo' if image_id
-      { id: item.id, name: item.name, sku: item.sku, price_bdt: item.price_bdt && Plugent::Money.format(item.price_bdt), stock: item.stock,
-        source: { kind: 'photo_candidate', id: Base64.urlsafe_encode64("item:#{item.id}"), label: item.name,
-                  revision: item.revision, fields_used: fields, reference_id: image_id } }
+      source = { kind: 'photo_candidate', id: Base64.urlsafe_encode64("item:#{item.id}"), label: item.name,
+                 revision: item.revision, fields_used: fields, reference_id: image_id }
+      source.merge!(variant_id: variant.id, variant_revision: variant.revision) if variant
+      { id: item.id, name: item.name, sku: item.sku, price_bdt: price && Plugent::Money.format(price), stock: stock, source: source,
+        requested_colour: requested_colour&.to_s, requested_size: size }
+    end
+
+    def eligible_variant(item, size, colour, product_colour)
+      variants = Plugent::CatalogueVariant.where(account_id: @account_id, catalogue_item_id: item.id).order(:id).limit(51).to_a
+      return :unavailable if variants.size > 50
+
+      matches = variants.select do |variant|
+        options = variant.options
+        variant_colour = PhotoColourHint.from_catalogue(options['color'] || options['colour'])
+        (!size || options['size'].to_s.casecmp?(size)) && (!colour || colour == (variant_colour || product_colour))
+      end
+      return :unavailable unless matches.one? && matches.first.stock != 0
+
+      matches.first
     end
 
     def in_shop(&)

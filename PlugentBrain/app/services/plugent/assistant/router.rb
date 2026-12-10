@@ -6,6 +6,8 @@ module Plugent::Assistant
                   'plz' => 'please', 'pls' => 'please', 'dhk' => 'dhaka', 'delivry' => 'delivery',
                   'delivary' => 'delivery', 'hv' => 'have' }.freeze
     SKU = /(?<![\p{Alnum}-])(?:(?=[a-z0-9-]*\d)[a-z][a-z0-9]*(?:-[a-z0-9]+)+|(?:hidden|secret)-[a-z0-9]+)(?![\p{Alnum}-])/i
+    ATTACHED_PARTICLE = /(?<=[a-z0-9])-?(?:গুলোর|গুলো|টার|টির|য়ের|য়ের|তে|এর|টা|টি|এ|ও)(?![\p{L}\p{M}])/i
+    CORRECTION = /\A(?:actually|instead|rather|no|na|না|আসলে)\b[\s,·]+|(?:\b(?:not|noy)\b|নয়|নয়)[\s,·]+/i
     FAQ = {
       /open(?:ing)?|hours|closing|friday|খোলা|খোলেন|bondho|kholen|khole|খোলে/i => 'opening',
       /\bcod\b|cash on delivery|ক্যাশ অন ডেলিভারি|payment method|\b(?:advance (?:payment|dite)|pay in advance)\b/i => 'payment',
@@ -15,18 +17,19 @@ module Plugent::Assistant
       /\b(?:repair|installation|technician)\b.{0,35}\b(?:coverage|service area)\b|(?:মেরামত|সার্ভিস).{0,30}(?:কোন এলাকা|কোন এলাকায়)/i => 'service coverage'
     }.freeze
     DELIVERY = /\b(?:deliver\w*|ship\w*|courier|parcel|send|fee|charge|patha(?:bo|ben|te|no))\b|ডেলিভারি|ডেলিভারী|চার্জ|পাঠা(?:তে|বেন|বো)|কুরিয়ার|কুরিয়ার/i
+    DELIVERY_DETAILS = /\b(?:deliver\w*|ship\w*|courier|parcel)\b|ডেলিভারি|ডেলিভারী|কুরিয়ার|কুরিয়ার/i
     STOCK = /\b(?:stock|available|ache|ase|asen|pa(?:o)?wa|pabo|paben|hobe)\b|\bhow many\b|\bleft\b|আছে|পাওয়া|পাওয়া|স্টক|do you have/i
     PRICE = /\bprice\b|how much|\b(?:dam|daam|koto|taka|tk)\b|দাম|মূল্য|কত/i
     GENERIC_FACT = /\A(?:price|stock|availability|how many(?: left)?|how much|(?:and\s+)?(?:dam|stock)\s+koto|দাম(?: কত)?|স্টক(?: কত| আছে)?)\s*\z/i
     PRODUCT_FACTS = %w[price stock].freeze
     COMPOUND_FACTS = %w[price stock delivery delivery_eta faq budget].freeze
     VISIT_FEE = /\b(?:visit|call.out|on.site|technician)\s+(?:fee|charge|cost)\b|(?:ভিজিট|বাসায় আসার|বাসায় আসার).{0,18}(?:খরচ|ফি|চার্জ)/i
-    REPAIR_QUOTE = /\b(?:repair|fix(?:ing)?)\b.{0,30}\b(?:quote|estimate|cost)\b|\b(?:quote|estimate|cost)\b.{0,30}\b(?:repair|fix)\b|(?:মেরামত|ঠিক করতে).{0,24}(?:খরচ|কত টাকা)/i
-    SERVICE_APPOINTMENT = /\b(?:send|arrange)\b.{0,35}\b(?:technician|repair person)\b|\b(?:technician|mistri|mekanik)\b.{0,30}\b(?:pathaben|pathate parben|ashte parbe)\b|(?:টেকনিশি[য়য়]ান|মিস্ত্রি).{0,30}(?:পাঠাবেন|পাঠাতে পারবেন|আসতে পারবে)/i
+    REPAIR_QUOTE = /\b(?:repair|fix(?:ing)?)\b.{0,30}\b(?:quote|estimate|cost|price)\b|\b(?:quote|estimate|cost|price)\b.{0,30}\b(?:repair|fix)\b|(?:মেরামত|ঠিক করতে).{0,24}(?:খরচ|কত টাকা)/i
+    SERVICE_APPOINTMENT = /\b(?:send|arrange)\b.{0,35}\b(?:technician|repair person)\b|\b(?:technician|mistri|mekanik)\b.{0,30}\b(?:pathaben|pathate parben|ash\s*te parbe)\b|(?:টেকনিশি[য়য়]ান|মিস্ত্রি).{0,30}(?:পাঠাবেন|পাঠাতে পারবেন|আসতে পারবে)/i
     DELIVERY_ETA = /\b(?:arrive|arrival|delivery time|when will it get here|delivery kotodin)\b|(?:কবে|কখন)\s+(?:পৌঁছ|পাব)|(?:ডেলিভারি|পার্সেল).{0,18}(?:কতদিন|কবে পৌঁছ)/i
     DELIVERY_FEE_FOLLOW_UP = /
-      \A(?:(?:and|ar|আর)\s+)?(?:
-        (?:(?:what(?:'s|\s+is)|how\s+much(?:\s+is)?)\s+)?(?:the\s+)?(?:delivery|shipping|courier)(?:\s+(?:fee|charge|cost))?(?:\s+(?:again|koto))? |
+      \A(?:(?:and|ar|আর)\s+)?(?:(?:only|just|shudhu|শুধু)\s+)?(?:
+        (?:(?:what(?:'s|\s+is)|how\s+much(?:\s+is)?)\s+)?(?:the\s+)?(?:delivery|shipping|courier)(?:\s+(?:fee|charge|cost))?(?:\s+(?:again|abar|koto|bolben|কত)){0,3} |
         how\s+much\s+for\s+(?:delivery|shipping|courier) |
         (?:ডেলিভারি|ডেলিভারী|কুরিয়ার|কুরিয়ার)\s*(?:ফি|চার্জ|খরচ)?\s*(?:কত(?:\s+টাকা)?)?
       )[\s.·]*\z
@@ -35,6 +38,7 @@ module Plugent::Assistant
     AD_REFERENCE = /\b(?:ads?|advertisement|story)\b|বিজ্ঞাপন|স্টোরি/i
     OFFER = /\b(?:offers?|promotions?|deals?)\b|অফার/i
     VARIANT = /\b(?:size\s+(xs|s|m|l|xl|xxl)|(xs|s|m|l|xl|xxl)\s+size|(xs|xl|xxl))\b/i
+    SIZE_NAMES = { 'এক্সএল' => 'xl', 'এম' => 'm', 'এস' => 's', 'এল' => 'l' }.freeze
     COLORS = /\b(?:black|white|navy|red|blue)\b|কালো|সাদা|লাল|নীল/i
     COLOR_NAMES = { 'কালো' => 'black', 'সাদা' => 'white', 'লাল' => 'red', 'নীল' => 'blue' }.freeze
     FIND = /\b(?:find|show|dekhan|dekhen|dekhate|looking for|khuj\w*)\b|দেখান|খুঁজ|লুকানো পণ্য|অন্য দোকানের পণ্য|\bkache\s+[\p{L}\p{M}]+\s+ache/i
@@ -74,7 +78,8 @@ module Plugent::Assistant
       text = normalize(message)
       normalized = text.gsub('শার্ট-', 'shirt-')
       sku = normalized[SKU]
-      item = context[:item_id] if context[:trusted_item] || referential?(text)
+      corrected = text.split(CORRECTION).last.to_s.strip if CORRECTION.match?(text)
+      item = context[:item_id] if context[:trusted_item] || referential?(text) || variant_follow_up?(text, corrected)
       return { intent: 'clarify_product' } if !item && !sku && AD_REFERENCE.match?(text) && OFFER.match?(text)
 
       if !context[:single_intent] && !text.match?(/চেঞ্জ করা.{0,30}(?:দিনের মধ্যে|দিনের ভেতর)/i) && (parts = compound_routes(text, context))
@@ -82,6 +87,9 @@ module Plugent::Assistant
       end
       issue = EARLY_ROUTES.find { |pattern, _value| pattern.match?(text) }&.last
       issue = nil if issue == 'clarify_product' && item && text.match?(/story|\bad\b|স্টোরি|বিজ্ঞাপন/i)
+      if %w[visit_fee repair_quote].include?(issue) && sku
+        return { intent: issue, query: sku }
+      end
       return { intent: issue } if issue
       return { intent: 'delivery_eta' } if DELIVERY_ETA.match?(text)
       return { intent: 'delivery', zone_alias: mapped_area(text) } if text.match?(/service (?:area|dao)|service.{0,25}(?:jabe|coverage)/i)
@@ -101,22 +109,29 @@ module Plugent::Assistant
       return sales if sales
 
       faq = FAQ.find { |pattern, _topic| pattern.match?(text) }&.last
-      if DELIVERY.match?(text)
-        area = context[:verified_area] || mapped_area(text, remembered: context[:remembered_area])
+      if DELIVERY.match?(text) && (!sku || !text.match?(/\bcharge\s+for\b/) || DELIVERY_DETAILS.match?(text))
+        area = mapped_area(text, remembered: context[:remembered_area]) || context[:verified_area]
         return { intent: 'delivery', zone_alias: area } if area || !faq
+      end
+      if (context[:pending_delivery_area] || (corrected && context[:remembered_area])) && !sku && !faq
+        area = mapped_area(corrected || text)
+        return { intent: 'delivery', zone_alias: area } if area
       end
       if faq
         return { intent: 'faq', query: faq, item_id: sku ? nil : item, scope_sku: sku,
                  current_hours: faq == 'opening' && text.match?(/open now|still open|currently open|আজকে|আজ |এখন|খোলা আছে/i) }
       end
 
-      size = text.match(VARIANT)&.captures&.compact&.first
-      size ||= 'm' if text.match?(/এম\s+সাইজ/)
+      option_text = corrected.presence || text
+      size = option_text.match(VARIANT)&.captures&.compact&.first
+      bangla_size = option_text.match(/সাইজ\s*(এক্সএল|এম|এস|এল)|(এক্সএল|এম|এস|এল)\s*সাইজ/)&.captures&.compact&.first
+      size ||= SIZE_NAMES[bangla_size]
+      size ||= option_text[/\A(?:size\s+)?(xs|s|m|l|xl|xxl)\b/, 1] if corrected && item
       size ||= text[/\bin\s+(xs|s|m|l|xl|xxl)\b/, 1] if sku
       size ||= text[/\b(xs|s|m|l|xl|xxl)\b(?=\s+(?:ase|ache|have|paben|pabo|pawa|available))/i] if STOCK.match?(text)
-      color = text[COLORS]
+      color = option_text[COLORS]
       color = COLOR_NAMES.fetch(color, color)
-      explicitly_priced = PRICE.match?(text) && text.match?(/\b(?:price|how much|dam|daam)\b|দাম|মূল্য/i)
+      explicitly_priced = (sku && text.match?(/\bcharge\s+for\b/)) || PRICE.match?(text) && text.match?(/\b(?:price|how much|dam|daam)\b|দাম|মূল্য/i)
       stock = STOCK.match?(text) || (item && (size || color))
       intent = if explicitly_priced then 'price'
                elsif stock then 'stock'
@@ -138,6 +153,7 @@ module Plugent::Assistant
 
     def normalize(message)
       message.unicode_normalize(:nfkc).downcase.tr('০১২৩৪৫৬৭৮৯', '0-9')
+             .gsub(ATTACHED_PARTICLE, ' ')
              .gsub(Regexp.union(SKU, /\b(?:#{Regexp.union(SPELLINGS.keys).source})\b/)) { |term| SPELLINGS.fetch(term, term) }
              .gsub(/\bpolo(?:\s+er|(?=\s+(?:black|white|navy)))(?!\s+shirt)/, 'polo shirt')
              .gsub(/[\p{So}&&[^৳]]/, ' ').gsub(/[!?;]+/, ' · ').squish
@@ -146,12 +162,20 @@ module Plugent::Assistant
     private
 
     def referential?(text)
-      text.match?(/\b(?:this|that one|it|eta|oita|eita|ager ta)\b|এইটা|এটা|ওটা|আগেরটা/) ||
+      text.match?(/\b(?:this|that one|it|eta|oita|eita|ager ta)\b|এইটা|এটা|ওটা|এটির|ওটির|ওইটার|ওই\s|আগেরটা/) ||
         text.match?(/\A(?:black|white|navy|red|blue|কালো|সাদা|লাল|নীল)?\s*(?:ase|ache|pabo|paben|আছে)\s*[·.]?\z/)
     end
 
+    def variant_follow_up?(text, corrected)
+      if corrected
+        return VARIANT.match?(corrected) || COLORS.match?(corrected) || corrected.match?(/\A(?:xs|s|m|l|xl|xxl)\b/)
+      end
+
+      text.match?(/\A(?:what about|how about|and|ar|আর)\s+(?:in\s+)?/) && (VARIANT.match?(text) || COLORS.match?(text))
+    end
+
     def compound_routes(text, context)
-      clauses = text.split(/\s*(?:·|,(?!\d))\s*|\s+(?:and|ar|আর|n)\s+/).reject(&:empty?)
+      clauses = text.split(/\s*(?:·|,(?!\d))\s*|\s+(?:and|ar|আর|এবং|n)\s+/).reject(&:empty?)
       return if clauses.size < 2 || clauses.size > 4
       return if COMPARE.match?(text) || CHEAPER.match?(text) || EARLY_ROUTES.any? { |pattern, _| pattern.match?(text) }
 
@@ -172,7 +196,11 @@ module Plugent::Assistant
           DELIVERY_DURATION_FOLLOW_UP.match?(clause) ? { intent: 'delivery_eta' } : route
         end
       end
-      return if routes.uniq.one? && %w[faq delivery].include?(routes.first[:intent])
+      return if routes.uniq.one? && routes.first[:intent] == 'faq'
+      if routes.all? { |route| route[:intent] == 'delivery' }
+        areas = routes.filter_map { |route| route[:zone_alias] }.uniq
+        return if areas.empty? || (areas.one? && !context[:verified_area])
+      end
 
       return unless routes.count { |route| COMPOUND_FACTS.include?(route[:intent]) } >= 2
 
@@ -221,7 +249,7 @@ module Plugent::Assistant
       entries = JSON.parse(Rails.root.join('config/plugent_delivery_zones.json').read).fetch('entries')
       hits = entries.filter_map do |entry|
         entry.fetch('aliases').find do |name|
-          text.match?(/(?<![\p{L}\p{M}\p{N}])#{Regexp.escape(name.unicode_normalize(:nfkc).downcase)}(?![\p{L}\p{M}\p{N}])/)
+          text.match?(/(?<![\p{L}\p{M}\p{N}])#{Regexp.escape(name.unicode_normalize(:nfkc).downcase)}(?:তে|এর|ে|এ)?(?![\p{L}\p{M}\p{N}])/)
         end
       end
       return hits.first if hits.one?

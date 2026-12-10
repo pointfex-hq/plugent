@@ -7,12 +7,13 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
     photo = body['photo']
     text = body.fetch('text', '')
     invalid!('text') unless text.is_a?(String) && text.valid_encoding? && text.strip.length <= 2000 && (photo || text.strip.present?)
-    if photo && !::Plugent::Assistant::PhotoEncoder.configured?
+    policy = current_policy
+    if photo && (!policy.photo_enabled? || !::Plugent::Assistant::PhotoEncoder.configured?)
       raise ::Plugent::RequestError.new(:service_unavailable, 'photo_encoder_unavailable')
     end
     bytes = ::Plugent::CatalogueImageBytes.from_upload(photo) if photo
     turn = store.create(request_id: body['request_id'], preview_session_id: body['preview_session_id'].presence, text: text.strip,
-                        photo: bytes, policy_revision: current_policy.revision)
+                        photo: bytes, policy_revision: policy.revision)
     if turn[:status] == 'queued'
       ::Plugent::PreviewTurnJob.perform_later(params[:account_id].to_i, current_user.id, turn.fetch(:turn_id))
     end

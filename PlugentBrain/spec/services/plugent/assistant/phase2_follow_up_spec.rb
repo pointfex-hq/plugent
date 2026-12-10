@@ -38,6 +38,31 @@ RSpec.describe Plugent::Assistant::GroundedReply do
     expect(answer.fetch(:sources)).to be_empty
   end
 
+  it 'uses a verified service SKU when asked for a repair quote' do
+    retrieval = instance_double(Plugent::Assistant::Retrieval)
+    record = { 'id' => 9, 'revision' => 1, 'kind' => 'service', 'name' => 'Chain replacement', 'price_mode' => 'fixed',
+               'price_bdt' => '480', 'variants' => [] }
+    allow(retrieval).to receive(:call).with(query: 'svc-009').and_return(catalogue: [record])
+    service = described_class.new(account_id: 72, actor: actor, budget: budget, retrieval: retrieval)
+
+    result = service.call(message: 'How much is the repair quote for SVC-009?', customer_key: conversation)
+
+    expect(result).to include(outcome: 'answer', handoff: nil)
+    expect(result.fetch(:reply_text)).to include('৳480')
+    expect(result.fetch(:sources)).to contain_exactly(a_hash_including(kind: 'item', fields_used: %w[price_bdt name]))
+  end
+
+  it 'returns urgent safety instructions when no waiting state could be written' do
+    state = instance_double(Plugent::Assistant::ConversationState)
+    allow(state).to receive(:apply).and_raise(Redis::CannotConnectError)
+    service = described_class.new(account_id: 72, actor: actor, budget: budget, state: state)
+
+    result = service.call(message: 'I smell gas near the stove', customer_key: conversation)
+
+    expect(result).to include(reason_code: 'safety_emergency', handoff: nil)
+    expect(result.fetch(:reply_text)).to include('৯৯৯')
+  end
+
   it 'offers staff for an order-status question' do
     expect(ask('Where is my parcel now?')).to include(outcome: 'would_handoff', reason_code: 'order_status')
   end
@@ -136,6 +161,39 @@ RSpec.describe Plugent::Assistant::Router do
     expect(router.normalize('delivery to dhk')).to eq('delivery to dhaka')
   end
 
+  it 'finds a code with an attached Bangla particle and recognizes Bangla size labels' do
+    router = described_class.new
+
+    expect(router.call('COAT-৮২টির দাম কত?')).to include(intent: 'price', query: 'coat-82')
+    expect(router.call('COAT-82 সাইজ এম কত টাকা?')).to include(intent: 'price', variant_options: { size: 'm' })
+    expect(router.call('What do you charge for COAT-82 itself?')).to include(intent: 'price', query: 'coat-82')
+  end
+
+  it 'keeps explicit variant corrections tied to the recent product' do
+    router = described_class.new
+
+    expect(router.call('Na, XL er stock bolben?', context: { item_id: 81 })).to include(
+      intent: 'stock', item_id: 81, variant_options: { size: 'xl' }
+    )
+    expect(router.call('L noy, M dao', context: { item_id: 81 })).to include(
+      intent: 'stock', item_id: 81, variant_options: { size: 'm' }
+    )
+    expect(router.call('Actually, white please', context: { item_id: 81 })).to include(
+      intent: 'stock', item_id: 81, variant_options: { color: 'white' }
+    )
+  end
+
+  it 'uses a corrected delivery area and retains it for a fee-only follow-up' do
+    router = described_class.new
+
+    expect(router.call('Actually Rajshahi city', context: { remembered_area: 'Banani DNCC' })).to include(
+      intent: 'delivery', zone_alias: 'Rajshahi city'
+    )
+    expect(router.call('Shudhu courier charge abar koto?', context: { remembered_area: 'Rajshahi city' })).to include(
+      intent: 'delivery', zone_alias: 'Rajshahi city'
+    )
+  end
+
   it 'keeps a cheaper-product follow-up tied to the remembered item across punctuation' do
     result = described_class.new.call('এটা একটু দামি, কম দামের আর কিছু আছে?', context: { item_id: 81 })
 
@@ -174,6 +232,31 @@ RSpec.describe Plugent::Assistant::Router do
 end
 
 RSpec.describe Plugent::Assistant::PhotoMatches do
+  it 'uses a caption SKU with a verified variant and drops it if it sells out before display' do
+    item = instance_double(Plugent::CatalogueItem, id: 91, name: 'Cedar Coat', sku: 'COAT-091', revision: 1,
+                            custom_fields: {}, price_bdt: BigDecimal('800'), stock: 6)
+    variant = instance_double(Plugent::CatalogueVariant, id: 92, revision: 2, options: { 'size' => 'M', 'color' => 'white' },
+                               price_bdt: BigDecimal('850'), stock: nil)
+    items = instance_double(ActiveRecord::Relation)
+    variants = instance_double(ActiveRecord::Relation)
+    encoder = instance_double(Plugent::Assistant::PhotoEncoder)
+    matcher = described_class.new(account_id: 72, actor: instance_double(User), encoder: encoder,
+                                  budget: instance_double(Plugent::Assistant::ReplyBudget))
+    allow(Plugent::ShopContext).to receive(:with).and_yield
+    allow(matcher).to receive(:eligible_items).and_return(items)
+    allow(items).to receive(:find_by).with(normalized_sku: 'coat-091').and_return(item)
+    allow(items).to receive(:find_by).with(id: 91).and_return(item)
+    allow(Plugent::CatalogueVariant).to receive(:where).with(account_id: 72, catalogue_item_id: 91).and_return(variants)
+    allow(variants).to receive(:order).with(:id).and_return(variants)
+    allow(variants).to receive(:limit).with(51).and_return([variant])
+
+    result = matcher.call('bytes', language: 'en', text: 'Please show COAT-091 in white size M')
+
+    expect(result.fetch(:cards)).to contain_exactly(a_hash_including(id: 91, price_bdt: '850.00', stock: nil, requested_size: 'm'))
+    allow(variant).to receive(:stock).and_return(0)
+    expect(matcher.refresh(result)).to include(outcome: 'clarify', reason_code: 'photo_no_match', cards: [])
+  end
+
   it 'offers a text alternative at the photo cap without invoking the encoder' do
     encoder = instance_double(Plugent::Assistant::PhotoEncoder)
     budget = instance_double(Plugent::Assistant::ReplyBudget, reserve_photo: 'shop_quota_exceeded')
@@ -184,5 +267,31 @@ RSpec.describe Plugent::Assistant::PhotoMatches do
 
     expect(result).to include(reason_code: 'shop_quota_exceeded', cards: [])
     expect(result.fetch(:reply_text)).to include('photo search limit', 'product name or SKU')
+  end
+end
+
+RSpec.describe Plugent::Assistant::PreviewPolicy do
+  let(:settings) { instance_double(Plugent::BusinessSetting, revision: 4, assistant_channel_overrides: { 'test_chat' => { 'photo_matching' => false } }) }
+
+  before do
+    allow(settings).to receive(:assistant_flag).with('assistant_enabled', 'test_chat').and_return(true)
+  end
+
+  it 'keeps text available when the shop disables photo matching' do
+    policy = described_class.new(settings)
+
+    expect(policy.eligible?(4)).to be true
+    expect(policy.photo_enabled?).to be false
+    expect(policy.eligible?(3)).to be false
+  end
+
+  it 'suppresses a completed reply while the global switch is off and resumes when restored' do
+    policy = described_class.new(settings)
+    payload = { outcome: 'would_handoff', reply_text: 'Synthetic handoff' }
+
+    with_modified_env(PLUGENT_TEST_CHAT_DISABLED: 'true') do
+      expect(policy.present(payload, account_id: 72, conversation_key: 'test', expected_revision: 4)).to include(outcome: 'suppressed', reply_text: nil)
+    end
+    expect(policy.present(payload, account_id: 72, conversation_key: 'test', expected_revision: 4)).to eq(payload)
   end
 end

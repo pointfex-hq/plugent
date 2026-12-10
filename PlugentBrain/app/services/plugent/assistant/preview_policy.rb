@@ -21,6 +21,8 @@ class Plugent::Assistant::PreviewPolicy
   end
 
   def eligible?(expected_revision)
+    return false if ENV['PLUGENT_TEST_CHAT_DISABLED'] == 'true'
+
     enabled = @settings.nil? || @settings.assistant_flag('assistant_enabled', CHANNEL)
     enabled && (expected_revision.nil? || revision == expected_revision)
   end
@@ -33,6 +35,10 @@ class Plugent::Assistant::PreviewPolicy
     return payload unless waiting
 
     payload.merge(SUPPRESSED, reason_code: 'waiting_for_human', handoff: { state: 'waiting_for_human', reason: waiting })
+  end
+
+  def photo_enabled?
+    eligible?(nil) && @settings&.assistant_channel_overrides&.dig(CHANNEL, 'photo_matching') != false
   end
 
   def model_enabled?

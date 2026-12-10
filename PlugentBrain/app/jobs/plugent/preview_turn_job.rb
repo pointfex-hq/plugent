@@ -14,13 +14,14 @@ module Plugent
       photo = store.take_photo(row)
       policy = Assistant::PreviewPolicy.load(account_id: account_id, actor: actor)
       expected_revision = row[:policy_revision] || policy.revision
-      return store.complete(turn_id, row, Assistant::PreviewPolicy::SUPPRESSED) unless policy.eligible?(expected_revision)
+      enabled = policy.eligible?(expected_revision) && (!row[:photo] || policy.photo_enabled?)
+      return store.complete(turn_id, row, Assistant::PreviewPolicy::SUPPRESSED) unless enabled
 
       caption = row[:photo] ? photo&.fetch(:text).to_s : row.fetch(:text)
       message = row[:photo] ? caption.presence || 'Photo match' : caption
       result = Assistant::GroundedReply.new(account_id: account_id, actor: actor).call(
         message: message, customer_key: "preview-owner:#{actor_id}", conversation_key: conversation,
-        model_replies: policy.model_enabled? && !row[:photo], tailored_replies: true
+        model_replies: policy.model_enabled? && !row[:photo], tailored_replies: true, open_questions: !row[:photo]
       ) do |language|
         next unless row[:photo]
 

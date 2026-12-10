@@ -125,6 +125,13 @@ const setPreviewModelOverride = event => {
   settings.value.assistant_channel_overrides.test_chat = overrides;
 };
 
+const setPreviewPhotoMatching = event => {
+  settings.value.assistant_channel_overrides.test_chat = {
+    ...settings.value.assistant_channel_overrides.test_chat,
+    photo_matching: event.target.checked,
+  };
+};
+
 const saveSettings = () =>
   save(async (shop, isCurrent) => {
     const {
@@ -329,6 +336,14 @@ onBeforeUnmount(() => {
               ><input v-model="settings.assistant_enabled" type="checkbox" />
               {{ t('PLUGENT_SETUP.shopAssistant') }}</label
             >
+            <label>
+              <input
+                type="checkbox"
+                :checked="settings.assistant_channel_overrides.test_chat?.photo_matching !== false"
+                @change="setPreviewPhotoMatching"
+              />
+              {{ t('PLUGENT_SETUP.previewPhotoMatching') }}
+            </label>
             <label
               ><input
                 v-model="settings.model_written_replies"

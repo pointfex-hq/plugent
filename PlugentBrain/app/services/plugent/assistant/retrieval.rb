@@ -172,7 +172,7 @@ module Plugent::Assistant
     end
 
     def words_for_phrase(text)
-      text.scan(/[\p{L}\p{M}\p{N}]+/).map { |word| word.sub(/(?:ের|টার|টির|টা|টি|গুলো)\z/, '') }
+      text.scan(/[\p{L}\p{M}\p{N}]+/).map { |word| word.sub(/(?:-এর|ের|টার|টির|টা|টি|গুলোর|গুলো)\z/, '') }
     end
 
     def catalogue_facts(account_id, items)
@@ -187,8 +187,8 @@ module Plugent::Assistant
       end
     end
 
-    KNOWLEDGE_STOPWORDS = %w[what which does about would should could have please tell your you can cover with from will this again kobe
-                             bolben bolun ki ache ase hobe এবং অথবা আছে কি কিভাবে বলবেন সম্পর্কে আবার কবে].freeze
+    KNOWLEDGE_STOPWORDS = %w[what where which does about would should could have please tell your you can cover with from will this again kobe
+                             bolben bolun ki ache ase hobe way face facing should point direction দিকে মুখ এবং অথবা আছে কি কিভাবে বলবেন সম্পর্কে আবার কবে].freeze
 
     def knowledge_facts(account_id, term, lexical, item)
       scope = Plugent::KnowledgeEntry.where(account_id: account_id).published_for_reply.applicable_to(item)

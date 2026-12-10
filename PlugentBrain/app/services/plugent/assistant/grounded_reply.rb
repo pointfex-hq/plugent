@@ -170,6 +170,10 @@ module Plugent::Assistant
         return sales_reply(run, started, route, language, digit_style)
       end
       if forced
+        if %w[visit_fee repair_quote].include?(route[:intent]) && route[:query]
+          selected = service_price(route[:query], language)
+          return finish_fact(run, started, selected, route, language, digit_style, 'grounded') if selected.is_a?(Array)
+        end
         advice = open_advice(run, message, language)
         forced[2] = "#{ReplyTemplates.finish_sentence(forced[2], language)} #{advice}" if advice && route[:intent] == 'repair_quote'
         return complete(run, started, *forced)
@@ -220,7 +224,7 @@ module Plugent::Assistant
       text = Router.new.normalize(message)
       code = text[Router::SKU]
       remembered = trusted || {}
-      if code.nil? && text.match?(/\b(?:it|this|that|eta|oita|ager ta)\b|এইটা|এটা|ওটা|আগেরটা/i)
+      if code.nil? && text.match?(/\b(?:it|this|that|eta|oita|ager ta)\b|এইটা|এটা|ওটা|এটির|ওটির|ওইটার|ওই\s|আগেরটা/i)
         item_id = remembered[:item_id]
       end
       snapshot = @retrieval.offer(question: message, query: code, item_id: item_id, lexical: text)
@@ -282,7 +286,7 @@ module Plugent::Assistant
 
     def safety_reply(run, started, conversation_key)
       persisted = persist_safety_handoff(conversation_key)
-      run[:handoff] = { state: 'waiting_for_human', reason: 'safety_emergency' }
+      run[:handoff] = { state: 'waiting_for_human', reason: 'safety_emergency' } if persisted
       @logger.warn(JSON.generate(event: 'plugent_safety_event', run_id: run[:run_id], account_id: @account_id,
                                  reason: 'safety_emergency', waiting_state_available: persisted,
                                  source: GAS_EMERGENCY_SOURCE))
@@ -422,6 +426,12 @@ module Plugent::Assistant
       end
 
       complete(run, started, 'answer', 'grounded_sales', reply, refs)
+    end
+
+    def service_price(query, language)
+      snapshot = @retrieval.call(query: query)
+      services = snapshot.fetch(:catalogue).select { |item| item['kind'] == 'service' && item['price_mode'] == 'fixed' }
+      select_fact(snapshot.merge(catalogue: services), 'price', nil, nil, language)
     end
 
     def resolve(route, language)

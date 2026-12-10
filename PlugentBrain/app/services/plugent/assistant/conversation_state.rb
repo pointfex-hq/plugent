@@ -50,7 +50,8 @@ class Plugent::Assistant::ConversationState
     product, area, pair = @redis.mget(*keys)
     # A legacy item value contains just the item ID.
     item_id, variant_id = product.to_s.split(':', 2).map(&:to_i)
-    { item_id: item_id, variant_id: variant_id, remembered_area: area, item_ids: pair&.split(',')&.map(&:to_i) }.compact
+    { item_id: item_id, variant_id: variant_id, remembered_area: area,
+      pending_delivery_area: @redis.hexists(key, 'zone_question'), item_ids: pair&.split(',')&.map(&:to_i) }.compact
   end
 
   private

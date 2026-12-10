@@ -4,6 +4,7 @@ class Plugent::BusinessSetting < ApplicationRecord
   self.table_name = 'plugent.business_settings'
 
   ASSISTANT_FLAGS = %w[assistant_enabled model_written_replies].freeze
+  ASSISTANT_OVERRIDE_FLAGS = (ASSISTANT_FLAGS + %w[photo_matching]).freeze
   ASSISTANT_CHANNELS = %w[test_chat web facebook instagram].freeze
 
   belongs_to :account
@@ -31,6 +32,6 @@ class Plugent::BusinessSetting < ApplicationRecord
 
   def valid_channel_preferences?(channel, flags)
     ASSISTANT_CHANNELS.include?(channel) && flags.is_a?(Hash) &&
-      flags.all? { |flag, value| ASSISTANT_FLAGS.include?(flag) && [true, false].include?(value) }
+      flags.all? { |flag, value| ASSISTANT_OVERRIDE_FLAGS.include?(flag) && [true, false].include?(value) }
   end
 end
