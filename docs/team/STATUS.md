@@ -28,7 +28,7 @@ Rails now splits and screens Owner notes before the provider request and keeps o
 
 ## Phase 2 freeze
 
-Application candidate `92187e0` on `pramit/phase2-photo-acceptance`. Local evaluation passed 55/55 conversations and recorded all required human, payment and emergency handoffs. The ordinary regression passed 152/152. Rails passed 93 examples, Vue passed 8/8, and authenticated Owner Knowledge and Test Chat passed at 1440 and 360 px. The reserved run scored 42/48. Four Bangla booking cases, one Banglish service-price case and one English staff request missed the expected outcome. Phase 2 acceptance is open. [Commands and results](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze)
+Application candidate `92187e0` on `pramit/phase2-photo-acceptance`. Local evaluation passed 55/55 conversations and recorded all required human, payment and emergency handoffs. The ordinary regression passed 152/152. Rails passed 93 examples, Vue passed 8/8, and authenticated Owner Knowledge and Test Chat passed at 1440 and 360 px. The reserved run scored 42/48. Four Bangla booking cases, one Banglish service-price case and one English staff request missed the expected outcome. Commit `0a289be` covers those behaviors with six new regressions and an independent restricted-database probe. The production image export passed. Phase 2 acceptance still needs the teammate photo, language and target-host checks. [Commands and results](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze)
 
 ## Evidence and what remains
 

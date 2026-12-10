@@ -2,9 +2,10 @@
 
 ## Phase 2 freeze
 
+Booking, service-price and staff-request follow-up passed six newly worded regressions and a separate restricted-database probe. The reserved 42/48 score remains historical. [New evidence](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-reply-follow-up)
+
 | Open check | Evidence needed |
 | --- | --- |
-| Reserved outcome misses | Four Bangla booking requests, one Banglish service-price request and one English request for staff missed. Preserve the fixture and frozen result. Use new development cases for any follow-up. |
 | Independent language review | Review the 25 generated Bangla/Banglish samples and add new two-turn conversations. Record correctness, naturalness, clarification and handoff. |
 | Independent photo acceptance | Score 120 positives and 120 negatives at the frozen revision. At least 102 top-three hits, at most six false acceptances, and zero foreign, hidden, removed or ineligible results. |
 | Target host | Collect latency, memory and queue measurements for 100 turns across 50 concurrent conversations. Repeat deletion and backup restore on the deployed stack. |

@@ -1,6 +1,6 @@
 # ফেজ ২ · AI Sales Assistant ও Product Discovery
 
-**Current checkpoint.** The local candidate at `92187e0` passed the fresh fictional evaluation and the ordinary regression. The reserved run scored 42/48 and missed booking, service-price and staff requests. Phase 2 acceptance is open. [Current evidence](evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze) · [Open checks](../docs/team/OPEN_ISSUES.md#phase-2-freeze)
+**Current checkpoint.** The local candidate at `92187e0` passed the fresh fictional evaluation and the ordinary regression. The historical reserved run scored 42/48. Commit `0a289be` covered the booking, service-price and staff-request misses with new regression cases. Team photo, language and deployment acceptance remains open. [Current evidence](evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze) · [Open checks](../docs/team/OPEN_ISSUES.md#phase-2-freeze)
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 

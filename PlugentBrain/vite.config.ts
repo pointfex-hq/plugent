@@ -14,4 +14,7 @@ export default defineConfig({
     },
   },
   resolve: { alias: aliases },
+  ...(process.env.PLUGENT_ASSET_SOURCE_MAPS === 'false' && {
+    build: { sourcemap: false, reportCompressedSize: false },
+  }),
 });

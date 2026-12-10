@@ -55,6 +55,19 @@ Sanitize logs before sharing. Evidence lives in [Phase 1 progress](../../plan/ev
 For the 12 phone and abuse additions, copy the [fixture](../P2-03_REVIEW_ADDITIONS.jsonl) into the isolated runner and pass its path as "P203_ADDITIONS_FILE" and set "P203_RUN" to "review_additions". For the Owner preview walkthrough, use the [Test Chat setup and browser script](TEST_CHAT.md).
 
 
+## Production image
+
+Build from the repository root. This exporter stores the completed image without expanding the runtime snapshot on the build PC. Start the image on the staging host with space for its runtime snapshot. The default production build omits source maps. Add `--build-arg PLUGENT_ASSET_SOURCE_MAPS=true` when the deployment publishes them.
+
+```powershell
+$revision = git rev-parse HEAD
+$image = 'plugentbrain:phase2-final-local'
+docker build --build-arg "PLUGENT_REVISION=$revision" --output "type=image,name=$image,unpack=false" -f PlugentBrain/docker/Dockerfile PlugentBrain
+docker image save --output "$scratch/phase2-production.tar" $image
+```
+
+[Local image verification](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#production-image)
+
 ## Phase 2 teammate checks
 
 Use a synthetic stack and the frozen application revision from the [Phase 2 checkpoint](STATUS.md#phase-2-freeze). Run the commands from the repository root. Keep manifests, credentials, photos and results in a scratch directory outside Git. For a remote target, forward its isolated staging endpoint to a loopback port. Node 22 or later can run the HTTP probes.

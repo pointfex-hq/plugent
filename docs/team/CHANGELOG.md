@@ -258,3 +258,8 @@ Added deterministic intake splitting and privacy screening, the dated-offer look
 ## 92187e0 · 2026-12-10 · Phase 2 freeze
 
 Recognizes attached Bangla particles, reuses corrected sizes and courier areas, reads scoped service prices and searches policy bodies. Adds an Owner photo switch and global Test Chat kill switch. Photo cards recheck matched size, colour, variant stock and reference eligibility before display. [Local verification](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze)
+
+
+## Phase 2 reply and Docker follow-up
+
+`0a289be` recognizes Bangla booking requests and English staff requests, and quotes published service prices by name. Production Docker builds use the locked musl packages and omit source maps by default. The six new reply regressions and the production image export passed. [Verification and commands](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-reply-follow-up)

@@ -84,3 +84,22 @@ docker exec -w /tmp/tracked-source -e POSTGRES_DATABASE=plugent_quality_specs -e
 ```
 
 From `PlugentBrain`, run `pnpm exec vitest run app/javascript/dashboard/routes/dashboard/plugent` for the two Vue suites. The fresh summary command puts the 25 actual replies and scored JSON in the scratch directory. [Independent and target-host commands](../../../docs/team/HOW_TO_RUN.md#phase-2-teammate-checks)
+
+
+## Phase 2 reply follow-up
+
+Application commit `0a289be` resolves the three behaviors flagged by the historical reserved run. The six newly written examples failed before the fix and passed afterwards. Four Bangla booking cases exercised reserving a slot, requesting a serial, moving an appointment and arranging a repair visit. The other two cases exercised a Banglish named-service quote and an English request for support staff.
+
+A separate run with different wording passed all 11 restricted-database probe checks. It confirmed that booking and staff requests record the waiting state without a catalogue source, the named-service price comes from the current shop record and revision, and another shop cannot quote it. The ordinary suite stayed at 152/152, the focused Rails suite passed 99/99, and the 55-conversation local evaluation stayed at 55/55. There were zero critical flags or provider calls in the two scored suites. The reserved 42/48 result remains historical.
+
+Run the focused suite from `PlugentBrain` with `bundle exec rspec spec/services/plugent`. For the restricted database, run the existing open-question probe from the repository root.
+
+```powershell
+Get-Content -Raw -Encoding utf8 PlugentBrain/script/plugent_open_question_probe.rb |
+  docker exec -i -e POSTGRES_DATABASE=plugent_quality_stage -e REDIS_URL=redis://plugent-t1-redis:6379/4 -e GEMINI_API_KEY= -e GROQ_API_KEY= -e OPENAI_API_KEY= plugent-t1-review bundle exec rails runner -
+```
+
+
+### Production image
+
+The build uses the pinned Alpine-compatible gRPC 1.86.0 binary on this x86-64 host. A fresh dependency install passed the former native gRPC failure. Docker Vite builds omit source maps by default and limit esbuild concurrency. The production asset build passed in the image. The local image exporter exited zero with `unpack=false` after the default unpack exhausted D: space. An offline check of the Docker archive verified application revision `0a289be7a6f65d5d8e509b41a225de4af08f57a9`, the Alpine gRPC extension, 240 dashboard manifest entries and all 248 referenced files. Image startup on the target PC is part of its deployment rehearsal. [Build and export commands](../../../docs/team/HOW_TO_RUN.md#production-image)

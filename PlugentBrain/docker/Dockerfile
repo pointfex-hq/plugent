@@ -68,13 +68,10 @@ WORKDIR /app
 
 COPY Gemfile Gemfile.lock ./
 
-# natively compile grpc and protobuf to support alpine musl (dialogflow-docker workflow)
-# https://github.com/googleapis/google-cloud-ruby/issues/13306
+# Use the locked musl gems where available. Native build tools cover source-only dependencies.
 # adding xz as nokogiri was failing to build libxml
 # https://github.com/chatwoot/chatwoot/issues/4045
 RUN apk update && apk add --no-cache build-base musl ruby-full ruby-dev gcc make musl-dev openssl openssl-dev g++ linux-headers xz vips
-RUN bundle config set --local force_ruby_platform true
-ENV GRPC_RUBY_BUILD_PROCS=2 MAKEFLAGS="-j2"
 
 # Do not install development or test gems in production
 RUN if [ "$RAILS_ENV" = "production" ]; then \
@@ -93,9 +90,11 @@ RUN find bin docker/entrypoints -type f -exec sed -i 's/\r$//' {} + && chmod +x 
 RUN mkdir -p /app/log
 
 # generate production assets if production environment
-ARG PLUGENT_ASSET_NODE_OPTIONS
+ARG PLUGENT_ASSET_NODE_OPTIONS="--max-old-space-size=3072 --openssl-legacy-provider"
+ARG PLUGENT_ASSET_SOURCE_MAPS=false
 RUN --network=none if [ "$RAILS_ENV" = "production" ]; then \
   NODE_OPTIONS="${PLUGENT_ASSET_NODE_OPTIONS:-$NODE_OPTIONS}" SECRET_KEY_BASE=precompile_placeholder \
+  GOMAXPROCS=2 PLUGENT_ASSET_SOURCE_MAPS="$PLUGENT_ASSET_SOURCE_MAPS" \
   RAILS_LOG_TO_STDOUT=enabled bundle exec rake assets:precompile \
   && rm -rf spec tests node_modules tmp/cache; \
   fi
@@ -124,9 +123,6 @@ ENV EXECJS_RUNTIME ${EXECJS_RUNTIME}
 
 ARG RAILS_SERVE_STATIC_FILES=true
 ENV RAILS_SERVE_STATIC_FILES ${RAILS_SERVE_STATIC_FILES}
-
-ARG BUNDLE_FORCE_RUBY_PLATFORM=1
-ENV BUNDLE_FORCE_RUBY_PLATFORM ${BUNDLE_FORCE_RUBY_PLATFORM}
 
 ARG RAILS_ENV=production
 ENV RAILS_ENV ${RAILS_ENV}
