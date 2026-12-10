@@ -103,3 +103,6 @@ Get-Content -Raw -Encoding utf8 PlugentBrain/script/plugent_open_question_probe.
 ### Production image
 
 The build uses the pinned Alpine-compatible gRPC 1.86.0 binary on this x86-64 host. A fresh dependency install passed the former native gRPC failure. Docker Vite builds omit source maps by default and limit esbuild concurrency. The production asset build passed in the image. The local image exporter exited zero with `unpack=false` after the default unpack exhausted D: space. An offline check of the Docker archive verified application revision `0a289be7a6f65d5d8e509b41a225de4af08f57a9`, the Alpine gRPC extension, 240 dashboard manifest entries and all 248 referenced files. Image startup on the target PC is part of its deployment rehearsal. [Build and export commands](../../../docs/team/HOW_TO_RUN.md#production-image)
+
+
+With disposable caches cleared, a standard `docker build` of `9372c6a` completed and unpacked `plugentbrain:phase2-final-local`. A read-only, network-disabled container returned the exact revision, loaded gRPC `1.86.0 x86_64-linux-musl` and Nokogiri `1.19.5`, and verified the 240-entry dashboard manifest and 248 referenced files. The remaining Phase 2 checks use the team's independent images, Bangla/Banglish review, and target-host deployment. [Teammate checks](../../../docs/team/HOW_TO_RUN.md#phase-2-teammate-checks)

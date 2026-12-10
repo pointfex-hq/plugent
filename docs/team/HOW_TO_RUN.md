@@ -57,13 +57,12 @@ For the 12 phone and abuse additions, copy the [fixture](../P2-03_REVIEW_ADDITIO
 
 ## Production image
 
-Build from the repository root. This exporter stores the completed image without expanding the runtime snapshot on the build PC. Start the image on the staging host with space for its runtime snapshot. The default production build omits source maps. Add `--build-arg PLUGENT_ASSET_SOURCE_MAPS=true` when the deployment publishes them.
+Build from the repository root. If space for local unpacking is limited, use `--output "type=image,name=$image,unpack=false"` in place of `-t $image` and load the image on the target host. The default production build omits source maps. Add `--build-arg PLUGENT_ASSET_SOURCE_MAPS=true` when the deployment publishes them.
 
 ```powershell
 $revision = git rev-parse HEAD
 $image = 'plugentbrain:phase2-final-local'
-docker build --build-arg "PLUGENT_REVISION=$revision" --output "type=image,name=$image,unpack=false" -f PlugentBrain/docker/Dockerfile PlugentBrain
-docker image save --output "$scratch/phase2-production.tar" $image
+docker build --build-arg "PLUGENT_REVISION=$revision" -f PlugentBrain/docker/Dockerfile -t $image PlugentBrain
 ```
 
 [Local image verification](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#production-image)
