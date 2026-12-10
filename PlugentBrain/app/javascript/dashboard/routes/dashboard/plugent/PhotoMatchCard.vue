@@ -60,7 +60,7 @@ watch(
       v-if="card.price_bdt !== null"
       class="text-base font-semibold tabular-nums text-n-slate-12"
     >
-      ৳{{ card.price_bdt }}
+      {{ t('PLUGENT_TEST_CHAT.price', { amount: card.price_bdt }) }}
     </p>
     <p v-if="card.stock !== null" class="text-sm">
       {{ t('PLUGENT_TEST_CHAT.stock', { count: card.stock }) }}

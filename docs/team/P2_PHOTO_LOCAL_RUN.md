@@ -19,6 +19,8 @@ When upgrading photo matching, rebuild the encoder image before starting the mat
 
 Photo payloads and their captions expire after five minutes. Set `PLUGENT_PREVIEW_PHOTO_REDIS_URL` to a separate internal Redis service with snapshotting and AOF disabled. The local Compose override starts this service with a temporary filesystem and no published port. Rails rejects photo payload storage when that endpoint is absent, points at the queue host and port, or reports persistence enabled. The worker deletes the payload when it claims a turn; cancellation also deletes the pending payload. The durable queue store contains only preview metadata.
 
+The photo override also mounts Rails and Sidekiq `/tmp` on bounded memory-backed storage (128 MiB per container), so multipart upload scratch files do not use the container's writable disk layer. Temporary preview conversation metadata expires after 30 minutes; live conversation takeover state still requires an explicit transition.
+
 Exclude the volatile service from all backup jobs. On recovery, start it empty if it was lost. A restored queued turn with missing payload requests another photo or a name/SKU. Before accepting real buyer data, the deployment owner must verify this backup policy and retire any legacy queue backups that may contain encrypted inline photo bytes from older revisions. The runtime no longer decrypts legacy inline payloads. Keep pilot data fictional.
 
 ## Rehearse the seven-day deletion rule before using real buyer photos

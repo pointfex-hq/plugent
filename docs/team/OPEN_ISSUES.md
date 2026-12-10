@@ -1,5 +1,7 @@
 # Open issues
 
+December 11 local audit: preview metadata retention, premature UI timeout, photo scratch storage, login-throttled acceptance setup, caption-contaminated visual scoring and blocking frontend lint findings were fixed and verified locally. The remaining independent acceptance inputs are recorded separately. [Bug ledger, commands and results](PHASE2_LOCAL_AUDIT.md)
+
 ## Phase 2 freeze
 
 Booking, service-price and staff-request follow-up passed six newly worded regressions and a separate restricted-database probe. The reserved 42/48 score remains historical. [New evidence](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-reply-follow-up)

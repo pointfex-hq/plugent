@@ -10,7 +10,7 @@
     "reset": "New chat",
     "message": "Test message",
     "send": "Send test message",
-    "wait": "Checking shop information\u2026",
+    "wait": "Checking shop information…",
     "error": "This reply is unavailable. Try again.",
     "owner": "Only the shop owner can use Test Chat.",
     "sources": "What this reply used",
@@ -24,6 +24,7 @@
     "stock": "In stock: {count}",
     "reference": "Catalogue photo",
     "choose": "Ask about this product",
-    "askPrice": "What is the price of {product}?"
+    "askPrice": "What is the price of {product}?",
+    "price": "৳{amount}"
   }
 }

@@ -275,24 +275,26 @@ onBeforeUnmount(() => {
           class="grid gap-3 sm:grid-cols-2"
         >
           <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.name')
-            }}<input
+            >{{ t('PLUGENT_DETAILS.name') }}
+            <input
               v-model="draft.name"
               :class="inputClass"
               maxlength="255"
               required
-          /></label>
+            />
+          </label>
           <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.sku')
-            }}<input v-model="draft.sku" :class="inputClass" maxlength="80"
-          /></label>
+            >{{ t('PLUGENT_DETAILS.sku') }}
+            <input v-model="draft.sku" :class="inputClass" maxlength="80" />
+          </label>
           <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.category')
-            }}<input
+            >{{ t('PLUGENT_DETAILS.category') }}
+            <input
               v-model="draft.category"
               :class="inputClass"
               maxlength="100"
-          /></label>
+            />
+          </label>
           <label class="grid gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.status') }}
             <select v-model="draft.status" :class="inputClass">
@@ -345,17 +347,18 @@ onBeforeUnmount(() => {
             class="grid gap-2 sm:col-span-2 sm:grid-cols-2"
           >
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-              >{{ t('PLUGENT_DETAILS.fieldName')
-              }}<input
+              >{{ t('PLUGENT_DETAILS.fieldName') }}
+              <input
                 v-model="row.key"
                 :class="inputClass"
                 pattern="[a-z][a-z0-9_]{0,39}"
                 required
-            /></label>
+              />
+            </label>
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-              >{{ t('PLUGENT_DETAILS.fieldValue')
-              }}<input v-model="row.value" :class="inputClass" maxlength="500"
-            /></label>
+              >{{ t('PLUGENT_DETAILS.fieldValue') }}
+              <input v-model="row.value" :class="inputClass" maxlength="500" />
+            </label>
             <Button
               v-if="isAdmin"
               class="min-h-11"
@@ -433,21 +436,23 @@ onBeforeUnmount(() => {
             class="grid gap-2 sm:grid-cols-2"
           >
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-              >{{ t('PLUGENT_DETAILS.option')
-              }}<input
+              >{{ t('PLUGENT_DETAILS.option') }}
+              <input
                 v-model="option.key"
                 :class="inputClass"
                 pattern="[a-z][a-z0-9_]{0,39}"
                 required
-            /></label>
+              />
+            </label>
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-              >{{ t('PLUGENT_DETAILS.optionValue')
-              }}<input
+              >{{ t('PLUGENT_DETAILS.optionValue') }}
+              <input
                 v-model="option.value"
                 :class="inputClass"
                 maxlength="80"
                 required
-            /></label>
+              />
+            </label>
             <Button
               v-if="variant.options.length > 1"
               class="min-h-11"
@@ -459,21 +464,23 @@ onBeforeUnmount(() => {
           </div>
           <div class="grid gap-2 sm:grid-cols-2">
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-              >{{ t('PLUGENT_DETAILS.variantPrice')
-              }}<input
+              >{{ t('PLUGENT_DETAILS.variantPrice') }}
+              <input
                 v-model="variant.price_bdt"
                 :class="inputClass"
                 inputmode="decimal"
                 pattern="[0-9]{1,10}([.][0-9]{1,2})?"
-            /></label>
+              />
+            </label>
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-              >{{ t('PLUGENT_DETAILS.variantStock')
-              }}<input
+              >{{ t('PLUGENT_DETAILS.variantStock') }}
+              <input
                 v-model="variant.stock"
                 :class="inputClass"
                 inputmode="numeric"
                 pattern="[0-9]{1,10}"
-            /></label>
+              />
+            </label>
           </div>
           <div class="flex flex-wrap gap-2">
             <Button

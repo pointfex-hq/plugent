@@ -77,6 +77,10 @@ Set up two fictional shops with the local encoder and approved references using 
 
 Use a scratch directory such as `$scratch = Join-Path $env:TEMP 'plugent-team-review'` and save the private inputs there. The Owners file maps reviewer-chosen names to an `accountId`, fictional `email` ending in `.invalid` or `.test`, and private `password`. The manifest uses this structure. A negative case has an empty `expected` list. `eligibleByOwner` is the complete current allowlist of visible candidates for each shop. `file` is relative to the manifest directory.
 
+Visual acceptance cases must be caption-free. The runner rejects nonempty captions because a caption containing a verified SKU can bypass image inference. Record SKU and caption lookup checks separately from visual recall.
+
+The acceptance runner requires exactly 120 positive and 120 negative cases before logging in or uploading anything. Incomplete/unbalanced sets and failed scoring return a nonzero process exit. Use the [acceptance packet](../../plan/phase-2-acceptance/README.md) to freeze the committed image and record reviewer decisions.
+
 ```json
 {
   "eligibleByOwner": {"clothing": ["COAT-021"], "shoes": ["SHOE-031"]},
@@ -102,6 +106,8 @@ Run the fictional evaluation and summary commands in the [freeze evidence](../..
 ### Target latency, memory, deletion and restore
 
 Prepare 50 distinct fictional Owner accounts across at least two shops, each able to preview a visible SKU. Put their `sku` and numeric `expectedPrice` string in the same Owners file shape. Use different verified prices for the same SKU across shops so the test detects a wrong-shop answer. Run the preview worker normally. Record the tested revision, machine specs and service container names.
+
+Authentication happens before latency measurement. The runner honors the login endpoint's `Retry-After` response and bounds retries. With the default five logins per IP per five minutes, a cold 50-Owner setup can take about 45 minutes before measurement begins. Keep the normal authentication protections enabled. A malformed or repeatedly throttled login fails the run visibly.
 
 ```powershell
 $runner = 'plan/evidence/phase2-answer-quality/runners/verify-preview.cjs'

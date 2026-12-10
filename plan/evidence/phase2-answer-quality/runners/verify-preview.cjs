@@ -12,19 +12,32 @@ async function request(path, options, expected) {
   const response = await fetch(new URL(path, baseUrl), {
     ...options, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
   });
-  if (response.status !== expected) throw new Error(path + ' returned HTTP ' + response.status);
+  const statuses = Array.isArray(expected) ? expected : [expected];
+  if (!statuses.includes(response.status)) throw new Error(path + ' returned HTTP ' + response.status);
   return response;
 }
 
 async function authenticate(owner) {
   if (!owner.email.endsWith('.invalid') && !owner.email.endsWith('.test')) throw new Error('Use a fictional Owner login');
-  const response = await request('/auth/sign_in', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: owner.email, password: owner.password }),
-  }, 200);
-  const headers = Object.fromEntries(['uid', 'client', 'access-token', 'token-type'].map(key => [key, response.headers.get(key)]));
-  if (!headers['access-token'] || !Number.isSafeInteger(owner.accountId)) throw new Error('Expected an authenticated fictional Owner');
-  return { headers, path: '/api/v1/accounts/' + owner.accountId + '/plugent/test_chat/turns' };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const response = await request('/auth/sign_in', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: owner.email, password: owner.password }),
+    }, [200, 429]);
+    if (response.status === 429) {
+      const retry = response.headers.get('retry-after');
+      if (attempt === 2 || !/^\d{1,3}$/.test(retry ?? '') || Number(retry) > 900) {
+        throw new Error('Login throttled; wait for the rate limit before retrying the acceptance run');
+      }
+      console.error(JSON.stringify({ event: 'login_rate_limit', retryAfterSeconds: Number(retry) }));
+      await response.body?.cancel();
+      await delay(Number(retry) * 1000 + 250);
+      continue;
+    }
+    const headers = Object.fromEntries(['uid', 'client', 'access-token', 'token-type'].map(key => [key, response.headers.get(key)]));
+    if (!headers['access-token'] || !Number.isSafeInteger(owner.accountId)) throw new Error('Expected an authenticated fictional Owner');
+    return { headers, path: '/api/v1/accounts/' + owner.accountId + '/plugent/test_chat/turns' };
+  }
 }
 
 async function turn(owner, text, photoPath, previewSession) {
@@ -76,15 +89,25 @@ async function scorePhotos(owners) {
   if (!Array.isArray(cases) || !cases.length || new Set(cases.map(row => row.id)).size !== cases.length) {
     throw new Error('Photo manifest requires unique case IDs');
   }
+  for (const row of cases) {
+    const eligible = manifest.eligibleByOwner[row.owner];
+    if (!owners[row.owner] || !Array.isArray(eligible) || !Array.isArray(row.expected) || row.expected.some(sku => !eligible.includes(sku))) {
+      throw new Error('Unknown Owner or invalid eligibility for ' + row.id);
+    }
+    if (row.caption != null && (typeof row.caption !== 'string' || row.caption.trim())) {
+      throw new Error('Visual photo acceptance requires caption-free cases; score SKU or caption lookup separately');
+    }
+  }
+  const positiveCount = cases.filter(row => row.expected.length > 0).length;
+  if (cases.length !== 240 || positiveCount !== 120) {
+    throw new Error('Photo acceptance requires exactly 120 positive and 120 negative cases');
+  }
   const gapMs = manifest.intervalMs ?? 12_500;
   if (!Number.isSafeInteger(gapMs) || gapMs < 0) throw new Error('Photo interval must be a nonnegative integer');
   const signed = new Map();
   const rows = [];
   for (const row of cases) {
     const eligible = manifest.eligibleByOwner[row.owner];
-    if (!owners[row.owner] || !Array.isArray(eligible) || !Array.isArray(row.expected) || row.expected.some(sku => !eligible.includes(sku))) {
-      throw new Error('Unknown Owner or invalid eligibility for ' + row.id);
-    }
     if (!signed.has(row.owner)) signed.set(row.owner, await authenticate(owners[row.owner]));
     const result = await turn(signed.get(row.owner), row.caption ?? '', resolve(dirname(manifestPath), row.file));
     if (!['photo_candidates', 'photo_no_match'].includes(result.reason_code)) {
@@ -113,7 +136,7 @@ async function scorePhotos(owners) {
     recallInterval: positives.length ? wilson(found, positives.length) : null,
     falseAcceptanceInterval: negatives.length ? wilson(accepted, negatives.length) : null,
     p50Ms: percentile(times, 0.50), p95Ms: percentile(times, 0.95), pass }));
-  if (invalid || (ready && !pass)) process.exitCode = 1;
+  if (!pass) process.exitCode = 1;
 }
 
 async function measureHost(owners) {

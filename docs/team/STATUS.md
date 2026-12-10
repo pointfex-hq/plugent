@@ -32,6 +32,8 @@ Application candidate `92187e0` on `pramit/phase2-photo-acceptance`. Local evalu
 
 ## Evidence and what remains
 
+December 11 local follow-up on `naim/local-phase2-setup-20261211`: reproduced 152 ordinary cases, 55 development conversations, 103 focused Rails examples, 12 Vue tests and 32 restricted-role probe checks. Normal Sidekiq completed 100/100 turns across 50 local conversations. Preview lifecycle, polling, photo scratch storage and acceptance-runner fixes are locally verified. Independent photo/language review and deployment-host acceptance remain open. [Full local audit and bug ledger](PHASE2_LOCAL_AUDIT.md)
+
 | Feature | Proven scope and revisions | Remaining test or decision |
 | --- | --- | --- |
 | Phase 1 catalogue and isolation | Local create/list and tenant checks at `298bfec`, `ffc40f3`, `ab104dc`. Details, private images, variants, setup templates and Bangla CSV at `8c7012b`, `55e6296`. Local desktop, 360 px and restore at `81e4de8`. Teammate’s connected browser walkthrough passed on `c0f41cc`. | Collect named contract approvals, run the integrated staging walkthrough, and record the accepted integration SHA. [Phase 1 evidence](../../plan/evidence/phase1-progress.md) |

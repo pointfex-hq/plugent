@@ -5,10 +5,13 @@ class Plugent::Assistant::ConversationState
 
   APPLY = <<~LUA
     local waiting = redis.call('HGET', KEYS[1], 'reason')
-    if waiting then return {0, waiting} end
+    if waiting then
+      if ARGV[3] == '1' then redis.call('EXPIRE', KEYS[1], ARGV[2]) end
+      return {0, waiting}
+    end
     if ARGV[1] ~= '' then redis.call('HSET', KEYS[1], 'reason', ARGV[1]) end
     for index = 2, #KEYS do
-      local value = ARGV[index + 1]
+      local value = ARGV[index + 2]
       if value == '' then
         redis.call('DEL', KEYS[index])
       else
@@ -16,7 +19,14 @@ class Plugent::Assistant::ConversationState
       end
     end
     local first = redis.call('HSETNX', KEYS[1], 'disclosed', 'yes')
+    if ARGV[3] == '1' then redis.call('EXPIRE', KEYS[1], ARGV[2]) end
     return {first, ''}
+  LUA
+
+  ZONE_QUESTION = <<~LUA
+    local first = redis.call('HSETNX', KEYS[1], 'zone_question', 'yes')
+    if ARGV[1] == '1' then redis.call('EXPIRE', KEYS[1], ARGV[2]) end
+    return first
   LUA
 
   def initialize(redis: Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence))
@@ -27,7 +37,8 @@ class Plugent::Assistant::ConversationState
     key = redis_key(account_id, conversation_key)
     updates = { item: context[:product]&.compact&.join(':'), pair: context[:pair]&.join(','), area: context[:delivery_area] }.compact
     keys = [key, *updates.keys.map { |field| "#{key}:#{field}" }]
-    first, waiting_reason = @redis.eval(APPLY, keys: keys, argv: [handoff_reason.to_s, CONTEXT_TTL, *updates.values])
+    preview = conversation_key.start_with?('preview:') ? 1 : 0
+    first, waiting_reason = @redis.eval(APPLY, keys: keys, argv: [handoff_reason.to_s, CONTEXT_TTL, preview, *updates.values])
     { first: first == 1, waiting_reason: waiting_reason.presence }
   end
 
@@ -36,7 +47,8 @@ class Plugent::Assistant::ConversationState
   end
 
   def first_zone_question?(account_id, conversation_key)
-    @redis.hsetnx(redis_key(account_id, conversation_key), 'zone_question', 'yes')
+    preview = conversation_key.start_with?('preview:') ? 1 : 0
+    @redis.eval(ZONE_QUESTION, keys: [redis_key(account_id, conversation_key)], argv: [preview, CONTEXT_TTL]) == 1
   end
 
   def clear_zone_question(account_id, conversation_key)

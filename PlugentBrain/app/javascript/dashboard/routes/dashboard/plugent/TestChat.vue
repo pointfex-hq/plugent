@@ -12,6 +12,7 @@ import TestChatHandoff from './TestChatHandoff.vue';
 import PhotoMatchCard from './PhotoMatchCard.vue';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { workspaceFieldClass, workspaceFileClass } from './workspaceStyles';
+import { pollPreviewTurn } from './previewPolling';
 
 const { accountId } = useAccount();
 const { isAdmin } = useAdmin();
@@ -130,16 +131,14 @@ async function send() {
     if (version !== generation) return;
     let turn = result.data.data;
     session = turn.preview_session_id;
-    for (let check = 0; check < 48; check += 1) {
-      if (turn.status === 'completed' || turn.status === 'failed') break;
-      await new Promise(resolve => setTimeout(resolve, 500));
-      if (version !== generation) return;
-      const response = await getWorkspace(shop, `${path}/${turn.turn_id}`, {
-        signal,
-      });
-      if (version !== generation) return;
-      turn = response.data.data;
-    }
+    turn = await pollPreviewTurn(turn, {
+      isCurrent: () => version === generation,
+      readTurn: async id => {
+        const response = await getWorkspace(shop, `${path}/${id}`, { signal });
+        return response.data.data;
+      },
+    });
+    if (!turn || version !== generation) return;
     if (turn.status !== 'completed') throw new Error('preview');
     turns.value.push({
       message: message || t('PLUGENT_TEST_CHAT.photo'),

@@ -14,10 +14,14 @@ services:
     volumes:
       - photo_model:/model:ro
   rails:
+    tmpfs:
+      - /tmp:size=128m,mode=1777
     environment:
       PLUGENT_PHOTO_ENCODER_URL: http://encoder:8090/embed
       PLUGENT_PREVIEW_PHOTO_REDIS_URL: redis://preview-photos:6379/0
   sidekiq:
+    tmpfs:
+      - /tmp:size=128m,mode=1777
     environment:
       PLUGENT_PHOTO_ENCODER_URL: http://encoder:8090/embed
       PLUGENT_PREVIEW_PHOTO_REDIS_URL: redis://preview-photos:6379/0
