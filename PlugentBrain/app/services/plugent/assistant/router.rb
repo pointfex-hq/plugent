@@ -9,7 +9,7 @@ module Plugent::Assistant
     FAQ = {
       /open(?:ing)?|hours|closing|friday|খোলা|খোলেন|bondho|kholen|khole|খোলে/i => 'opening',
       /\bcod\b|cash on delivery|ক্যাশ অন ডেলিভারি|payment method|\b(?:advance (?:payment|dite)|pay in advance)\b/i => 'payment',
-      /exchange|\breturn\b|বদল|ফেরত নেন|চেঞ্জ করা/i => 'return',
+      /exchange|\breturn\b|\brefund\s+policy\b|রিফান্ড\s+নীতি|বদল|ফেরত নেন|চেঞ্জ করা/i => 'return',
       /first.time.*discount|discount.*first.time/i => 'discount',
       /\bwarrant(?:y|ies)\b|ওয়ারেন্টি|ওয়ারেন্টি|গ্যারান্টি/i => 'warranty',
       /\b(?:repair|installation|technician)\b.{0,35}\b(?:coverage|service area)\b|(?:মেরামত|সার্ভিস).{0,30}(?:কোন এলাকা|কোন এলাকায়)/i => 'service coverage'
@@ -105,7 +105,10 @@ module Plugent::Assistant
         area = context[:verified_area] || mapped_area(text, remembered: context[:remembered_area])
         return { intent: 'delivery', zone_alias: area } if area || !faq
       end
-      return { intent: 'faq', query: faq, current_hours: faq == 'opening' && text.match?(/open now|still open|currently open|আজকে|আজ |এখন|খোলা আছে/i) } if faq
+      if faq
+        return { intent: 'faq', query: faq, item_id: sku ? nil : item, scope_sku: sku,
+                 current_hours: faq == 'opening' && text.match?(/open now|still open|currently open|আজকে|আজ |এখন|খোলা আছে/i) }
+      end
 
       size = text.match(VARIANT)&.captures&.compact&.first
       size ||= 'm' if text.match?(/এম\s+সাইজ/)

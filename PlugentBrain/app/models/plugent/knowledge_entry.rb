@@ -5,7 +5,37 @@ class Plugent::KnowledgeEntry < ApplicationRecord
   KINDS = %w[faq policy hours delivery other].freeze
 
   belongs_to :account
+  belongs_to :catalogue_item, class_name: 'Plugent::CatalogueItem', optional: true
+
+  normalizes :category, with: ->(value) { value.unicode_normalize(:nfkc).squish.downcase.presence }
   validates :kind, inclusion: { in: KINDS }
   validates :title, presence: true, length: { maximum: 200 }
   validates :body, presence: true, length: { maximum: 8_000 }
+  validates :category, length: { maximum: 100 }, allow_nil: true
+  validates :expires_at, presence: true, if: :timed_offer?
+  validates :category, absence: true, if: :catalogue_item_id?
+  validate :catalogue_item_belongs_to_shop, if: :catalogue_item_id?
+
+  # The legacy active flag is the publication state. Existing active entries remain published.
+  scope :published_for_reply, lambda {
+    where(active: true, private_entry: false).where(arel_table[:expires_at].eq(nil).or(arel_table[:expires_at].gt(Time.current)))
+  }
+
+  def self.applicable_to(item)
+    shop_wide = where(catalogue_item_id: nil, category: nil)
+    return shop_wide unless item
+
+    eligible = shop_wide.or(where(catalogue_item_id: item.id))
+    return eligible if item.category.blank?
+
+    eligible.or(where(catalogue_item_id: nil, category: item.category))
+  end
+
+  private
+
+  def catalogue_item_belongs_to_shop
+    return if Plugent::CatalogueItem.where(account_id: account_id).where.not(status: 'archived').exists?(catalogue_item_id)
+
+    errors.add(:catalogue_item_id, :invalid)
+  end
 end

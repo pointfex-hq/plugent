@@ -12,14 +12,19 @@ module Plugent::Assistant
       @actor = actor
     end
 
-    def call(query: nil, item_id: nil, lexical: nil)
+    def call(query: nil, item_id: nil, lexical: nil, scope_sku: nil)
       validate_input!(query, item_id)
+      validate_input!(scope_sku, nil) if scope_sku
       term = query.to_s.unicode_normalize(:nfkc).strip
       Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) do |account|
-        items = matching_items(account.id, term, item_id, lexical)
+        items = if scope_sku
+                  Plugent::CatalogueItem.where(account_id: account.id, status: 'visible', normalized_sku: scope_sku).limit(1).to_a
+                else
+                  matching_items(account.id, term, item_id, lexical)
+                end
         {
           catalogue: catalogue_facts(account.id, items),
-          knowledge: knowledge_facts(account.id, term),
+          knowledge: knowledge_facts(account.id, term, lexical, items.one? ? items.first : nil),
           delivery: delivery_facts(account.id)
         }
       end
@@ -161,13 +166,54 @@ module Plugent::Assistant
       end
     end
 
-    def knowledge_facts(account_id, term)
-      return [] if term.empty?
+    KNOWLEDGE_STOPWORDS = %w[what which does about would should could have please tell your you can cover with from will this again kobe
+                             bolben bolun ki ache ase hobe এবং অথবা আছে কি কিভাবে বলবেন সম্পর্কে আবার কবে].freeze
 
-      table = Plugent::KnowledgeEntry.arel_table
-      Plugent::KnowledgeEntry.where(account_id: account_id, active: true)
-                             .where(contains(table[:title], term))
-                             .order(:id).limit(LIMIT).map { |entry| entry.slice(:id, :revision, :kind, :title, :body) }
+    def knowledge_facts(account_id, term, lexical, item)
+      scope = Plugent::KnowledgeEntry.where(account_id: account_id).published_for_reply.applicable_to(item)
+      ranked_knowledge(scope, item, term, lexical).map { |entry| entry.slice(:id, :revision, :kind, :title, :body) }
+    end
+
+    def title_matches(scope, term)
+      scope.where(contains(normalized_knowledge_text(scope.arel_table[:title]), term)) if term.present?
+    end
+
+    def title_and_body_matches(scope, text)
+      return if text.blank?
+
+      words = words_for_phrase(Router.new.normalize(text)).uniq - KNOWLEDGE_STOPWORDS
+      words = words.select { |word| word.length >= 3 }
+      return if words.empty? || words.size > 8
+
+      table = scope.arel_table
+      words.reduce(scope) do |relation, word|
+        relation.where(contains(normalized_knowledge_text(table[:title]), word).or(contains(normalized_knowledge_text(table[:body]), word)))
+      end
+    end
+
+    def normalized_knowledge_text(column)
+      normalized = Arel::Nodes::NamedFunction.new('normalize', [column])
+      Arel::Nodes::NamedFunction.new('translate', [normalized, Arel::Nodes.build_quoted('০১২৩৪৫৬৭৮৯'), Arel::Nodes.build_quoted('0123456789')])
+    end
+
+    def ranked_knowledge(scope, item, term, lexical)
+      tiers = [scope]
+      if item
+        tiers = [scope.where(catalogue_item_id: item.id), scope.where.not(category: nil), scope.where(catalogue_item_id: nil, category: nil)]
+      end
+
+      tiers.each do |tier|
+        rows = knowledge_matches(tier, term, lexical)
+        return rows if rows.any?
+      end
+      []
+    end
+
+    def knowledge_matches(scope, term, lexical)
+      titles = title_matches(scope, term)&.order(:id)&.limit(LIMIT)&.to_a
+      return titles if titles.present?
+
+      title_and_body_matches(scope, term.presence || lexical)&.order(:id)&.limit(LIMIT)&.to_a || []
     end
 
     def delivery_facts(account_id)

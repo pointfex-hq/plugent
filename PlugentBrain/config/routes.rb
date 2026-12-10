@@ -64,6 +64,7 @@ Rails.application.routes.draw do
             resource :setup, only: [:show, :update], controller: 'setup'
             get 'templates', to: 'setup#templates'
             resource :settings, only: [:show, :update], controller: 'settings'
+            post 'knowledge/suggestions', to: 'knowledge#suggestions'
             resources :knowledge, only: [:index, :create, :update], controller: 'knowledge'
             get 'catalogue/import/template', to: 'catalogue_imports#template'
             get 'catalogue/import/preview/:id', to: 'catalogue_imports#show'

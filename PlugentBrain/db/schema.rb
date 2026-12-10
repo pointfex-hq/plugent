@@ -1960,6 +1960,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_101347) do
   PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)
   PlugentImportRetentionV1.install(connection)
   PlugentCataloguePhotoSchemaV1.install(connection)
+  require_relative 'plugent/knowledge_publication_schema_v1'
+  PlugentKnowledgePublicationSchemaV1.install(connection)
   require_relative 'plugent/assistant_preferences_schema_v1'
   PlugentAssistantPreferencesSchemaV1.install(connection)
 end

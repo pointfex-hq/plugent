@@ -1,5 +1,7 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
+import KnowledgeIntake from './KnowledgeIntake.vue';
+import { knowledgeFields } from './knowledgeIntake';
 import { usePlugentLocale } from './usePlugentLocale';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
@@ -21,7 +23,17 @@ const errorMessage = ref('');
 const saved = ref(false);
 const loading = ref(true);
 const working = ref(false);
-const emptyEntry = () => ({ kind: 'faq', title: '', body: '', active: true });
+const emptyEntry = () => ({
+  kind: 'faq',
+  title: '',
+  body: '',
+  active: true,
+  private_entry: false,
+  timed_offer: false,
+  expires_at: '',
+  category: '',
+  catalogue_item_id: null,
+});
 const entry = ref(emptyEntry());
 let generation = 0;
 
@@ -127,9 +139,10 @@ const saveSettings = () =>
     if (isCurrent()) settings.value = data.data;
   });
 
-const saveEntry = () =>
+const persistEntry = (record, onSaved) =>
   save(async (shop, isCurrent) => {
-    const { id, ...fields } = entry.value;
+    const { id, ...attributes } = record;
+    const fields = knowledgeFields(attributes);
     const { data } = id
       ? await updateWorkspace(shop, `knowledge/${id}`, fields)
       : await createWorkspaceRecord(shop, 'knowledge', fields);
@@ -137,8 +150,23 @@ const saveEntry = () =>
     entries.value = id
       ? entries.value.map(item => (item.id === id ? data.data : item))
       : [...entries.value, data.data];
+    onSaved();
+  });
+
+const saveEntry = () =>
+  persistEntry(entry.value, () => {
     entry.value = emptyEntry();
   });
+const editEntry = item => {
+  const expires = item.expires_at && new Date(item.expires_at);
+  const local =
+    expires &&
+    new Date(expires.getTime() - expires.getTimezoneOffset() * 60000);
+  entry.value = {
+    ...item,
+    expires_at: local ? local.toISOString().slice(0, 16) : '',
+  };
+};
 
 const loadMore = () =>
   save(async (shop, isCurrent) => {
@@ -350,6 +378,12 @@ onBeforeUnmount(() => {
             :to="accountScopedRoute('plugent_catalogue')"
             >{{ t('PLUGENT_SETUP.openCatalogue') }}</RouterLink
           >
+          <KnowledgeIntake
+            :key="accountId"
+            :account-id="accountId"
+            :working="working"
+            @publish="persistEntry"
+          />
           <form class="grid gap-4" @submit.prevent="saveEntry">
             <label class="grid gap-1">
               {{ t('PLUGENT_SETUP.entryKind') }}
@@ -383,6 +417,42 @@ onBeforeUnmount(() => {
             <label class="flex items-center gap-2">
               <input v-model="entry.active" type="checkbox" />
               {{ t('PLUGENT_SETUP.active') }}
+            </label>
+            <label
+              ><input v-model="entry.private_entry" type="checkbox" />
+              {{ t('PLUGENT_SETUP.privateEntry') }}</label
+            >
+            <label
+              ><input v-model="entry.timed_offer" type="checkbox" />
+              {{ t('PLUGENT_SETUP.timedOffer') }}</label
+            >
+            <label>
+              {{ t('PLUGENT_SETUP.offerEnd') }}
+              <input
+                v-model="entry.expires_at"
+                type="datetime-local"
+                :required="entry.timed_offer"
+                :class="fieldClass"
+              />
+            </label>
+            <label>
+              {{ t('PLUGENT_SETUP.knowledgeCategory') }}
+              <input
+                v-model="entry.category"
+                :class="fieldClass"
+                maxlength="100"
+                :disabled="!!entry.catalogue_item_id"
+              />
+            </label>
+            <label>
+              {{ t('PLUGENT_SETUP.knowledgeProduct') }}
+              <input
+                v-model.number="entry.catalogue_item_id"
+                type="number"
+                min="1"
+                :class="fieldClass"
+                :disabled="!!entry.category"
+              />
             </label>
             <div class="flex gap-2">
               <Button
@@ -420,7 +490,7 @@ onBeforeUnmount(() => {
                 variant="ghost"
                 :disabled="working"
                 :label="t('PLUGENT_SETUP.editEntry')"
-                @click="entry = { ...item }"
+                @click="editEntry(item)"
               />
             </li>
           </ul>

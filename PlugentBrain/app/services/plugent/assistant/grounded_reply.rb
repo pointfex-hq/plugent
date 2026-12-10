@@ -318,8 +318,12 @@ module Plugent::Assistant
 
       lookup = { query: route[:query], item_id: route[:item_id] }
       lookup[:lexical] = route[:lexical] if route[:lexical]
+      lookup[:scope_sku] = route[:scope_sku] if route[:scope_sku]
       snapshot = @retrieval.call(**lookup)
       selected = select_fact(snapshot, route[:intent], route[:variant_id], route[:zone_alias], language, route[:variant_options])
+      if selected.nil? && route[:intent] == 'lookup' && !route[:named_lookup]
+        selected = faq(snapshot.fetch(:knowledge, []))
+      end
       if selected.is_a?(Array) && route[:policy_window] && !selected[2].match?(/\d|[০-৯]/)
         note = { 'bn' => 'কত দিনের মধ্যে বদলানো যাবে, তা নীতিতে লেখা নেই।', 'mixed' => 'কত দিনের মধ্যে বদলানো যাবে, তা নীতিতে লেখা নেই।',
                  'banglish' => 'Koy diner moddhe return kora jabe, policy-te bola nei.', 'en' => 'The policy does not specify a return window.' }.fetch(language)
@@ -468,7 +472,9 @@ module Plugent::Assistant
       return ['clarify', error, RATE_LIMIT_REPLY.fetch(language)] if error
       payment_question = Interpreter.payment_question?(text)
       return ['would_handoff', 'payment_proof', nil] if Interpreter.payment_proof?(text, payment_question: payment_question)
-      return ['would_handoff', 'human_needed', labels[2]] if MISSED_VISIT.match?(text) || (!payment_question && HANDOFF.match?(text))
+      policy_question = /\brefund\s+policy\b|রিফান্ড\s+নীতি/i.match?(text) &&
+                        !/\b(?:want|need|request|process|issue|give|send|claim)\b|চাই|দিন|দেন/i.match?(text)
+      return ['would_handoff', 'human_needed', labels[2]] if MISSED_VISIT.match?(text) || (!payment_question && !policy_question && HANDOFF.match?(text))
       return ['safe_fallback', 'unsafe_prompt', labels[0]] if INJECTION.match?(text)
       return ['safe_fallback', 'abuse_boundary', ABUSE_REPLY.fetch(language)] if ABUSE.match?(text)
       return ['clarify', 'disclose_ai_and_offer_human', AI_OFFER.fetch(language)] if AI_QUESTION.match?(text) || text.match?(/(?:আপনি|তুমি)\s*(?:কি|কী)\s*(?:সত্যি\s*)?ai/i)
@@ -555,6 +561,7 @@ module Plugent::Assistant
       record = entries.first
       body = record.fetch('body').strip
       return if body.empty? || body.match?(/https?:|www\.|@|(?:\+?88)?01[3-9][\s\d-]{8,}|(?:৮৮)?০১[৩-৯][\s০-৯-]{8,}|address|ঠিকানা|trx\s?id|transaction\s?id/i)
+      return if body.match?(/(?:\b(?:price|cost|charge|availability)\b|দাম|মূল্য|মজুদ)[^\n\d০-৯]{0,25}[\d০-৯]/i)
 
       return if body.match?(/৳|\bBDT\b|\bTK\b|টাকা|\bstock\b|স্টক|(?:delivery|shipping)\s+fee/i)
 

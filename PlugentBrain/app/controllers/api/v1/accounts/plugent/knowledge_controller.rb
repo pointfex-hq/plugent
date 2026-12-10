@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Plugent::BaseController
-  FIELDS = %w[kind title body active].freeze
+  FIELDS = %w[kind title body active private_entry timed_offer expires_at category catalogue_item_id].freeze
   PAGE_SIZE = 50
 
   def index
@@ -14,6 +14,14 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
     page = rows.first(PAGE_SIZE)
     next_cursor = page.last.id.to_s if rows.size > PAGE_SIZE
     render json: { data: page.map { |record| serialize(record) }, meta: { next_cursor: next_cursor } }
+  end
+
+  def suggestions
+    text = request_body('body')['body']
+    invalid!('body') unless valid_draft_input?(text)
+
+    drafts = ::Plugent::KnowledgeDrafts.new(account_id: params[:account_id], actor: current_user).call(text)
+    render json: { data: drafts || [], meta: { manual_fallback: drafts.nil? } }
   end
 
   def create
@@ -41,14 +49,37 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
   private
 
   def validate_fields!(attributes)
-    invalid = attributes.reject do |field, value|
-      field == 'active' ? [true, false].include?(value) : value.is_a?(String)
-    end
+    invalid = attributes.reject { |field, value| valid_field?(field, value) }
     invalid!(*invalid.keys) if invalid.any?
     attributes
   end
 
+  def valid_field?(field, value)
+    return true if value.nil? && %w[catalogue_item_id category expires_at].include?(field)
+
+    case field
+    when 'active', 'private_entry', 'timed_offer' then [true, false].include?(value)
+    when 'catalogue_item_id' then valid_item_id?(value)
+    when 'expires_at' then valid_expiry?(value)
+    else value.is_a?(String)
+    end
+  end
+
+  def valid_item_id?(value)
+    value.is_a?(Integer) && value.between?(1, (2**63) - 1)
+  end
+
+  def valid_draft_input?(text)
+    text.is_a?(String) && text.valid_encoding? && text.present? && text.bytesize <= ::Plugent::KnowledgeDrafts::MAX_BYTES
+  end
+
+  def valid_expiry?(value)
+    value.is_a?(String) && value.bytesize <= 35 && Time.iso8601(value).present?
+  rescue ArgumentError
+    false
+  end
+
   def serialize(record)
-    record.slice(:id, :kind, :title, :body, :active, :revision)
+    record.slice(:id, :revision, *FIELDS)
   end
 end
