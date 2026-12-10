@@ -66,6 +66,8 @@ Keep the 152 ordinary cases and focused Rails specs as regression gates, and kee
 
 ## Feature settings and provider replacement
 
+Test Chat reads the versioned shop policy before work and before presenting results. The Owner controls photo matching through `assistant_channel_overrides.test_chat.photo_matching`. Preview photos retain the existing default and still require the local encoder and volatile photo store. Set `PLUGENT_TEST_CHAT_DISABLED=true` in Rails and Sidekiq to suppress previews even when the shop policy allows them. Recreate both processes with the flag unset to restore previews. The local grounded text path works with model replies disabled.
+
 Keep typed, versioned shop defaults for the assistant, photo matching, optional AI interpretation, and model-written replies, with explicit per-channel overrides. Effective policy combines the live-send environment switch, shop setting, channel setting, and conversation mode. An explicit disable wins. Missing, stale, or unreadable policy must not authorize live sends. Optional AI, including model-written replies, photo matching on live channels, and live sends start disabled until their acceptance checks pass. Disabling a feature leaves the corresponding local text or staff path available when authorized.
 
 Authorize changes through the Owner settings API, audit the revision, and resolve effective settings before work. Re-read the latest settings and conversation mode immediately before presenting a preview or sending. A queued job must not override an intervening switch-off or staff takeover. Re-enabling a feature applies to new eligible turns. An old queued result does not become eligible again.

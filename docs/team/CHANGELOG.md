@@ -253,3 +253,8 @@ Recorded the local T1 sign-off, audited the pending implementation at `bcef23a`,
 ## Phase 2 · 2026-12-10 · Parts 2–4
 
 Added deterministic intake splitting and privacy screening, the dated-offer lookup and current-price fallback, shop-scoped aliases, and tighter reply validation. Verified the Owner browser workflow at 1440 px and 360 px. The final ordinary gate passed 152/152 with zero provider calls. The fresh local and Groq paths each scored 34 full, 17 partial and four failed conversations. The candidate stays off by default. [Results and follow-up gaps](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md)
+
+
+## 92187e0 · 2026-12-10 · Phase 2 freeze
+
+Recognizes attached Bangla particles, reuses corrected sizes and courier areas, reads scoped service prices and searches policy bodies. Adds an Owner photo switch and global Test Chat kill switch. Photo cards recheck matched size, colour, variant stock and reference eligibility before display. [Local verification](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze)

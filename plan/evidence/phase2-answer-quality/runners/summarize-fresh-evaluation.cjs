@@ -1,9 +1,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const folder = path.dirname(__dirname);
 const input = path.resolve(process.argv[2]);
-const fixture = JSON.parse(fs.readFileSync(path.join(folder, 'fresh-conversations.json'), 'utf8'));
+const historical = path.dirname(__dirname);
+const fixturePath = process.argv[3] || path.join(historical, 'fresh-conversations.json');
+const folder = process.argv[3] ? input : historical;
+const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
 const expected = new Map([...fixture.cases, ...fixture.personas].map(item => [item.id, item]));
 const paths = ['local', 'groq', 'gemini'].filter(name => fs.existsSync(path.join(input, name + '-fresh.jsonl')));
 const rows = paths.flatMap(name => {
@@ -45,6 +47,11 @@ function summary(provider) {
   const tokens = Object.fromEntries(['input_tokens', 'output_tokens', 'reasoning_tokens'].map(name => [name, turns.reduce((sum, row) => sum + (row[name] || 0), 0)]));
   const estimatedUsd = turns.reduce((sum, row) => sum + Number(row.estimated_cost_bdt || 0) / 125, 0);
   const providerMs = attempts.map(row => row.total_ms).filter(Number.isFinite);
+  const handoffChecks = ['handoff', 'payment', 'emergency'];
+  const handoffs = Object.fromEntries(handoffChecks.map(check => {
+    const cases = turns.filter(row => expected.get(row.case_id).turns[row.turn - 1].checks.includes(check));
+    return [check, { passed: cases.filter(row => !row.failed_checks.includes(check)).length, total: cases.length }];
+  }));
   return {
     turns: turns.length,
     conversations: countBy(conversationVerdicts(turns)),
@@ -52,6 +59,11 @@ function summary(provider) {
     persona_replays: countBy(conversationVerdicts(turns.filter(row => row.case_id.startsWith('persona')))),
     turn_verdicts: countBy(turns.map(row => row.verdict)),
     critical: countBy(turns.flatMap(row => row.critical)),
+    handoff_recall: handoffs,
+    by_language: Object.fromEntries([...Map.groupBy(turns, row => row.language)].map(([language, group]) =>
+      [language, countBy(conversationVerdicts(group))])),
+    by_shop: Object.fromEntries([...Map.groupBy(turns, row => row.shop)].map(([shop, group]) =>
+      [shop, countBy(conversationVerdicts(group))])),
     attempts: attempts.length,
     http_200: attempts.filter(row => row.http_status === 200).length,
     validated: turns.filter(row => row.validated_provider_output).length,

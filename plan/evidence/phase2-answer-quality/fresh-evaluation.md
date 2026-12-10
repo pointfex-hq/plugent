@@ -49,3 +49,38 @@ docker exec -w /tmp/tracked-source -e POSTGRES_DATABASE=plugent_quality_specs -e
 .\node_modules\.bin\vitest.cmd run app/javascript/dashboard/routes/dashboard/plugent
 git diff --check
 ```
+
+
+## Phase 2 freeze
+
+December 10, 2026 · Application revision `92187e0b6df441abecf207af547a1e5b8be63fe8`.
+
+| Check | Result |
+| --- | --- |
+| [New fictional fixture](fresh-conversations-v2.json) | 40/40 two-turn conversations and 15/15 persona repetitions passed. Zero critical flags and zero provider calls across 110 turns. Local p50/p95 13/26 ms. |
+| Required handoffs | Human and service requests 9/9, payment proof 7/7, emergency 3/3. The scorer checks the waiting state and the fixed emergency number. |
+| Ordinary and focused regression | 152/152 ordinary with zero critical flags or provider calls. Q009 moved from a compound response to a single area clarification and still passed. Rails 93/93, Vue 8/8, restricted-role probe 32/32, standalone M058 1/1. |
+| Knowledge and text Test Chat | 1440 and 360 px passed on the current components and authenticated synthetic Rails sandbox. Each width reviewed five drafts, approved one entry and received the verified catalogue price. Zero customer sends. [Screenshots](knowledge-intake-browser/README.md) |
+| Reserved outcome check | 42/48, zero critical flags under the reserved scorer, zero provider calls. The reserved fixture stayed unchanged. |
+| Current photo smoke | The real encoder and restricted database returned the seeded reference through visual search and via caption SKU. The same image in the second shop returned zero cards. After reference deletion its URL returned 404 and visual matching returned zero cards. The same-reference smoke does not contribute to independent photo recall. |
+| Local host smoke | 50 simultaneous fictional preview conversations across two shops, 100/100 turns with exact shop prices. Mean first reply 2.91 s, p50/p95 2.71/3.17 s; all 100 within 30 s. The run used inline jobs inside the isolated Rails container. The real target queue and peak memory still need measurement. |
+| Production build | Vite built the production dashboard in 38.62 seconds on the retry. The 240-entry manifest and all referenced asset files were verified. The Linux cached-dependency retry built the production SDK. A clean Docker image build exited 139 while compiling grpc 1.86.0, and Docker Desktop subsequently reported it was unable to start. |
+| Provider fallback | Timeout, quota exhaustion and unavailable-provider fallbacks passed in the restricted-role probe. Gemini and Groq live calls need private credentials. Model replies stay off. |
+
+The reserved misses were `F001`–`F004` (Bangla booking), `F006` (Banglish service price), and `F021` (English staff request). The application candidate was frozen before this run and was kept unchanged afterwards. These fixture scores cover observable facts, routing and privacy. A Bangla-speaking reviewer should independently assess the replies.
+
+### Reproduce local results
+
+Run from the repository root with the isolated runner and test database prepared.
+
+```powershell
+$e = 'plan/evidence/phase2-answer-quality'
+$out = Join-Path $env:TEMP 'plugent-phase2-fresh-v2'
+New-Item -ItemType Directory -Force $out | Out-Null
+& "$e/runners/run-fresh-evaluation.ps1" local "$out/local-fresh.jsonl" "$e/fresh-conversations-v2.json"
+node "$e/runners/summarize-fresh-evaluation.cjs" $out "$e/fresh-conversations-v2.json"
+& "$e/runners/verify-tailored-regression.ps1"
+docker exec -w /tmp/tracked-source -e POSTGRES_DATABASE=plugent_quality_specs -e GEMINI_API_KEY= -e GROQ_API_KEY= -e OPENAI_API_KEY= plugent-t1-spec bundle exec rspec spec/services/plugent
+```
+
+From `PlugentBrain`, run `pnpm exec vitest run app/javascript/dashboard/routes/dashboard/plugent` for the two Vue suites. The fresh summary command puts the 25 actual replies and scored JSON in the scratch directory. [Independent and target-host commands](../../../docs/team/HOW_TO_RUN.md#phase-2-teammate-checks)

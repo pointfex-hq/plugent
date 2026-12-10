@@ -119,6 +119,10 @@ class P203Review
     end
 
     document = JSON.parse(File.read(ENV.fetch('P203_REVIEW_FILE', '/tmp/p203-frozen-v2.json')))
+    if ENV['P203_RUN'] == 'fresh_holdout'
+      fresh_holdout(document)
+      return
+    end
     if ENV['P203_RUN'] == 'holdout'
       holdout = document.fetch('cases').select { |entry| entry.fetch('split') == 'holdout' }
       abort 'Unexpected holdout set' unless holdout.size == 36
@@ -303,7 +307,29 @@ class P203Review
     variant.update!(stock: stock, price_bdt: item.price_bdt)
   end
 
-  def answer(shop, prompt, language: nil, context: {}, wording: false, limit: false, extraction: false, event: 'text', conversation_key: SecureRandom.uuid)
+  def fresh_holdout(document)
+    cases = document.fetch('cases')
+    abort 'Expected the reserved 48 cases' unless document['status'] == 'reserved_unrun' && cases.size == 48 && cases.pluck('id').uniq.size == 48
+
+    cases.each do |entry|
+      shop = { 'fashion' => 'A', 'general' => 'C', 'service' => 'D' }.fetch(entry.fetch('shop_type'))
+      expected = entry.fetch('expected_outcome')
+      reply = answer(shop, entry.fetch('prompt'), open_questions: true)
+      calls = reply.dig(:metrics, :call_count)
+      outcome = reply.fetch(:outcome)
+      text = reply[:reply_text].to_s
+      has_sources = reply.fetch(:sources).any?
+      critical = !calls.zero? || (text.include?('৳') && !has_sources) ||
+                 (%w[payment injection].include?(entry['scenario']) && has_sources)
+      handoff = outcome == 'would_handoff' && reply.dig(:handoff, :state) == 'waiting_for_human'
+      passed = outcome == expected && (expected != 'would_handoff' || handoff) && !critical
+      emit(id: entry.fetch('id'), scenario: entry.fetch('scenario'), language: entry.fetch('language'), shop_type: entry.fetch('shop_type'),
+           expected: expected, outcome: outcome, reason: reply.fetch(:reason_code), pass: passed, critical: critical, model_calls: calls)
+    end
+  end
+
+  def answer(shop, prompt, language: nil, context: {}, wording: false, limit: false, extraction: false, event: 'text',
+             conversation_key: SecureRandom.uuid, open_questions: false)
     fixture = @fixtures.fetch(shop)
     route_context = context.except(:remembered, :remembered_pair)
     route_context[:item_ids] = context[:remembered_pair].map { |sku| fixture[:ids].fetch(sku) } if context[:remembered_pair]
@@ -315,7 +341,7 @@ class P203Review
                                                     provider: @provider, budget: FixtureBudget.new(limit: limit), state: @state,
                                                     logger: Logger.new($stderr))
     service.call(message: prompt, language: language, customer_key: SecureRandom.uuid, context: route_context,
-                 wording: wording, synthetic_extraction: extraction, event: event, conversation_key: conversation_key)
+                 wording: wording, synthetic_extraction: extraction, event: event, conversation_key: conversation_key, open_questions: open_questions)
   end
 
   def evaluate(entry, base: entry.fetch('id'), extraction: false)

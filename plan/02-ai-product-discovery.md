@@ -1,6 +1,6 @@
 # ফেজ ২ · AI Sales Assistant ও Product Discovery
 
-**Current checkpoint.** Track D signed off T1 after local verification of the six-file uncommitted working tree. Photo matching and restore have local evidence. Phase 2 acceptance still needs a fresh fictional Owner Test Chat comparison, an independent 120 positive / 120 negative photo evaluation, and real-host latency, memory, deletion and restore evidence. [T1 sign-off](../docs/team/STATUS.md#phase-2-t1-sign-off) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order)
+**Current checkpoint.** The local candidate at `92187e0` passed the fresh fictional evaluation and the ordinary regression. The reserved run scored 42/48 and missed booking, service-price and staff requests. Phase 2 acceptance is open. [Current evidence](evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze) · [Open checks](../docs/team/OPEN_ISSUES.md#phase-2-freeze)
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
@@ -14,7 +14,7 @@ Deliver a grounded Plugent assistant in dashboard Test Chat first. Retain catalo
 
 Owner Dashboard Test Chat-এ বাংলা, ইংরেজি ও Banglish দিয়ে প্রশ্ন ও ছবি পাঠাতে পারবেন। ফল আসবে নিজের দোকানের সক্রিয় FAQ এবং visible catalogue থেকে। একই assistant interface ফেজ ৩-এ live messaging adapter ব্যবহার করবে।
 
-**Word plan-এর scope।** §1.2, §2, §8.1 ও §8.5। Requirement থেকে ticket ও test-এর [mapping](09-requirements-traceability.md) দেখুন।
+**Word plan-এর scope।** `1.2, `2, `8.1 ও `8.5। Requirement থেকে ticket ও test-এর [mapping](09-requirements-traceability.md) দেখুন।
 
 **শুরুর শর্ত।** ফেজ ১ acceptance pass, seeded দুই tenant, stable SKU/variant, image access ও knowledge API। C Rails-based custom assistant ও provider নির্বাচন করবেন। PostgreSQL pgvector photo retrieval-এর প্রস্তাব। Supported model ID, language quality, embedding dimension, quota, region ও data controls contract-এ লিখুন। Existing Chatwoot router কাজে লাগলে selected release এবং CE path-এ যাচাই করুন। Plugent release নিজস্ব assistant চালাবে। Captain ও paid AI dependencies থাকবে না।
 
@@ -55,6 +55,8 @@ Track B owns knowledge and tenant scope. Track C owns Rails and model behavior, 
 Owner-এর paste/dictation → split → review → publish flow-তে Rails sensitive clauses আলাদা রাখে। Model বন্ধ থাকলেও পৃথক draft review করা যায়। Catalogue-এর বর্তমান দাম ও stock authoritative। [Knowledge intake design](../docs/team/ARCHITECTURE_OVERVIEW.md#owner-knowledge-intake) · [Desktop and mobile evidence](evidence/phase2-answer-quality/knowledge-intake-browser/README.md) · [Run guide](../docs/team/HOW_TO_RUN.md)
 
 ## Exit evidence
+
+The frozen run has separate results for the local gates and the remaining acceptance checks. The reserved score and independent photo, language and deployment evidence still need review. [Freeze results](evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze) · [Teammate checks](../docs/team/HOW_TO_RUN.md#phase-2-teammate-checks)
 
 - [ ] বাংলা, ইংরেজি, Banglish ও mixed queries frozen suite-এ বাস্তব catalogue/FAQ থেকে ঠিক তথ্য দেয়। দাম, stock বা delivery বানিয়ে বলে না। Hidden/inactive/cross-tenant result শূন্য।
 - [ ] Exact SKU, name, filter, comparison, ≤৫ suggestions, active variant এবং missing data pass। এক session-এর memory অন্য user বা business-এ যায় না।

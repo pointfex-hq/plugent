@@ -26,6 +26,10 @@ The local Part 1 provider layer shares structured contracts across Gemini and Gr
 
 Rails now splits and screens Owner notes before the provider request and keeps one editable draft per original item. The browser walkthrough passed at desktop and 360 px. The fresh evaluation gave both the local and Groq paths 34 full, 17 partial and four failed conversations out of 55. Gemini failed its availability smoke. Shop activation remains off by default and the current quality evidence does not support a model-assisted pilot. [Fresh report and regression commands](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md) · [Browser evidence](../../plan/evidence/phase2-answer-quality/knowledge-intake-browser/README.md)
 
+## Phase 2 freeze
+
+Application candidate `92187e0` on `pramit/phase2-photo-acceptance`. Local evaluation passed 55/55 conversations and recorded all required human, payment and emergency handoffs. The ordinary regression passed 152/152. Rails passed 93 examples, Vue passed 8/8, and authenticated Owner Knowledge and Test Chat passed at 1440 and 360 px. The reserved run scored 42/48. Four Bangla booking cases, one Banglish service-price case and one English staff request missed the expected outcome. Phase 2 acceptance is open. [Commands and results](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze)
+
 ## Evidence and what remains
 
 | Feature | Proven scope and revisions | Remaining test or decision |

@@ -1,11 +1,11 @@
 param(
     [Parameter(Mandatory)][ValidateSet('local','groq','gemini')][string]$Provider,
-    [Parameter(Mandatory)][string]$OutputPath
+    [Parameter(Mandatory)][string]$OutputPath,
+    [string]$FixturePath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'fresh-conversations.json')
 )
 
 $ErrorActionPreference = 'Stop'
-$fixture = Join-Path (Split-Path -Parent $PSScriptRoot) 'fresh-conversations.json'
-docker cp $fixture plugent-t1-review:/tmp/plugent-fresh-conversations.json
+docker cp $FixturePath plugent-t1-review:/tmp/plugent-fresh-conversations.json
 if ($LASTEXITCODE) { throw 'Could not copy fictional case fixture' }
 docker cp (Join-Path $PSScriptRoot 'fresh-evaluation.rb') plugent-t1-review:/tmp/plugent-fresh-evaluation.rb
 if ($LASTEXITCODE) { throw 'Could not copy evaluation script' }

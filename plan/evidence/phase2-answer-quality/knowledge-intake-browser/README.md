@@ -1,6 +1,6 @@
 # Owner Knowledge browser walkthrough
 
-The isolated browser test passed at 1440 px and 360 px with model replies off. The Vite harness mounted Plugent's Setup and Owner Test Chat route components. It used a minimal dashboard shell after the full asset build hit the local memory limit. Sign-in, Knowledge requests, approval, and preview turns used authenticated requests to the real synthetic Rails app. The preview job ran inline in this browser sandbox.
+The isolated browser test passed at 1440 px and 360 px with model replies off at application freeze `92187e0`. The Vite harness mounted Plugent's Setup and Owner Test Chat route components. It used a minimal dashboard shell after the full asset build hit the local memory limit. Sign-in, Knowledge requests, approval, and preview turns used authenticated requests to the real synthetic Rails app. The preview job ran inline in this browser sandbox.
 
 | Width | Review | Owner Test Chat |
 | --- | --- | --- |

@@ -1,5 +1,17 @@
 # Open issues
 
+## Phase 2 freeze
+
+| Open check | Evidence needed |
+| --- | --- |
+| Reserved outcome misses | Four Bangla booking requests, one Banglish service-price request and one English request for staff missed. Preserve the fixture and frozen result. Use new development cases for any follow-up. |
+| Independent language review | Review the 25 generated Bangla/Banglish samples and add new two-turn conversations. Record correctness, naturalness, clarification and handoff. |
+| Independent photo acceptance | Score 120 positives and 120 negatives at the frozen revision. At least 102 top-three hits, at most six false acceptances, and zero foreign, hidden, removed or ineligible results. |
+| Target host | Collect latency, memory and queue measurements for 100 turns across 50 concurrent conversations. Repeat deletion and backup restore on the deployed stack. |
+| Optional provider pilot | Verify active account limits, billing, privacy and retention settings. Keep model replies off pending approval and evidence of a quality gain. |
+
+[Teammate commands](HOW_TO_RUN.md#phase-2-teammate-checks) · [Scored evidence](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze)
+
 ## Next tickets in dependency order
 
 A assigns a starting SHA and names the owner and reviewer. Work with the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Independent tickets may proceed in parallel after their listed dependencies. Live customer rollout also requires the [evidence and approvals in Team status](STATUS.md#evidence-and-what-remains).
@@ -50,7 +62,7 @@ Before any customer-data use, verify billing and data controls in the deployment
 | Credential rotation | A / Orion | Verify revocation of the earlier exposed test credential and keep its replacement in the private runtime environment. [Key hygiene](../P2-03_GROUNDED_REPLY_REVIEW.md) |
 | Inherited contact fixtures | A + B | Confirm the provenance of contact and address samples in imported mail and CRM test fixtures before sharing the branch with a wider audience. The docs review did not establish whether every sample is fictional or public. |
 | Exact stock count exposure | Orion + C | Decide whether each shop should show counts or only availability. [Current template](../../PlugentBrain/app/services/plugent/assistant/reply_templates.rb) |
-| Old holdout is used | D | Keep its 36 rows and results unchanged. The fresh 48-case holdout includes 24 service cases and remains unrun. [Reserved fixture](../P2-03_FRESH_HOLDOUT_V2.json). [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |
+| Old holdout is used | D | Keep its 36 rows and results unchanged. The fresh 48-case holdout was run once after freeze and scored 42/48. [Reserved fixture](../P2-03_FRESH_HOLDOUT_V2.json). [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |
 
 The [Test Chat handoff component](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChatHandoff.vue) shows the local waiting state in the verified [browser walkthrough](TEST_CHAT.md). It does not notify a real inbox. Phase 3 needs an authorized conversation-to-staff mapping, a durable notification job with deduplication, an acknowledgement/resume action and a real Meta inbox demo.
 

@@ -20,7 +20,7 @@ docker compose @c logs --tail 80 rails sidekiq
 
 Use a separate synthetic database and Redis instance with the restricted runtime grants. Seed two fictional Owners and a Staff member as required by the [probe](../../PlugentBrain/script/plugent_p203_probe.rb). Run from the repository root with `$runner` set to your isolated Rails container name. Use a scratch directory outside the repository, with provider credentials cleared.
 
-This command exports only the 152 ordinary rows of the v2 evaluation fixture. Keep the reserved 48-case holdout and historical locked and holdout results out of the implementation and rerun.
+This command exports only the 152 ordinary rows of the v2 evaluation fixture. Leave the reserved 48-case fixture and prior holdout results out of the ordinary run. The one permitted candidate run is in the [freeze evidence](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze).
 
 ```powershell
 $fixture = Join-Path ([System.IO.Path]::GetTempPath()) "plugent-ordinary-$([guid]::NewGuid()).json"
@@ -53,3 +53,51 @@ The runner can exit zero with mismatches, so check the emitted rows. Use the [br
 Sanitize logs before sharing. Evidence lives in [Phase 1 progress](../../plan/evidence/phase1-progress.md), [Gate 1 Go/No-Go](../../plan/gate-1/GO-NO-GO.md) and [P2-03 results](../P2-03_FOLLOWUP_REVIEW.md).
 
 For the 12 phone and abuse additions, copy the [fixture](../P2-03_REVIEW_ADDITIONS.jsonl) into the isolated runner and pass its path as "P203_ADDITIONS_FILE" and set "P203_RUN" to "review_additions". For the Owner preview walkthrough, use the [Test Chat setup and browser script](TEST_CHAT.md).
+
+
+## Phase 2 teammate checks
+
+Use a synthetic stack and the frozen application revision from the [Phase 2 checkpoint](STATUS.md#phase-2-freeze). Run the commands from the repository root. Keep manifests, credentials, photos and results in a scratch directory outside Git. For a remote target, forward its isolated staging endpoint to a loopback port. Node 22 or later can run the HTTP probes.
+
+### Independent photo evaluation
+
+Set up two fictional shops with the local encoder and approved references using the [photo run guide](P2_PHOTO_LOCAL_RUN.md). Use two approved reference views per SKU and separate the 120 positive and 120 negative capture set from development. Freeze the eligible SKU list, catalogue and thresholds before scoring. Include wrong-shop, close lookalike and unrelated negatives. During the full synthetic test, set `PLUGENT_PHOTO_DAILY_LIMIT=300` in Rails and Sidekiq to keep the score within the preview budget. Keep the normal limits for the separate quota check.
+
+Use a scratch directory such as `$scratch = Join-Path $env:TEMP 'plugent-team-review'` and save the private inputs there. The Owners file maps reviewer-chosen names to an `accountId`, fictional `email` ending in `.invalid` or `.test`, and private `password`. The manifest uses this structure. A negative case has an empty `expected` list. `eligibleByOwner` is the complete current allowlist of visible candidates for each shop. `file` is relative to the manifest directory.
+
+```json
+{
+  "eligibleByOwner": {"clothing": ["COAT-021"], "shoes": ["SHOE-031"]},
+  "cases": [
+    {"id": "p001", "owner": "clothing", "file": "positives/p001.jpg", "expected": ["COAT-021"], "group": "alternate angle"},
+    {"id": "n001", "owner": "shoes", "file": "negatives/n001.jpg", "expected": [], "group": "other shop"}
+  ]
+}
+```
+
+```powershell
+$runner = 'plan/evidence/phase2-answer-quality/runners/verify-preview.cjs'
+node $runner photos http://127.0.0.1:3356 "$scratch/owners.json" "$scratch/photos.json" |
+  Tee-Object -FilePath "$scratch/photo-results.jsonl"
+```
+
+Expect 120 positives and 120 negatives, at least 102 top-three hits, at most six false acceptances, and zero invalid candidates. Review the per-case SKU/rank output and 95% Wilson intervals. Check content against the catalogue for hidden, removed and ineligible results. Freeze and label any separate threshold-training captures. One serial run uses a 12.5-second pause between cases to respect the preview rate limit.
+
+### Language review
+
+Run the fictional evaluation and summary commands in the [freeze evidence](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#reproduce-local-results). Review `fresh-samples.md` in the scratch output. Then use [Owner Test Chat](TEST_CHAT.md) to ask your own Bangla and Banglish two-turn questions. Include a size correction, a new area after a delivery question, policy paraphrases, an unpriced service, a booking request and a request for staff. Record wording, expected outcome, actual reply, visible sources and whether the waiting state appeared. Keep these conversations separate from the reserved set.
+
+### Target latency, memory, deletion and restore
+
+Prepare 50 distinct fictional Owner accounts across at least two shops, each able to preview a visible SKU. Put their `sku` and numeric `expectedPrice` string in the same Owners file shape. Use different verified prices for the same SKU across shops so the test detects a wrong-shop answer. Run the preview worker normally. Record the tested revision, machine specs and service container names.
+
+```powershell
+$runner = 'plan/evidence/phase2-answer-quality/runners/verify-preview.cjs'
+node $runner host http://127.0.0.1:3356 "$scratch/host-owners.json" |
+  Tee-Object -FilePath "$scratch/host-results.jsonl"
+# Run in a second shell during both text and photo tests. Stop after the final report.
+docker stats --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $rails $sidekiq $encoder $postgres $redis |
+  Tee-Object -FilePath "$scratch/memory.txt"
+```
+
+Expect 100 completed turns, zero lost conversations, average time to first reply below 10 seconds and at least 95 turns within 30 seconds. Record p50/p95 end-to-end, worker and queue timings from the isolated deployment, peak memory and whether any service restarted. Test deletion and restore with the [target checklist](P2_PHOTO_LOCAL_RUN.md#rehearse-the-seven-day-deletion-rule-before-using-real-buyer-photos) and your actual backup jobs. Capture Redis `SAVE`, a PostgreSQL `pg_dump -Fc -Z 0` and a storage backup. Restore into a fresh, isolated stack with `pg_restore --exit-on-error`, a fresh volatile Redis and the recovered storage. Reapply pending deletions before workers resume. Expect cancelled requests to stay 404 and restored requests with missing bytes to return `photo_expired` without cards. Verify logs, temporary files, object versions and backup copies meet the seven-day requirement. [Local staging procedure and results](P2_PHOTO_STAGING_RESTORE.md)
