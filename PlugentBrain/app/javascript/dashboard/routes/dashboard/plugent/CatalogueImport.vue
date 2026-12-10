@@ -1,6 +1,7 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { usePlugentLocale } from './usePlugentLocale';
+import { workspaceFileClass } from './workspaceStyles';
 import { useRouter } from 'vue-router';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
@@ -130,19 +131,27 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="flex-1 overflow-auto bg-n-background px-4 py-6 md:px-8">
-    <div class="mx-auto max-w-3xl space-y-6">
+  <main
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+  >
+    <div class="mx-auto w-full max-w-4xl space-y-7">
       <header class="space-y-2">
-        <h1 class="text-2xl font-semibold">{{ t('PLUGENT_IMPORT.title') }}</h1>
+        <h1 class="text-2xl font-semibold tracking-tight">
+          {{ t('PLUGENT_IMPORT.title') }}
+        </h1>
         <p class="text-sm text-n-slate-11">{{ t('PLUGENT_IMPORT.help') }}</p>
         <RouterLink
-          class="text-n-brand underline"
+          class="text-n-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
           :to="accountScopedRoute('plugent_setup')"
-          >{{ t('PLUGENT_SETUP.title') }}</RouterLink
         >
+          {{ t('PLUGENT_SETUP.title') }}
+        </RouterLink>
       </header>
-      <div class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4">
+      <div
+        class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
+      >
         <Button
+          class="min-h-11"
           type="button"
           variant="ghost"
           :disabled="busy"
@@ -150,11 +159,12 @@ onBeforeUnmount(() => {
           @click="downloadTemplate"
         />
         <form class="flex flex-wrap items-end gap-4" @submit.prevent="upload">
-          <label class="grid gap-1">
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11">
             {{ t('PLUGENT_IMPORT.file') }}
             <input
               :key="accountId"
               type="file"
+              :class="workspaceFileClass"
               accept=".csv,text/csv"
               :disabled="busy"
               required
@@ -162,6 +172,7 @@ onBeforeUnmount(() => {
             />
           </label>
           <Button
+            class="min-h-11"
             type="submit"
             :disabled="busy || !file"
             :label="t('PLUGENT_IMPORT.preview')"
@@ -175,9 +186,9 @@ onBeforeUnmount(() => {
 
       <section
         v-if="preview"
-        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
       >
-        <h2 class="font-semibold">
+        <h2 class="text-base font-semibold text-n-slate-12">
           {{ t('PLUGENT_IMPORT.ready', { count: preview.valid_count }) }}
         </h2>
         <p class="text-sm text-n-slate-11">
@@ -201,6 +212,7 @@ onBeforeUnmount(() => {
           </li>
         </ul>
         <Button
+          class="min-h-11"
           type="button"
           :label="t('PLUGENT_IMPORT.confirm', { count: preview.valid_count })"
           :disabled="busy || !preview.valid_count"
@@ -210,16 +222,17 @@ onBeforeUnmount(() => {
 
       <section
         v-if="result"
-        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
       >
         <p role="status">
           {{ t('PLUGENT_IMPORT.imported', { count: result.created_count }) }}
         </p>
         <RouterLink
-          class="text-n-brand underline"
+          class="text-n-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
           :to="accountScopedRoute('plugent_catalogue')"
-          >{{ t('PLUGENT_SETUP.openCatalogue') }}</RouterLink
         >
+          {{ t('PLUGENT_SETUP.openCatalogue') }}
+        </RouterLink>
       </section>
     </div>
   </main>

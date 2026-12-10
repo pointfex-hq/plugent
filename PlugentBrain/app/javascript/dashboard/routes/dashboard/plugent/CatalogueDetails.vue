@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { usePlugentLocale } from './usePlugentLocale';
+import { workspaceFieldClass, workspaceFileClass } from './workspaceStyles';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useAdmin } from 'dashboard/composables/useAdmin';
@@ -34,8 +35,7 @@ const variant = ref(newVariant());
 const urls = new Set();
 let generation = 0;
 
-const inputClass =
-  'w-full rounded-lg border border-n-weak bg-n-solid-1 px-3 py-2 text-n-slate-12';
+const inputClass = workspaceFieldClass;
 
 function revokeImages() {
   urls.forEach(url => URL.revokeObjectURL(url));
@@ -237,15 +237,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 md:px-8">
-    <div class="mx-auto max-w-4xl space-y-6">
+  <main
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+  >
+    <div class="mx-auto w-full max-w-5xl space-y-7">
       <RouterLink
-        class="text-sm text-n-brand underline"
+        class="text-sm text-n-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
         :to="accountScopedRoute('plugent_catalogue')"
       >
         {{ t('PLUGENT_DETAILS.catalogue') }}
       </RouterLink>
-      <h1 class="break-words text-2xl font-semibold">
+      <h1 class="break-words text-2xl font-semibold tracking-tight">
         {{ item?.name || t('PLUGENT_DETAILS.title') }}
       </h1>
       <p v-if="loading" role="status">{{ t('PLUGENT_DETAILS.loading') }}</p>
@@ -254,6 +256,7 @@ onBeforeUnmount(() => {
           {{ error }}
         </p>
         <Button
+          class="min-h-11"
           type="button"
           variant="ghost"
           :label="t('PLUGENT_DETAILS.reload')"
@@ -264,14 +267,14 @@ onBeforeUnmount(() => {
 
       <form
         v-if="draft"
-        class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
         @submit.prevent="saveItem"
       >
         <fieldset
           :disabled="!isAdmin || busy"
           class="grid gap-3 sm:grid-cols-2"
         >
-          <label class="grid gap-1"
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.name')
             }}<input
               v-model="draft.name"
@@ -279,18 +282,18 @@ onBeforeUnmount(() => {
               maxlength="255"
               required
           /></label>
-          <label class="grid gap-1"
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.sku')
             }}<input v-model="draft.sku" :class="inputClass" maxlength="80"
           /></label>
-          <label class="grid gap-1"
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.category')
             }}<input
               v-model="draft.category"
               :class="inputClass"
               maxlength="100"
           /></label>
-          <label class="grid gap-1"
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.status') }}
             <select v-model="draft.status" :class="inputClass">
               <option value="visible">
@@ -299,14 +302,16 @@ onBeforeUnmount(() => {
               <option value="hidden">{{ t('PLUGENT_DETAILS.hidden') }}</option>
             </select>
           </label>
-          <label class="grid gap-1"
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.priceMode') }}
             <select v-model="draft.price_mode" :class="inputClass">
               <option value="fixed">{{ t('PLUGENT_DETAILS.fixed') }}</option>
               <option value="quote">{{ t('PLUGENT_DETAILS.quote') }}</option>
             </select>
           </label>
-          <label v-if="draft.price_mode === 'fixed'" class="grid gap-1"
+          <label
+            v-if="draft.price_mode === 'fixed'"
+            class="grid gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.price') }}
             <input
               v-model="draft.price_bdt"
@@ -316,7 +321,7 @@ onBeforeUnmount(() => {
               required
             />
           </label>
-          <label class="grid gap-1"
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.stock') }}
             <input
               v-model="draft.stock"
@@ -339,7 +344,7 @@ onBeforeUnmount(() => {
             :key="index"
             class="grid gap-2 sm:col-span-2 sm:grid-cols-2"
           >
-            <label class="grid gap-1"
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.fieldName')
               }}<input
                 v-model="row.key"
@@ -347,12 +352,13 @@ onBeforeUnmount(() => {
                 pattern="[a-z][a-z0-9_]{0,39}"
                 required
             /></label>
-            <label class="grid gap-1"
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.fieldValue')
               }}<input v-model="row.value" :class="inputClass" maxlength="500"
             /></label>
             <Button
               v-if="isAdmin"
+              class="min-h-11"
               type="button"
               variant="ghost"
               :label="t('PLUGENT_DETAILS.removeField')"
@@ -362,11 +368,13 @@ onBeforeUnmount(() => {
         </fieldset>
         <div v-if="isAdmin" class="flex flex-wrap gap-2">
           <Button
+            class="min-h-11"
             type="submit"
             :disabled="busy"
             :label="t('PLUGENT_DETAILS.save')"
           />
           <Button
+            class="min-h-11"
             type="button"
             variant="ghost"
             :disabled="busy || custom.length >= 20"
@@ -378,9 +386,11 @@ onBeforeUnmount(() => {
 
       <section
         v-if="item"
-        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
       >
-        <h2 class="font-semibold">{{ t('PLUGENT_DETAILS.variants') }}</h2>
+        <h2 class="text-base font-semibold text-n-slate-12">
+          {{ t('PLUGENT_DETAILS.variants') }}
+        </h2>
         <ul v-if="item.variants.length" class="space-y-2">
           <li
             v-for="row in item.variants"
@@ -398,6 +408,7 @@ onBeforeUnmount(() => {
             }}</span>
             <Button
               v-if="isAdmin"
+              class="min-h-11"
               type="button"
               variant="ghost"
               :disabled="busy"
@@ -406,6 +417,7 @@ onBeforeUnmount(() => {
             />
             <Button
               v-if="isAdmin"
+              class="min-h-11"
               type="button"
               variant="ghost"
               :disabled="busy"
@@ -420,7 +432,7 @@ onBeforeUnmount(() => {
             :key="index"
             class="grid gap-2 sm:grid-cols-2"
           >
-            <label class="grid gap-1"
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.option')
               }}<input
                 v-model="option.key"
@@ -428,7 +440,7 @@ onBeforeUnmount(() => {
                 pattern="[a-z][a-z0-9_]{0,39}"
                 required
             /></label>
-            <label class="grid gap-1"
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.optionValue')
               }}<input
                 v-model="option.value"
@@ -438,6 +450,7 @@ onBeforeUnmount(() => {
             /></label>
             <Button
               v-if="variant.options.length > 1"
+              class="min-h-11"
               type="button"
               variant="ghost"
               :label="t('PLUGENT_DETAILS.removeOption')"
@@ -445,7 +458,7 @@ onBeforeUnmount(() => {
             />
           </div>
           <div class="grid gap-2 sm:grid-cols-2">
-            <label class="grid gap-1"
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.variantPrice')
               }}<input
                 v-model="variant.price_bdt"
@@ -453,7 +466,7 @@ onBeforeUnmount(() => {
                 inputmode="decimal"
                 pattern="[0-9]{1,10}([.][0-9]{1,2})?"
             /></label>
-            <label class="grid gap-1"
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.variantStock')
               }}<input
                 v-model="variant.stock"
@@ -464,6 +477,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="flex flex-wrap gap-2">
             <Button
+              class="min-h-11"
               type="submit"
               :disabled="busy"
               :label="
@@ -475,6 +489,7 @@ onBeforeUnmount(() => {
               "
             />
             <Button
+              class="min-h-11"
               type="button"
               variant="ghost"
               :disabled="busy || variant.options.length >= 6"
@@ -483,6 +498,7 @@ onBeforeUnmount(() => {
             />
             <Button
               v-if="variant.id"
+              class="min-h-11"
               type="button"
               variant="ghost"
               :label="t('PLUGENT_DETAILS.cancel')"
@@ -494,9 +510,11 @@ onBeforeUnmount(() => {
 
       <section
         v-if="item"
-        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
       >
-        <h2 class="font-semibold">{{ t('PLUGENT_DETAILS.images') }}</h2>
+        <h2 class="text-base font-semibold text-n-slate-12">
+          {{ t('PLUGENT_DETAILS.images') }}
+        </h2>
         <p
           v-if="item.readiness.includes('image_missing')"
           class="text-sm text-n-slate-11"
@@ -513,6 +531,7 @@ onBeforeUnmount(() => {
             />
             <Button
               v-if="isAdmin"
+              class="min-h-11"
               type="button"
               variant="ghost"
               :disabled="busy"
@@ -532,12 +551,14 @@ onBeforeUnmount(() => {
               :key="item.id"
               class="max-w-full"
               type="file"
+              :class="workspaceFileClass"
               accept="image/jpeg,image/png,image/webp"
               :disabled="busy"
               @change="stagedFile = $event.target.files?.[0]"
             />
           </label>
           <Button
+            class="min-h-11"
             type="submit"
             :disabled="busy || !stagedFile"
             :label="t('PLUGENT_DETAILS.uploadImage')"
@@ -548,6 +569,7 @@ onBeforeUnmount(() => {
       <section v-if="item && isAdmin" class="space-y-2">
         <Button
           v-if="!willArchive"
+          class="min-h-11"
           type="button"
           color="ruby"
           variant="ghost"
@@ -558,6 +580,7 @@ onBeforeUnmount(() => {
         <template v-else>
           <p>{{ t('PLUGENT_DETAILS.archiveHelp') }}</p>
           <Button
+            class="min-h-11"
             type="button"
             color="ruby"
             :disabled="busy"
@@ -565,6 +588,7 @@ onBeforeUnmount(() => {
             @click="archive"
           />
           <Button
+            class="min-h-11"
             type="button"
             variant="ghost"
             :disabled="busy"

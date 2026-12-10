@@ -13,7 +13,7 @@ const content = computed(() => handoffText(props.handoff, props.locale));
   <aside
     v-if="content"
     role="status"
-    class="rounded-lg border border-n-weak bg-n-alpha-1 p-3 text-sm text-n-slate-12"
+    class="space-y-1 rounded-xl border border-n-amber-6 bg-n-amber-2 p-4 text-sm leading-6 text-n-amber-12"
   >
     <div class="font-semibold">{{ content.title }}</div>
     <p>{{ content.reason }}</p>

@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { usePlugentLocale } from './usePlugentLocale';
+import { workspaceFieldClass } from './workspaceStyles';
 import {
   catalogueConflict,
   highlightKnowledge,
@@ -82,11 +83,11 @@ function publish(row) {
       {{ t('PLUGENT_SETUP.intake') }}
     </h3>
     <form class="grid gap-2" @submit.prevent="suggest(true)">
-      <label class="grid gap-1">
+      <label class="grid gap-2 text-sm font-medium text-n-slate-11">
         {{ t('PLUGENT_SETUP.pasteOrDictate') }}
         <textarea
           v-model="pasted"
-          class="rounded-lg border border-n-weak bg-n-solid-1 p-2"
+          :class="workspaceFieldClass"
           rows="4"
           maxlength="8000"
           required
@@ -159,30 +160,38 @@ function publish(row) {
         </p>
       </div>
       <div class="grid gap-2">
-        <label class="grid gap-1">
+        <label class="grid gap-2 text-sm font-medium text-n-slate-11">
           {{ t('PLUGENT_SETUP.entryTitle') }}
           <input
             v-model="row.title"
-            class="rounded border border-n-weak bg-n-solid-1 p-2"
+            :class="workspaceFieldClass"
             maxlength="200"
             required
           />
         </label>
-        <label class="grid gap-1">
+        <label class="grid gap-2 text-sm font-medium text-n-slate-11">
           {{ t('PLUGENT_SETUP.entryBody') }}
           <textarea
             v-model="row.body"
-            class="rounded border border-n-weak bg-n-solid-1 p-2"
+            :class="workspaceFieldClass"
             maxlength="8000"
             required
           />
         </label>
-        <label class="flex items-center gap-2">
-          <input v-model="row.private_entry" type="checkbox" />
+        <label class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12">
+          <input
+            v-model="row.private_entry"
+            type="checkbox"
+            class="h-4 w-4 shrink-0 accent-n-brand"
+          />
           {{ t('PLUGENT_SETUP.privateEntry') }}
         </label>
-        <label class="flex items-center gap-2">
-          <input v-model="row.timed_offer" type="checkbox" />
+        <label class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12">
+          <input
+            v-model="row.timed_offer"
+            type="checkbox"
+            class="h-4 w-4 shrink-0 accent-n-brand"
+          />
           {{ t('PLUGENT_SETUP.timedOffer') }}
         </label>
         <label>
@@ -211,8 +220,16 @@ function publish(row) {
             @change="checkCatalogue(row.catalogue_item_id)"
           />
         </label>
-        <label v-if="row.review_flags?.length" class="flex items-center gap-2">
-          <input v-model="row.reviewed" type="checkbox" required />
+        <label
+          v-if="row.review_flags?.length"
+          class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12"
+        >
+          <input
+            v-model="row.reviewed"
+            type="checkbox"
+            class="h-4 w-4 shrink-0 accent-n-brand"
+            required
+          />
           {{ t('PLUGENT_SETUP.confirmDraftReview') }}
         </label>
         <div class="flex flex-wrap gap-2">

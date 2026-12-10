@@ -4,6 +4,7 @@ import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useAdmin } from 'dashboard/composables/useAdmin';
 import { usePlugentLocale } from './usePlugentLocale';
+import { workspaceFieldClass } from './workspaceStyles';
 import { addCatalogueItem, listCatalogue } from './catalogueApi';
 
 const { accountId, accountScopedRoute } = useAccount();
@@ -101,29 +102,31 @@ onBeforeUnmount(() => {
   generation += 1;
 });
 
-const fieldClass =
-  'w-full rounded-lg border border-n-weak bg-n-solid-1 px-3 py-2 text-n-slate-12';
+const fieldClass = workspaceFieldClass;
 </script>
 
 <template>
-  <main class="flex-1 overflow-auto bg-n-background px-4 py-6 md:px-8">
-    <div class="mx-auto max-w-5xl space-y-6">
+  <main
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+  >
+    <div class="mx-auto w-full max-w-6xl space-y-7">
       <header class="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 class="text-2xl font-semibold text-n-slate-12">
+          <h1 class="text-2xl font-semibold tracking-tight text-n-slate-12">
             {{ t('PLUGENT_CATALOGUE.title') }}
           </h1>
           <RouterLink
             v-if="isAdmin"
-            class="text-sm text-n-brand underline"
+            class="text-sm text-n-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
             :to="accountScopedRoute('plugent_catalogue_import')"
-            >{{ t('PLUGENT_IMPORT.title') }}</RouterLink
           >
+            {{ t('PLUGENT_IMPORT.title') }}
+          </RouterLink>
           <p class="mt-1 text-sm text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.description') }}
           </p>
         </div>
-        <label class="grid gap-1 text-sm text-n-slate-11">
+        <label class="grid gap-2 text-sm font-medium text-n-slate-11">
           {{ t('PLUGENT_CATALOGUE.language') }}
           <select v-model="locale" :class="fieldClass">
             <option value="en">
@@ -138,14 +141,14 @@ const fieldClass =
 
       <form
         v-if="isAdmin"
-        class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
         @submit.prevent="save"
       >
         <h2 class="text-base font-semibold text-n-slate-12">
           {{ t('PLUGENT_CATALOGUE.newItem') }}
         </h2>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <label class="grid gap-1 text-sm text-n-slate-11">
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.name') }}
             <input
               v-model="form.name"
@@ -154,11 +157,11 @@ const fieldClass =
               maxlength="255"
             />
           </label>
-          <label class="grid gap-1 text-sm text-n-slate-11">
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.sku') }}
             <input v-model="form.sku" :class="fieldClass" maxlength="80" />
           </label>
-          <label class="grid gap-1 text-sm text-n-slate-11">
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.kind') }}
             <select v-model="form.kind" :class="fieldClass">
               <option value="product">
@@ -169,7 +172,7 @@ const fieldClass =
               </option>
             </select>
           </label>
-          <label class="grid gap-1 text-sm text-n-slate-11">
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.priceMode') }}
             <select v-model="form.price_mode" :class="fieldClass">
               <option value="fixed">{{ t('PLUGENT_CATALOGUE.fixed') }}</option>
@@ -178,7 +181,7 @@ const fieldClass =
           </label>
           <label
             v-if="form.price_mode === 'fixed'"
-            class="grid gap-1 text-sm text-n-slate-11"
+            class="grid gap-2 text-sm font-medium text-n-slate-11"
           >
             {{ t('PLUGENT_CATALOGUE.price') }}
             <input
@@ -189,7 +192,7 @@ const fieldClass =
               required
             />
           </label>
-          <label class="grid gap-1 text-sm text-n-slate-11">
+          <label class="grid gap-2 text-sm font-medium text-n-slate-11">
             {{ t('PLUGENT_CATALOGUE.stock') }}
             <input
               v-model="form.stock"
@@ -200,6 +203,7 @@ const fieldClass =
           </label>
         </div>
         <Button
+          class="min-h-11"
           type="submit"
           :label="t('PLUGENT_CATALOGUE.save')"
           :is-loading="saving"
@@ -222,6 +226,7 @@ const fieldClass =
         <p v-if="listError" role="alert" class="p-4 text-sm text-n-ruby-11">
           {{ t(listError) }}
           <Button
+            class="min-h-11"
             variant="ghost"
             :label="t('PLUGENT_CATALOGUE.retry')"
             @click="refresh()"
@@ -237,7 +242,9 @@ const fieldClass =
           {{ t('PLUGENT_CATALOGUE.empty') }}
         </p>
         <table v-if="items.length" class="w-full text-sm text-n-slate-12">
-          <thead class="border-b border-n-weak text-n-slate-11">
+          <thead
+            class="border-b border-n-weak bg-n-alpha-1 text-xs font-medium text-n-slate-11"
+          >
             <tr>
               <th scope="col" class="px-4 py-3 text-start">
                 {{ t('PLUGENT_CATALOGUE.name') }}
@@ -254,17 +261,22 @@ const fieldClass =
             </tr>
           </thead>
           <tbody class="divide-y divide-n-weak">
-            <tr v-for="item in items" :key="item.id">
-              <td class="px-4 py-3">
+            <tr
+              v-for="item in items"
+              :key="item.id"
+              class="transition-colors hover:bg-n-alpha-1"
+            >
+              <td class="px-5 py-4 tabular-nums">
                 <RouterLink
-                  class="underline"
+                  class="font-medium text-n-slate-12 underline-offset-4 hover:text-n-brand hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
                   :to="
                     accountScopedRoute('plugent_catalogue_details', {
                       itemId: item.id,
                     })
                   "
-                  >{{ item.name }}</RouterLink
                 >
+                  {{ item.name }}
+                </RouterLink>
                 <span v-if="item.status === 'hidden'" class="block text-xs">{{
                   t('PLUGENT_CATALOGUE.hidden')
                 }}</span>
@@ -272,13 +284,13 @@ const fieldClass =
                   item.sku
                 }}</span>
               </td>
-              <td class="px-4 py-3">
+              <td class="px-5 py-4 tabular-nums">
                 {{ t(`PLUGENT_CATALOGUE.${item.kind}`) }}
               </td>
-              <td class="px-4 py-3">
+              <td class="px-5 py-4 tabular-nums">
                 {{ item.price_bdt ?? t('PLUGENT_CATALOGUE.quote') }}
               </td>
-              <td class="px-4 py-3">
+              <td class="px-5 py-4 tabular-nums">
                 {{ item.stock ?? t('PLUGENT_CATALOGUE.untracked') }}
               </td>
             </tr>
@@ -286,7 +298,7 @@ const fieldClass =
         </table>
         <Button
           v-if="nextCursor"
-          class="m-3"
+          class="min-h-11 m-3"
           variant="ghost"
           :label="t('PLUGENT_CATALOGUE.more')"
           :disabled="loading"

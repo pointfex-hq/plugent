@@ -10,6 +10,8 @@ import {
 } from './workspaceApi';
 import TestChatHandoff from './TestChatHandoff.vue';
 import PhotoMatchCard from './PhotoMatchCard.vue';
+import Button from 'dashboard/components-next/button/Button.vue';
+import { workspaceFieldClass, workspaceFileClass } from './workspaceStyles';
 
 const { accountId } = useAccount();
 const { isAdmin } = useAdmin();
@@ -57,33 +59,47 @@ async function loadUsage() {
   const version = generation;
   try {
     const response = await getWorkspace(shop, 'test_chat/usage');
-    if (version !== generation || shop !== accountId.value || !isAdmin.value) return;
+    if (version !== generation || shop !== accountId.value || !isAdmin.value)
+      return;
     usage.value = response.data.data;
     usageUnavailable.value = false;
   } catch {
-    if (version !== generation || shop !== accountId.value || !isAdmin.value) return;
+    if (version !== generation || shop !== accountId.value || !isAdmin.value)
+      return;
     usage.value = null;
     usageUnavailable.value = true;
   }
 }
 
-watch([accountId, isAdmin], () => {
-  reset();
-  usage.value = null;
-  usageUnavailable.value = false;
-  loadUsage();
-}, { immediate: true });
+watch(
+  [accountId, isAdmin],
+  () => {
+    reset();
+    usage.value = null;
+    usageUnavailable.value = false;
+    loadUsage();
+  },
+  { immediate: true }
+);
 
 function currency(microBdt) {
   return new Intl.NumberFormat(locale.value === 'bn' ? 'bn-BD' : 'en-BD', {
-    style: 'currency', currency: 'BDT', maximumFractionDigits: 2,
+    style: 'currency',
+    currency: 'BDT',
+    maximumFractionDigits: 2,
   }).format(microBdt / 1_000_000);
 }
 
 async function send() {
   const message = text.value.trim();
   const attachment = photo.value;
-  if (!assistantEnabled.value || (!message && !attachment) || pending.value || !isAdmin.value) return;
+  if (
+    !assistantEnabled.value ||
+    (!message && !attachment) ||
+    pending.value ||
+    !isAdmin.value
+  )
+    return;
   const shop = accountId.value;
   const version = generation;
   controller = new AbortController();
@@ -93,7 +109,11 @@ async function send() {
       ? retry.value.id
       : crypto.randomUUID();
   retry.value = { text: message, photo: attachment, id: requestId };
-  let body = { request_id: requestId, preview_session_id: session, text: message };
+  let body = {
+    request_id: requestId,
+    preview_session_id: session,
+    text: message,
+  };
   if (attachment) {
     const form = new FormData();
     form.append('request_id', requestId);
@@ -121,7 +141,10 @@ async function send() {
       turn = response.data.data;
     }
     if (turn.status !== 'completed') throw new Error('preview');
-    turns.value.push({ message: message || t('PLUGENT_TEST_CHAT.photo'), ...turn });
+    turns.value.push({
+      message: message || t('PLUGENT_TEST_CHAT.photo'),
+      ...turn,
+    });
     text.value = '';
     retry.value = null;
     photo.value = null;
@@ -145,69 +168,122 @@ watch(assistantEnabled, enabled => {
 </script>
 
 <template>
-  <section class="h-full overflow-y-auto bg-n-background px-3 py-5 sm:px-8">
-    <div class="mx-auto w-full max-w-3xl space-y-4">
+  <section
+    class="h-full min-w-0 flex-1 overflow-y-auto bg-n-background px-4 py-6 pb-24 sm:px-10 sm:py-9"
+  >
+    <div class="mx-auto w-full max-w-4xl space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 class="text-xl font-semibold text-n-slate-12">
+          <h1 class="text-2xl font-semibold tracking-tight text-n-slate-12">
             {{ t('PLUGENT_TEST_CHAT.title') }}
           </h1>
-          <p class="text-sm text-n-slate-11">{{ t('PLUGENT_TEST_CHAT.hint') }}</p>
+          <p class="mt-1 max-w-prose text-sm leading-6 text-n-slate-11">
+            {{ t('PLUGENT_TEST_CHAT.hint') }}
+          </p>
         </div>
-        <button
+        <Button
           v-if="isAdmin"
           type="button"
-          class="rounded-md border border-n-weak px-3 py-2 text-sm text-n-slate-12"
+          variant="outline"
+          color="slate"
+          icon="i-lucide-plus"
+          class="min-h-11"
+          :label="t('PLUGENT_TEST_CHAT.reset')"
           @click="reset"
-        >
-          {{ t('PLUGENT_TEST_CHAT.reset') }}
-        </button>
+        />
       </header>
       <p v-if="!isAdmin" role="status">{{ t('PLUGENT_TEST_CHAT.owner') }}</p>
       <template v-else>
-        <aside v-if="usage" class="rounded-lg border border-n-weak p-3 text-sm text-n-slate-11" aria-live="polite">
-          <h2 class="font-medium text-n-slate-12">{{ t('PLUGENT_TEST_CHAT.usage', { date: usage.date }) }}</h2>
-          <p>{{ t('PLUGENT_TEST_CHAT.photoUsage', { used: usage.photo_attempts, limit: usage.photo_limit }) }}</p>
+        <aside
+          v-if="usage"
+          class="grid gap-2 rounded-xl border border-n-weak bg-n-alpha-1 p-4 text-xs leading-5 text-n-slate-11 sm:grid-cols-2"
+          aria-live="polite"
+        >
+          <h2 class="font-semibold text-n-slate-12 sm:col-span-2">
+            {{ t('PLUGENT_TEST_CHAT.usage', { date: usage.date }) }}
+          </h2>
           <p>
-            {{ t('PLUGENT_TEST_CHAT.modelUsage', {
-              used: currency(usage.model_reserved_micro_bdt), limit: currency(usage.model_limit_micro_bdt),
-            }) }}
+            {{
+              t('PLUGENT_TEST_CHAT.photoUsage', {
+                used: usage.photo_attempts,
+                limit: usage.photo_limit,
+              })
+            }}
           </p>
-          <p>{{ t('PLUGENT_TEST_CHAT.previewPace', { limit: usage.preview_turns_per_minute }) }}</p>
+          <p>
+            {{
+              t('PLUGENT_TEST_CHAT.modelUsage', {
+                used: currency(usage.model_reserved_micro_bdt),
+                limit: currency(usage.model_limit_micro_bdt),
+              })
+            }}
+          </p>
+          <p>
+            {{
+              t('PLUGENT_TEST_CHAT.previewPace', {
+                limit: usage.preview_turns_per_minute,
+              })
+            }}
+          </p>
         </aside>
-        <p v-else-if="usageUnavailable" role="status">{{ t('PLUGENT_TEST_CHAT.usageUnavailable') }}</p>
-        <ol class="space-y-3" aria-live="polite">
+        <p v-else-if="usageUnavailable" role="status">
+          {{ t('PLUGENT_TEST_CHAT.usageUnavailable') }}
+        </p>
+        <ol class="m-0 list-none space-y-6 p-0" aria-live="polite">
           <li
             v-for="turn in turns"
             :key="turn.turn_id"
-            class="space-y-2 rounded-lg border border-n-weak bg-n-solid-1 p-3"
+            class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4 sm:p-6"
           >
-            <p class="break-words text-sm text-n-slate-11">{{ turn.message }}</p>
-            <p v-if="turn.reason_code === 'customer_rate_limited'" class="text-sm text-n-slate-11">
+            <p
+              class="ms-auto w-fit max-w-prose whitespace-pre-wrap break-words rounded-xl bg-n-alpha-2 px-4 py-3 text-sm leading-6 text-n-slate-12"
+            >
+              {{ turn.message }}
+            </p>
+            <p
+              v-if="turn.reason_code === 'customer_rate_limited'"
+              class="text-sm text-n-slate-11"
+            >
               {{ t('PLUGENT_TEST_CHAT.rateLimited') }}
             </p>
-            <p v-else class="whitespace-pre-wrap break-words text-n-slate-12">
+            <p
+              v-else
+              class="max-w-prose whitespace-pre-wrap break-words text-sm leading-7 text-n-slate-12"
+            >
               {{ turn.reply_text || t('PLUGENT_TEST_CHAT.noReply') }}
             </p>
             <TestChatHandoff :handoff="turn.handoff" :locale="locale" />
-            <ul v-if="turn.cards?.length" class="grid gap-2 sm:grid-cols-3">
+            <ul
+              v-if="turn.cards?.length"
+              class="m-0 grid list-none gap-3 p-0 sm:grid-cols-3"
+            >
               <PhotoMatchCard
                 v-for="card in turn.cards"
                 :key="card.id"
                 :account-id="accountId"
                 :card="card"
-                @choose="text = t('PLUGENT_TEST_CHAT.askPrice', { product: $event })"
+                @choose="
+                  text = t('PLUGENT_TEST_CHAT.askPrice', { product: $event })
+                "
               />
             </ul>
-            <details class="text-sm text-n-slate-11">
-              <summary class="cursor-pointer font-medium text-n-slate-12">
+            <details
+              class="border-t border-n-weak pt-3 text-xs leading-5 text-n-slate-11"
+            >
+              <summary
+                class="cursor-pointer rounded py-2 font-medium text-n-slate-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
+              >
                 {{ t('PLUGENT_TEST_CHAT.sources') }}
               </summary>
               <p v-if="!turn.sources?.length" class="mt-2">
                 {{ t('PLUGENT_TEST_CHAT.noSources') }}
               </p>
-              <ul v-else class="mt-2 space-y-1">
-                <li v-for="source in turn.sources" :key="source.id" class="break-words">
+              <ul v-else class="mt-2 list-none space-y-2 p-0">
+                <li
+                  v-for="source in turn.sources"
+                  :key="source.id"
+                  class="break-words"
+                >
                   {{ source.label }} · {{ t('PLUGENT_TEST_CHAT.revision') }}
                   {{ source.revision }} · {{ source.fields_used.join(', ') }}
                   <span v-if="source.kind === 'faq'">
@@ -217,29 +293,47 @@ watch(assistantEnabled, enabled => {
                       })
                     }}
                   </span>
-                  <span v-if="source.reference_id"> · {{ t('PLUGENT_TEST_CHAT.reference') }} {{ source.reference_id }}</span>
+                  <span v-if="source.reference_id">
+                    · {{ t('PLUGENT_TEST_CHAT.reference') }}
+                    {{ source.reference_id }}</span
+                  >
                 </li>
               </ul>
             </details>
           </li>
         </ol>
-        <form class="space-y-2" @submit.prevent="send">
-          <label class="flex items-center gap-2 text-sm text-n-slate-12">
-            <input v-model="assistantEnabled" type="checkbox" />
+        <form
+          class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4 sm:p-6"
+          @submit.prevent="send"
+        >
+          <label
+            class="flex min-h-11 items-center gap-3 text-sm font-medium text-n-slate-12"
+          >
+            <input
+              v-model="assistantEnabled"
+              type="checkbox"
+              class="h-4 w-4 accent-n-brand"
+            />
             {{ t('PLUGENT_TEST_CHAT.enableAssistant') }}
           </label>
-          <label v-if="assistantEnabled" class="block text-sm text-n-slate-12">
+          <label
+            v-if="assistantEnabled"
+            class="grid gap-2 text-sm font-medium text-n-slate-11"
+          >
             {{ t('PLUGENT_TEST_CHAT.photo') }}
             <input
               ref="photoInput"
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              class="block max-w-full text-sm"
+              :class="workspaceFileClass"
               :disabled="pending"
               @change="photo = $event.target.files?.[0] ?? null"
             />
           </label>
-          <label for="plugent-preview-text" class="block text-sm font-medium text-n-slate-12">
+          <label
+            for="plugent-preview-text"
+            class="block text-sm font-medium text-n-slate-12"
+          >
             {{ t('PLUGENT_TEST_CHAT.message') }}
           </label>
           <textarea
@@ -247,17 +341,22 @@ watch(assistantEnabled, enabled => {
             v-model="text"
             rows="2"
             maxlength="2000"
-            class="w-full rounded-lg border border-n-weak bg-n-solid-1 p-3 text-n-slate-12"
+            :class="workspaceFieldClass"
             :disabled="pending || !assistantEnabled"
           />
-          <p v-if="error" role="alert" class="text-sm text-n-ruby-11">{{ error }}</p>
-          <button
+          <p v-if="error" role="alert" class="text-sm text-n-ruby-11">
+            {{ error }}
+          </p>
+          <Button
             type="submit"
-            class="rounded-md bg-n-blue-9 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            icon="i-lucide-arrow-up"
+            class="min-h-11 w-full sm:w-auto"
+            :is-loading="pending"
+            :label="
+              t(pending ? 'PLUGENT_TEST_CHAT.wait' : 'PLUGENT_TEST_CHAT.send')
+            "
             :disabled="pending || !assistantEnabled || (!text.trim() && !photo)"
-          >
-            {{ t(pending ? 'PLUGENT_TEST_CHAT.wait' : 'PLUGENT_TEST_CHAT.send') }}
-          </button>
+          />
         </form>
         <div ref="latest" />
       </template>

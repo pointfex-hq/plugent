@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch } from 'vue';
 import KnowledgeIntake from './KnowledgeIntake.vue';
 import { knowledgeFields } from './knowledgeIntake';
 import { usePlugentLocale } from './usePlugentLocale';
+import { workspaceFieldClass } from './workspaceStyles';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import {
@@ -38,8 +39,7 @@ const emptyEntry = () => ({
 const entry = ref(emptyEntry());
 let generation = 0;
 
-const fieldClass =
-  'w-full rounded-lg border border-n-weak bg-n-solid-1 px-3 py-2 text-n-slate-12';
+const fieldClass = workspaceFieldClass;
 const kinds = ['faq', 'policy', 'hours', 'delivery', 'other'];
 const selectedTemplate = key =>
   templates.value.find(template => template.key === key);
@@ -197,10 +197,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="flex-1 overflow-auto bg-n-background px-4 py-6 md:px-8">
-    <div class="mx-auto max-w-3xl space-y-6">
+  <main
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+  >
+    <div class="mx-auto w-full max-w-4xl space-y-7">
       <header>
-        <h1 class="text-2xl font-semibold text-n-slate-12">
+        <h1 class="text-2xl font-semibold tracking-tight text-n-slate-12">
           {{ t('PLUGENT_SETUP.title') }}
         </h1>
         <p v-if="profile" class="mt-1 text-sm text-n-slate-11">
@@ -211,6 +213,7 @@ onBeforeUnmount(() => {
       <div v-if="errorMessage" class="flex flex-wrap items-center gap-3">
         <p role="alert" class="text-sm text-n-ruby-11">{{ errorMessage }}</p>
         <Button
+          class="min-h-11"
           type="button"
           variant="ghost"
           :label="t('PLUGENT_SETUP.reload')"
@@ -223,12 +226,14 @@ onBeforeUnmount(() => {
 
       <section
         v-if="profile"
-        class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
       >
         <template v-if="profile.step === 1">
-          <h2 class="font-semibold">{{ t('PLUGENT_SETUP.template') }}</h2>
+          <h2 class="text-base font-semibold text-n-slate-12">
+            {{ t('PLUGENT_SETUP.template') }}
+          </h2>
           <form class="space-y-4" @submit.prevent="goTo(2)">
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.businessType') }}
               <select v-model="templateKey" :class="fieldClass" required>
                 <option value="" disabled>
@@ -258,6 +263,7 @@ onBeforeUnmount(() => {
               <p>{{ t(`PLUGENT_SETUP.templateSample.${templateKey}`) }}</p>
             </div>
             <Button
+              class="min-h-11"
               type="submit"
               :disabled="working"
               :label="t('PLUGENT_SETUP.continue')"
@@ -266,9 +272,11 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="profile.step === 2">
-          <h2 class="font-semibold">{{ t('PLUGENT_SETUP.settings') }}</h2>
+          <h2 class="text-base font-semibold text-n-slate-12">
+            {{ t('PLUGENT_SETUP.settings') }}
+          </h2>
           <form class="grid gap-4" @submit.prevent="saveSettings">
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.language') }}
               <select v-model="settings.language" :class="fieldClass">
                 <option value="en">
@@ -279,7 +287,7 @@ onBeforeUnmount(() => {
                 </option>
               </select>
             </label>
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.tone') }}
               <select v-model="settings.tone" :class="fieldClass">
                 <option value="friendly">
@@ -290,7 +298,7 @@ onBeforeUnmount(() => {
                 </option>
               </select>
             </label>
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.deliveryFee') }}
               <input
                 v-model="settings.delivery_fee_bdt"
@@ -300,7 +308,7 @@ onBeforeUnmount(() => {
                 required
               />
             </label>
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.deliveryFeeInsideDhaka') }}
               <input
                 v-model="settings.delivery_fee_inside_dhaka_bdt"
@@ -310,7 +318,7 @@ onBeforeUnmount(() => {
                 aria-describedby="delivery-fee-zones-help"
               />
             </label>
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.deliveryFeeOutsideDhaka') }}
               <input
                 v-model="settings.delivery_fee_outside_dhaka_bdt"
@@ -323,7 +331,7 @@ onBeforeUnmount(() => {
             <p id="delivery-fee-zones-help" class="text-sm">
               {{ t('PLUGENT_SETUP.deliveryFeeZonesHelp') }}
             </p>
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.instructions') }}
               <textarea
                 v-model="settings.instructions"
@@ -333,21 +341,32 @@ onBeforeUnmount(() => {
               />
             </label>
             <label
-              ><input v-model="settings.assistant_enabled" type="checkbox" />
+              class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12"
+              ><input
+                v-model="settings.assistant_enabled"
+                type="checkbox"
+                class="h-4 w-4 shrink-0 accent-n-brand"
+              />
               {{ t('PLUGENT_SETUP.shopAssistant') }}</label
             >
             <label>
               <input
                 type="checkbox"
-                :checked="settings.assistant_channel_overrides.test_chat?.photo_matching !== false"
+                class="h-4 w-4 shrink-0 accent-n-brand"
+                :checked="
+                  settings.assistant_channel_overrides.test_chat
+                    ?.photo_matching !== false
+                "
                 @change="setPreviewPhotoMatching"
               />
               {{ t('PLUGENT_SETUP.previewPhotoMatching') }}
             </label>
             <label
+              class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12"
               ><input
                 v-model="settings.model_written_replies"
                 type="checkbox"
+                class="h-4 w-4 shrink-0 accent-n-brand"
               />
               {{ t('PLUGENT_SETUP.modelReplies') }}</label
             >
@@ -373,12 +392,14 @@ onBeforeUnmount(() => {
               </select>
             </label>
             <Button
+              class="min-h-11"
               type="submit"
               :disabled="working"
               :label="t('PLUGENT_SETUP.saveSettings')"
             />
           </form>
           <Button
+            class="min-h-11"
             type="button"
             :disabled="working || !settings.revision"
             :label="t('PLUGENT_SETUP.continue')"
@@ -387,14 +408,15 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="profile.step === 3">
-          <h2 class="font-semibold">
+          <h2 class="text-base font-semibold text-n-slate-12">
             {{ t('PLUGENT_SETUP.catalogueAndKnowledge') }}
           </h2>
           <RouterLink
-            class="text-n-brand underline"
+            class="text-n-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
             :to="accountScopedRoute('plugent_catalogue')"
-            >{{ t('PLUGENT_SETUP.openCatalogue') }}</RouterLink
           >
+            {{ t('PLUGENT_SETUP.openCatalogue') }}
+          </RouterLink>
           <KnowledgeIntake
             :key="accountId"
             :account-id="accountId"
@@ -402,7 +424,7 @@ onBeforeUnmount(() => {
             @publish="persistEntry"
           />
           <form class="grid gap-4" @submit.prevent="saveEntry">
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.entryKind') }}
               <select v-model="entry.kind" :class="fieldClass">
                 <option v-for="kind in kinds" :key="kind" :value="kind">
@@ -412,7 +434,7 @@ onBeforeUnmount(() => {
                 </option>
               </select>
             </label>
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.entryTitle') }}
               <input
                 v-model="entry.title"
@@ -421,7 +443,7 @@ onBeforeUnmount(() => {
                 required
               />
             </label>
-            <label class="grid gap-1">
+            <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.entryBody') }}
               <textarea
                 v-model="entry.body"
@@ -431,16 +453,32 @@ onBeforeUnmount(() => {
                 required
               />
             </label>
-            <label class="flex items-center gap-2">
-              <input v-model="entry.active" type="checkbox" />
+            <label
+              class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12"
+            >
+              <input
+                v-model="entry.active"
+                type="checkbox"
+                class="h-4 w-4 shrink-0 accent-n-brand"
+              />
               {{ t('PLUGENT_SETUP.active') }}
             </label>
             <label
-              ><input v-model="entry.private_entry" type="checkbox" />
+              class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12"
+              ><input
+                v-model="entry.private_entry"
+                type="checkbox"
+                class="h-4 w-4 shrink-0 accent-n-brand"
+              />
               {{ t('PLUGENT_SETUP.privateEntry') }}</label
             >
             <label
-              ><input v-model="entry.timed_offer" type="checkbox" />
+              class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12"
+              ><input
+                v-model="entry.timed_offer"
+                type="checkbox"
+                class="h-4 w-4 shrink-0 accent-n-brand"
+              />
               {{ t('PLUGENT_SETUP.timedOffer') }}</label
             >
             <label>
@@ -463,7 +501,11 @@ onBeforeUnmount(() => {
             </label>
             <label>
               {{ t('PLUGENT_SETUP.knowledgeAliases') }}
-              <input v-model="entry.aliases" :class="fieldClass" maxlength="640" />
+              <input
+                v-model="entry.aliases"
+                :class="fieldClass"
+                maxlength="640"
+              />
             </label>
             <label>
               {{ t('PLUGENT_SETUP.knowledgeProduct') }}
@@ -477,12 +519,14 @@ onBeforeUnmount(() => {
             </label>
             <div class="flex gap-2">
               <Button
+                class="min-h-11"
                 type="submit"
                 :disabled="working"
                 :label="t('PLUGENT_SETUP.saveEntry')"
               />
               <Button
                 v-if="entry.id"
+                class="min-h-11"
                 type="button"
                 variant="ghost"
                 :label="t('PLUGENT_SETUP.cancelEdit')"
@@ -507,6 +551,7 @@ onBeforeUnmount(() => {
                 }}</span
               >
               <Button
+                class="min-h-11"
                 type="button"
                 variant="ghost"
                 :disabled="working"
@@ -517,6 +562,7 @@ onBeforeUnmount(() => {
           </ul>
           <Button
             v-if="nextKnowledgeCursor"
+            class="min-h-11"
             type="button"
             variant="ghost"
             :disabled="working"
@@ -527,6 +573,7 @@ onBeforeUnmount(() => {
             {{ t('PLUGENT_SETUP.readiness') }}
           </p>
           <Button
+            class="min-h-11"
             type="button"
             :disabled="working"
             :label="t('PLUGENT_SETUP.continue')"
@@ -535,13 +582,16 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else>
-          <h2 class="font-semibold">{{ t('PLUGENT_SETUP.review') }}</h2>
+          <h2 class="text-base font-semibold text-n-slate-12">
+            {{ t('PLUGENT_SETUP.review') }}
+          </h2>
           <p>{{ t('PLUGENT_SETUP.future') }}</p>
           <p v-if="profile.completed" role="status">
             {{ t('PLUGENT_SETUP.completed') }}
           </p>
           <Button
             v-else
+            class="min-h-11"
             type="button"
             :disabled="working"
             :label="t('PLUGENT_SETUP.finish')"
@@ -551,6 +601,7 @@ onBeforeUnmount(() => {
 
         <Button
           v-if="profile.step > 1"
+          class="min-h-11"
           type="button"
           variant="ghost"
           :disabled="working"
