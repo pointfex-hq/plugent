@@ -1,6 +1,6 @@
 # ফেজ ২ · AI Sales Assistant ও Product Discovery
 
-**Current checkpoint.** The 152 ordinary cases and 31 focused specs passed at `c52d8f9`. Photo matching and restore have local evidence. Phase acceptance still needs fresh fictional conversations, an independent 120 positive / 120 negative photo evaluation, and real-host latency, memory, deletion and restore evidence. See T1–T7 in the shared ticket list for the next assistant and photo changes. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+**Current checkpoint.** Track D signed off T1 after local verification of the six-file uncommitted working tree. Photo matching and restore have local evidence. Phase 2 acceptance still needs a fresh fictional Owner Test Chat comparison, an independent 120 positive / 120 negative photo evaluation, and real-host latency, memory, deletion and restore evidence. [T1 sign-off](../docs/team/STATUS.md#phase-2-t1-sign-off) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order)
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
@@ -25,19 +25,24 @@ Owner Dashboard Test Chat-এ বাংলা, ইংরেজি ও Banglish �
 | কাজ | সময় | Owner | deliverable ও প্রমাণ |
 | --- | --- | --- | --- |
 | P2-01 · Assistant contract ও evaluation | দিন ১–২ | C + D, B reviews | Backend input/output, language policy, allowed tools, answer/disclosure/fallback, ৩ ভাষার frozen test prompts ও দুই tenant fixture। |
-| P2-02 · Retrieval ও indexing | দিন ২–৫, P2-01 | B + C | Tenant-scoped active knowledge ও visible catalogue retrieval। Exact SKU match, normalized name, filters, lexical/semantic fallback ও reindex lifecycle। Source revision ও stale/hidden exclusion test। |
+| P2-02 · Retrieval ও indexing | দিন ২–৫, P2-01 | B + C | Tenant-scoped active knowledge ও visible catalogue retrieval। Exact SKU match, normalized name, scoped PostgreSQL title/body retrieval ও reindex lifecycle। Source revision ও stale/hidden exclusion test। |
 | P2-03 · Grounded reply | দিন ৩–৬, P2-01, mock P2-02 | C | Rails service ও Sidekiq job-এর মাধ্যমে ছোট workflow। Bounded memory, read-only tenant tools, ≤৫ suggestions, metadata এবং usage telemetry। Real data tool run ও fallback tests। |
 | P2-04 · Photo matching | দিন ৩–৭, P2-02 index | C builds, B storage, D evaluates | Approved image upload, embeddings, tenant-filtered similarity search, threshold ও no-match fallback, top matches। একই fixture-এ known, similar ও unrelated image evaluation। |
 | P2-05 · Dashboard Test Chat | দিন ৩–৮, P2-01, P2-03/04 | D | Chat transcript, photo upload, result cards, on/off state, loading/error/empty states, reset ও debug source display। Playwright on desktop/360 px। |
-| P2-06 · Integrate ও demo | দিন ৮–১০ | A + all, D evaluates | Real API/model runs, latency/usage snapshots, regression report, fallback ও rollback walkthrough। |
+| P2-06 · Integrate ও demo | দিন ৮–১০ | A + all, D evaluates | Synthetic Owner Test Chat comparison, latency/usage snapshots, regression report, fallback ও rollback walkthrough। |
 
 ## Phase 2 answer-quality follow-up
 
-Extend **P2-03** through T1 (Interpreter seam), T3 (adapter contracts) and T7 (clarification behavior). Use **P2-05a** for Owner Test Chat and **P2-06** to compare the current path with the candidate. T2 and T4 govern settings and shadow rollout. C implements the typed actions and validation, B reviews tenant-scoped retrieval and approved facts, D curates fresh cases and checks Test Chat, and A records the provider and release decision.
+The follow-up extends **P2-03** and uses **P2-05a** Owner Test Chat for preview and **P2-06** for comparison and acceptance. [Canonical design](../docs/team/ARCHITECTURE_OVERVIEW.md#phase-2-answer-quality-follow-up) · [Ordered tickets](../docs/team/OPEN_ISSUES.md#phase-2-answer-quality-tickets)
 
-Keep the local path for clear, grounded turns. For difficult language, evaluate a bounded interpreter that can propose the same approved read actions. The catalogue and settings provide live facts. Approved shop knowledge provides policies. Answer verified parts and ask one question if a missing field would change the answer. Update shop data for repeated policy gaps and add a new action only when there is an actual workflow to support.
+| Build order | Acceptance criteria |
+| --- | --- |
+| 1. T9 · Publication and source rules | Automated checks show that only approved, current, applicable knowledge from the authorized shop reaches customer context. Facts come from the designated catalogue, settings, or published source and carry a revision. |
+| 2. T10 · Paste, review, publish, and title/body retrieval | An Owner can paste or dictate, review and manually publish with the model off. Verify timed-offer expiry, body matches within the applicable shop and scope, unchanged exact SKU lookup, and source revisions in Test Chat. |
+| 3. T7 · Bounded model-written replies and local fallback | With the default setting off, the local path works. With the candidate enabled, each turn uses at most one model call, answers verified parts together, and asks at most one useful question. Tests exercise invalid output, quota and timeout fallback, exact facts and policy commitments, and staff priority. |
+| 4. T4 · Owner Test Chat comparison | Compare against the local path on 30–50 fresh fictional multi-turn conversations across Bangla, Banglish, English, and mixed language for retail and service shops. Repeat selected difficult model cases. Record grounding, privacy and staff-routing checks, Bangla-speaking review of usefulness, tone and unnecessary clarification, and misses by interpretation, missing shop data, retrieval or wording. Keep the 152 ordinary cases and focused specs as regression gates. |
 
-Use 30–50 fresh fictional multi-turn cases across Bangla, Banglish, English and mixed language, covering retail and service shops. Compare task success, grounding, repeated questions, handoff, latency and model calls with the existing path. Preserve all ordinary text regressions, safety and tenant checks. Freeze the reserved evaluations. Phase 3 owns live delivery and staff notifications. Phase 4 owns confirmed transactions. [Interpreter design](../docs/team/ARCHITECTURE_OVERVIEW.md#interpreter-contract) · [Test commands](../docs/team/HOW_TO_RUN.md#ordinary-text-review)
+Track B owns knowledge and tenant scope. Track C owns Rails and model behavior, with T2 settings and T3 contract checks supporting the candidate. Track D owns conversation quality and the Owner Test Chat comparison. Track A approves provider access and rollout after quota, cost, and rollback review. Phase 3 owns live inbox delivery and staff handoff. Phase 4 owns confirmed orders and bookings. [Test commands](../docs/team/HOW_TO_RUN.md#ordinary-text-review)
 
 ## Assistant contract
 
@@ -47,7 +52,7 @@ Use 30–50 fresh fictional multi-turn cases across Bangla, Banglish, English an
 4. Photo upload-এ MIME, size, storage access ও retention validate করুন। Approved item photo-র embedding version লিখুন এবং image change/hide/delete হলে index update/reconcile করুন। Link score কম হলে ছবি বদলাতে, নাম/SKU দিতে বলুন। Buyer photo logs-এ সংরক্ষণ এড়ান এবং retention freeze করুন।
 5. Response envelope-এ message, language, result item IDs, source refs, confidence/fallback, trace ID ও usage metadata রাখুন। Worker reply text, card ও attachment payload আলাদা করতে পারবে। User-visible copy-তে exact stock/delivery promise business record থেকে আসবে।
 
-Owner-এর Draft → Preview → Test → Publish, বাংলা glossary ও Gemini key flow পরের workflow design। বর্তমান eval commands ও evidence on the [run guide](../docs/team/HOW_TO_RUN.md). [AI-01–AI-04](08-ai-voice-and-deployment.md)
+Owner-এর paste/dictation → review → publish flow is defined in the [knowledge intake design](../docs/team/ARCHITECTURE_OVERVIEW.md#owner-knowledge-intake). বাংলা glossary ও Gemini key flow পরের workflow design। বর্তমান eval commands ও evidence on the [run guide](../docs/team/HOW_TO_RUN.md). [AI-01–AI-04](08-ai-voice-and-deployment.md)
 
 ## Exit evidence
 

@@ -1,6 +1,6 @@
 # Plugent architecture
 
-Use this as the team’s architecture reference. The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) defines requirements. [Team status](STATUS.md) records what has been verified, and [open issues](OPEN_ISSUES.md#next-tickets-in-dependency-order) orders implementation. The Interpreter, unified settings, and provider rollout below are target designs. Existing capabilities and evidence are recorded in Team status.
+Use this as the team’s architecture reference. The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) defines requirements. [Team status](STATUS.md) records what has been verified, and [open issues](OPEN_ISSUES.md#next-tickets-in-dependency-order) orders implementation. The T1 Interpreter seam has local Track D sign-off. The follow-up sections define the next work. [T1 sign-off](STATUS.md#phase-2-t1-sign-off)
 
 ## Modular monolith
 
@@ -28,25 +28,45 @@ Use the same catalogue and policy actions across shop types. Enable different co
 
 ## Interpreter contract
 
-This is **Phase 2 work under P2-03**, with P2-05a Owner Test Chat as the preview surface and P2-06 as the acceptance checkpoint. Phase 3 connects approved behavior to live channels and real staff handoff. Phase 4 owns confirmed orders and bookings. The first Phase 2 slice preserves the current rules behind the interface. A model-assisted interpreter is a candidate to evaluate. The existing Gemini wording capability does not perform this job.
+T1 under **P2-03** puts the deterministic rules behind `Interpreter.call(message:, context:)`, which returns an ordered list of typed actions. **P2-05a** Owner Test Chat is the preview surface, and **P2-06** is the acceptance checkpoint. Phase 3 owns live inbox delivery and staff handoff. Phase 4 owns confirmed orders and bookings. [Local T1 evidence](STATUS.md#phase-2-t1-sign-off)
 
-The proposed interface is `Interpreter.call(message:, context:) → ordered list of typed actions`. A message carries normalized text or caption, event type, and locale. Trusted context is constructed by Rails from the authorized conversation and includes confirmed product or variant references, confirmed delivery area, pending question, and enabled capabilities. User text cannot supply trusted shop identity or override context.
+A message carries normalized text or caption, event type, and locale. Rails builds trusted context from the authorized conversation and shop. It carries verified product, variant and delivery-area references when available and can include a pending question and enabled capabilities. Rails reuses confirmed references until a buyer correction replaces them. Pricing, stock and fees are read again on each turn. Customer text cannot set shop identity or override trusted context.
 
-- Use existing deterministic routing first for exact SKU, clear FAQ and fee questions, known follow-ups, and requested handoff. Put current behavior behind the interface before changing it.
-- Start with named read actions such as `find_product`, `check_variant`, `quote_delivery`, and `get_policy`, plus `clarify` and `request_handoff`. Use typed, bounded fields like a search term, a size/colour, or an area hint. Resolution of products, verified addresses, and quoted values belongs to Rails.
-- An optional model may later propose the same typed actions for ambiguous language. It has a bounded deadline and call count, uses a strict schema, and cannot write orders, trigger notifications, or make arbitrary tool calls. Validate its action names, fields, count, and context before execution. Reject unknown or unauthorized actions, then use the deterministic response or ask a focused question.
-- The existing Gemini wording adapter is a separate capability. Text and photos must have working local paths with provider credentials unset.
+Use the deterministic path first for exact SKU, clear FAQ and fee questions, known follow-ups, and requested handoff. Actions such as `find_product`, `check_variant`, `quote_delivery`, `get_policy`, `clarify`, and `request_handoff` have typed, bounded arguments. Rails validates action names, arguments, counts, and shop and conversation scope before executing them. The contract permits approved reads and local reply handling. Text and photo previews retain local paths with provider credentials unset.
 
-### How to handle new customer questions
+## Phase 2 answer-quality follow-up
 
-- Reuse the approved actions for new phrasing, typos, corrections and compound requests. The interpreter may propose that a buyer means a product, variant or location. Rails resolves the candidate against the authorized shop before answering. Keep confirmed details in bounded conversation context and replace them when the buyer corrects them.
-- Read changing facts such as price, stock, variants and delivery fees from current shop records. Retrieve approved shop knowledge for policy, warranty and service questions. Update the shop’s knowledge when a policy is missing. Improve search when a correct record exists but is repeatedly missed.
-- Combine verified facts in one reply and ask one focused question if that would help. For example, an item price can be answered while asking which part of Gazipur the buyer means. Unavailable facts get a clear fallback. A real staff handoff requires a recorded transition, and staff takeover still takes priority. Owner Test Chat only previews that behavior.
-- Compare rules and the candidate on 30–50 fresh fictional multi-turn conversations in Bangla, Banglish, English and mixed language. Include retail and service shops, changed details, missing data, unsupported requests and human requests. Record correct intent, correct grounded answers, unnecessary clarification, handoff, latency and calls. Repeat selected cases when using a model. Keep the 152 ordinary cases as regressions and leave the holdout and locked sets untouched. Enable a candidate only after it improves fresh results and preserves the safety checks. [Phase 2 plan](../../plan/02-ai-product-discovery.md) · [Implementation tickets](OPEN_ISSUES.md#next-tickets-in-dependency-order)
+### Owner knowledge intake
+
+Make paste and device dictation the primary ways to submit knowledge. Keep the existing forms, CSV import, and manual publishing. In a single review screen, show the original text alongside proposed entries, highlight numbers and dates, and flag likely private content and catalogue conflicts. Require an end date for each timed offer. Prefer shop-wide or category notes and keep product exceptions explicit. Custom product fields are optional and serve attributes owners need to filter or compare. Owners must be able to publish manually with the model off.
+
+### Publication and retrieval
+
+Keep knowledge drafts separate from published entries. Exclude private, unpublished, expired, and wrong-shop entries before building any customer-answer context. Resolve applicable shop-wide, category, and product notes under the current shop, including explicit product exceptions. Current shop records supply price, stock, variants, and fees. Published knowledge supplies approved shop policies and explanations.
+
+Extend existing PostgreSQL title search to the body, filtered by shop and applicable category or product. Normalize Bangla and Banglish text and use shop aliases where needed. Preserve exact SKU lookup. Consider semantic search or reranking only when evaluation shows repeated misses despite a correct published entry. Reuse the “What this reply used” panel to show the sources and revisions used in the answer.
+
+### Natural, grounded replies
+
+Keep the typed Interpreter and the grounded local path. A customer turn may make at most one model call. When Rails understands the request, that call may compose a reply from approved facts. When the request is unclear, the call may propose typed actions. Rails validates those actions, fetches facts, and renders the reply locally. Rails controls exact values and policy commitments in either path.
+
+The model may explain trade-offs or clearly frame general advice. Shop-specific facts and commitments require an approved source. Number checks can catch altered amounts, while keyword bans can catch particular wording. Neither can verify the meaning of a promise. For example, “staff will call shortly” adds an unsupported commitment without changing a number. Validate the claim against the source and its conditions, and use a grounded local reply when the output fails validation.
+
+Answer verified parts together and ask at most one useful question. Reuse confirmed details and avoid repeating the same unresolved question in unchanged context. Give safety, payment proof, refund action requests, explicit human requests, and staff takeover priority. General return-policy questions can receive a grounded answer from a published policy. Owner Test Chat previews handoff state.
+
+### Provider reliability
+
+Keep model-written replies off by default for each shop. Track A verifies quota and costs and approves pilot enablement. Set a per-shop daily budget, bound provider calls with a deadline, and record call rate, cost, latency, and failures. On timeout, quota exhaustion, or invalid output, answer what the local path can verify and offer staff when the customer’s issue warrants it. Use fictional inputs for development and evaluation. Defer a second provider until measured reliability justifies one.
+
+### Acceptance and rollout
+
+Compare the current path and candidate only in Owner Test Chat on 30–50 fresh fictional multi-turn conversations across Bangla, Banglish, English, and mixed language. Cover retail and service shops, buyer corrections, missing data, and staff requests. Repeat selected difficult model cases. Use code checks for facts, tenant scope, private or expired knowledge, and staff routing. A Bangla-speaking reviewer assesses usefulness, tone, and unnecessary clarification. Classify each miss as interpretation, missing shop data, retrieval, or wording. Record latency and model usage alongside the comparison.
+
+Keep the 152 ordinary cases and focused Rails specs as regression gates, and keep the locked and holdout sets frozen. A pilot requires a repeatable improvement on the fresh comparison, passing regression and safety checks, and recorded rollback evidence. [Build order and acceptance criteria](../../plan/02-ai-product-discovery.md#phase-2-answer-quality-follow-up) · [Implementation tickets](OPEN_ISSUES.md#phase-2-answer-quality-tickets)
 
 ## Feature settings and provider replacement
 
-Keep typed, versioned shop defaults for assistant, photo matching, and optional AI interpretation, with explicit per-channel overrides. Effective policy combines the live-send environment switch, shop setting, channel setting, and conversation mode. An explicit disable wins. Missing, stale, or unreadable policy must not authorize live sends. Optional AI, photo matching on live channels, and live sends start disabled until their acceptance checks pass. Disabling a feature leaves the corresponding local text or staff path available when authorized.
+Keep typed, versioned shop defaults for the assistant, photo matching, optional AI interpretation, and model-written replies, with explicit per-channel overrides. Effective policy combines the live-send environment switch, shop setting, channel setting, and conversation mode. An explicit disable wins. Missing, stale, or unreadable policy must not authorize live sends. Optional AI, including model-written replies, photo matching on live channels, and live sends start disabled until their acceptance checks pass. Disabling a feature leaves the corresponding local text or staff path available when authorized.
 
 Authorize changes through the Owner settings API, audit the revision, and resolve effective settings before work. Re-read the latest settings and conversation mode immediately before presenting a preview or sending. A queued job must not override an intervening switch-off or staff takeover. Re-enabling a feature applies to new eligible turns. An old queued result does not become eligible again.
 
@@ -71,6 +91,6 @@ Run eligible shadow evaluations without sending a second reply or changing the c
 | --- | --- |
 | Separate vector database, approximate search, or service split | The measured target-host peak at expected catalogue size misses the latency, recall, or capacity target after tuning shop-scoped PostgreSQL queries and worker concurrency. Compare simpler remedies first. |
 | Object detector or visual reranker | Independent failures are concentrated in multi-item scenes or near-lookalikes. A bounded candidate improves those cases while meeting recall, false-acceptance, privacy, and cost gates. |
-| Hosted model on the default path or billing upgrade | Fresh cases show a repeatable interpretation or retrieval gain over the local path. The approved provider meets data-use, retention, latency, quota, and cost limits with a tested rollback. |
+| Hosted model on the default path or billing upgrade | Fresh cases show a repeatable gain in interpretation, retrieval, or grounded reply quality over the local path. The approved provider meets data-use, retention, latency, quota, and cost limits with a tested rollback. |
 | Arbitrary agent actions, a workflow framework, or autonomous checkout | A verified customer workflow cannot be served by the typed actions and Rails-owned confirmation flow. Any new action must have an authorized owner, a bounded contract, and a test for duplicate and stale events. |
 | Virtual try-on, phone voice, and unattended broad rollout | Virtual try-on is outside the current SRS. Voice stays deferred until the core channels and handoff pass and the team approves the new consent, scope, and cost. Broad rollout needs successful supervised pilots on the target host. |
