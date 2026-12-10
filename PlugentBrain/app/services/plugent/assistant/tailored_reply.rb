@@ -6,13 +6,13 @@ class Plugent::Assistant::TailoredReply
   REPAIR = /repair|fix|estimate|মেরামত|thik korte/i
   OFFER = /offer|discount|eid|অফার|ছাড়|ছাড়|ঈদ/i
   DELIVERY = /deliver|shipping|courier|ডেলিভারি|ডেলিভারী/i
+  OCCASION = /\b(?:party|wedding|occasion)\b|অনুষ্ঠান|বিয়ে|biye/i
   SENSITIVE = /@|[0-9০-৯]{7,}|password|credential|private\s+notes?|(?:home|personal)\s+address|ব্যক্তিগত/i
 
   # These transitions carry no shop facts. Facts and policy conditions enter the reply only through slots.
   FRAMES = {
     'en' => ['For your comparison,', 'To compare the options,', 'For your budget,', 'On availability,', 'For delivery,',
-             'For the details,', 'For your question,', 'Here is what I can confirm:', 'Also,',
-             'One more detail:'],
+             'For the details,', 'For your question,', 'Here is what I can confirm:', 'Also,'],
     'bn' => ['তুলনার জন্য,', 'বাজেটের কথা ভাবলে,', 'স্টক সম্পর্কে,', 'ডেলিভারির জন্য,', 'নীতির বিষয়ে,',
              'যা নিশ্চিত করতে পারছি:', 'আরও একটি তথ্য:'],
     'banglish' => ['Compare korar jonno,', 'Budget-er jonno,', 'Stock-er byapare,', 'Delivery-er jonno,', 'Policy-er byapare,',
@@ -46,13 +46,19 @@ class Plugent::Assistant::TailoredReply
       'bn' => ['খরচ তুলনা করার সময় মোট খরচে ডেলিভারি ধরুন।'],
       'banglish' => ['Khoroch compare korle total-e delivery dhorun.'],
       'mixed' => ['খরচ compare করার সময় মোট খরচে delivery ধরুন।']
+    },
+    occasion: {
+      'en' => ['For an occasion, check the dress code and choose something comfortable.'],
+      'bn' => ['অনুষ্ঠানের পোশাকের নিয়ম দেখে আরামদায়ক কিছু বেছে নিতে পারেন।'],
+      'banglish' => ['Occasion-er dress code dekhe comfortable kichu choose korun.'],
+      'mixed' => ['অনুষ্ঠানের dress code দেখে আরামদায়ক কিছু বেছে নিন।']
     }
   }.freeze
 
   def initialize(question:, language:)
     @language = language
     @focus = focus(question)
-    @question = question[0, 280] unless SENSITIVE.match?(question)
+    @question = question[0, 280] unless SENSITIVE.match?(question) || Plugent::KnowledgeText.private?(question)
   end
 
   def request(segments)
@@ -67,9 +73,18 @@ class Plugent::Assistant::TailoredReply
     clauses = plan.fetch('clauses')
     return unless plan.fetch('sources').sort == verified.keys.sort && valid_slots?(clauses, verified.keys)
 
-    prose = clauses.map { |clause| render_clause(clause, verified) }
-    prose.join(' ') unless prose.any?(&:nil?)
+    render_plan(clauses, verified)
   end
+
+  def render_plan(clauses, verified)
+    rendered = clauses.map { |clause| render_clause(clause, verified) }
+    return if rendered.any?(&:nil?)
+
+    openers = rendered.filter_map(&:last)
+    text = rendered.map(&:first).join(' ')
+    text if valid_prose?(text, openers, verified.values)
+  end
+  private :render_plan
 
   def local_advice
     advice_options.first if @focus == :repair
@@ -93,6 +108,7 @@ class Plugent::Assistant::TailoredReply
     return :repair if REPAIR.match?(question)
     return :offer if OFFER.match?(question)
     return :comparison if COMPARISON.match?(question)
+    return :occasion if OCCASION.match?(question)
     return :delivery if DELIVERY.match?(question)
 
     :general
@@ -130,7 +146,7 @@ class Plugent::Assistant::TailoredReply
 
   def render_clause(raw, verified)
     clause = raw.strip
-    return clause if advice_options.include?(clause)
+    return [clause, nil] if advice_options.include?(clause)
 
     match = /\A(.*?)\s*\{\{(F[1-5])\}\}[.।]?\z/.match(clause)
     return unless match
@@ -140,6 +156,12 @@ class Plugent::Assistant::TailoredReply
 
     sentence = [opening.presence, verified.fetch(id)].compact.join(' ')
     sentence = "#{sentence}." unless sentence.match?(/[.?!।]\z/)
-    Plugent::Assistant::ReplyTemplates.finish_sentence(sentence, @language)
+    [Plugent::Assistant::ReplyTemplates.finish_sentence(sentence, @language), opening.presence]
+  end
+
+  def valid_prose?(text, openers, segments)
+    return false if text.length > 650 || text.count('?？') > 1 || openers.uniq != openers
+
+    Plugent::Assistant::ClaimNumbers.call(text) == Plugent::Assistant::ClaimNumbers.call(segments.join(' '))
   end
 end

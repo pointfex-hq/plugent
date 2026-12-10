@@ -51,13 +51,41 @@ RSpec.describe Plugent::Assistant::GroundedReply, '#call' do
     expect(result[:sources]).to be_empty
   end
 
-  it 'does not turn an unconfirmed Eid offer into a shop promise' do
-    allow(provider).to receive(:call).and_return(output: '{"intent":"unknown"}')
+  it 'checks a named product offer locally and gives its current price without a provider call' do
+    allow(retrieval).to receive(:offer).with(hash_including(query: 'p2-dhk-tan')).and_return(catalogue: [item], offer: nil)
+    expect(provider).not_to receive(:call)
 
-    result = ask('Is there an Eid offer?')
-    expect(result[:reply_text]).to include('confirm its dates and eligibility')
+    result = ask('Have you announced a holiday discount for P2-DHK-TAN?')
+    expect(result[:reply_text]).to include('has not announced a matching offer', '৳635')
+    expect(result[:sources]).to all(include(kind: 'item'))
+    expect(result.dig(:metrics, :call_count)).to eq(0)
+  end
+
+  it 'rejects a model-selected policy topic unrelated to the question' do
+    allow(provider).to receive(:call).and_return(output: '{"intent":"faq","topic":"payment"}')
+    result = ask('How should I hang cork inserts?')
+
     expect(result[:sources]).to be_empty
-    expect(result.dig(:metrics, :call_count)).to eq(1)
+    expect(result[:metrics]).to include(model_fallback: 'unrelated_topic', call_count: 1)
+  end
+
+  it 'falls back to current facts when model framing repeats' do
+    allow(provider).to receive(:call).and_return(
+      output: '{"clauses":["Delivery-er jonno, {{F1}}","Delivery-er jonno, {{F2}}"],"sources":["F1","F2"]}'
+    )
+    result = ask('P2-DHK-TAN er dam ar delivery charge bolben?')
+
+    expect(result[:reply_text]).to include('৳635', '৳65')
+    expect(result[:reply_text]).not_to include('Delivery-er jonno')
+    expect(result[:metrics]).to include(model_fallback: 'invalid_output', call_count: 1)
+  end
+
+  it 'keeps one actionable question in a local clarification in the open tier' do
+    result = service.call(message: 'Ar dam bolben?', customer_key: SecureRandom.uuid, open_questions: true)
+
+    expect(result[:outcome]).to eq('clarify')
+    expect(result[:reply_text]).to include('Naam ba code bolben?')
+    expect(result[:reply_text].count('?')).to eq(1)
   end
 
   it 'falls back on a provider timeout and remains off by default' do

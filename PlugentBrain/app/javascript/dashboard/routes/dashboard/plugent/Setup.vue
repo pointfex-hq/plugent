@@ -33,6 +33,7 @@ const emptyEntry = () => ({
   expires_at: '',
   category: '',
   catalogue_item_id: null,
+  aliases: '',
 });
 const entry = ref(emptyEntry());
 let generation = 0;
@@ -164,6 +165,7 @@ const editEntry = item => {
     new Date(expires.getTime() - expires.getTimezoneOffset() * 60000);
   entry.value = {
     ...item,
+    aliases: (item.aliases || []).join(', '),
     expires_at: local ? local.toISOString().slice(0, 16) : '',
   };
 };
@@ -443,6 +445,10 @@ onBeforeUnmount(() => {
                 maxlength="100"
                 :disabled="!!entry.catalogue_item_id"
               />
+            </label>
+            <label>
+              {{ t('PLUGENT_SETUP.knowledgeAliases') }}
+              <input v-model="entry.aliases" :class="fieldClass" maxlength="640" />
             </label>
             <label>
               {{ t('PLUGENT_SETUP.knowledgeProduct') }}

@@ -110,7 +110,7 @@ module Plugent::Assistant
     # Context values are issued by Rails after validating the conversation and shop.
     def call(message:, customer_key:, event: 'text', context: {}, wording: false, synthetic_extraction: false,
              language: nil, conversation_key: customer_key, intent: nil, query: nil, item_id: nil, variant_id: nil, zone_alias: nil,
-             model_replies: false, tailored_replies: false)
+             model_replies: false, tailored_replies: false, open_questions: model_replies && tailored_replies)
       shop_name = Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true, &:name)
       language = Interpreter.language_for(message) || 'en' unless Interpreter::LANGUAGES.include?(language)
       labels = FALLBACK.fetch(language)
@@ -124,6 +124,7 @@ module Plugent::Assistant
       run[:conversation_key] = conversation_key
       run[:shop_name] = shop_name
       run[:model_replies] = true if model_replies
+      run[:open_questions] = true if open_questions
       tailored = model_replies && tailored_replies && Interpreter.valid_text?(message)
       run[:tailored] = TailoredReply.new(question: message, language: language) if tailored
       if event == 'text' && Interpreter.text_encoding?(message) &&
@@ -157,13 +158,19 @@ module Plugent::Assistant
       run[:intent] = route[:intent]
       digit = message[/[0-9০-৯]/]
       digit_style = digit ? /[০-৯]/.match?(digit) : /[\u0985-\u09B9]/.match?(message)
+      forced = local_route(route[:intent], language)
+      if run[:open_questions] && KnowledgeTopics.offer?(message) && forced&.first != 'would_handoff'
+        trusted = interpretation_context(context, conversation_key, message)
+        return finish_offer(run, started, message, trusted, language, digit_style)
+      end
+      route[:open_topic] = route[:query] if run[:open_questions] && route[:intent] == 'faq'
+
       return compound_reply(run, started, route, language, digit_style) if route[:intent] == 'compound'
       if %w[budget cheaper compare category_search].include?(route[:intent])
         return sales_reply(run, started, route, language, digit_style)
       end
-      forced = local_route(route[:intent], language)
       if forced
-        advice = run[:tailored]&.local_advice
+        advice = open_advice(run, message, language)
         forced[2] = "#{ReplyTemplates.finish_sentence(forced[2], language)} #{advice}" if advice && route[:intent] == 'repair_quote'
         return complete(run, started, *forced)
       end
@@ -202,6 +209,58 @@ module Plugent::Assistant
     end
 
     private
+
+    def open_advice(run, message, language)
+      return unless run[:open_questions]
+
+      (run[:tailored] || TailoredReply.new(question: message, language: language)).local_advice
+    end
+
+    def finish_offer(run, started, message, trusted, language, digit_style)
+      text = Router.new.normalize(message)
+      code = text[Router::SKU]
+      remembered = trusted || {}
+      if code.nil? && text.match?(/\b(?:it|this|that|eta|oita|ager ta)\b|এইটা|এটা|ওটা|আগেরটা/i)
+        item_id = remembered[:item_id]
+      end
+      snapshot = @retrieval.offer(question: message, query: code, item_id: item_id, lexical: text)
+      matched = snapshot.fetch(:catalogue).sole if snapshot.fetch(:catalogue).one?
+      variant = remembered[:variant_id] if item_id && matched&.fetch('id') == item_id
+      price = select_fact(snapshot, variant ? 'variant_price' : 'price', variant, nil, language)
+      source_record = snapshot[:offer]
+      clauses, refs = offer_facts(source_record, price, language)
+      reply = clauses.join(' ')
+      reply = reply.tr('0-9', '০১২৩৪৫৬৭৮৯') if digit_style
+      confirmed = price.is_a?(Array) ? Array.wrap(price[3]) : []
+      complete(run, started, 'answer', source_record ? 'offer_published' : 'offer_unconfirmed', reply, refs, confirmed: confirmed)
+    end
+
+    def offer_facts(record, price, language)
+      replies = {
+        'en' => 'The shop has not announced a matching offer yet.',
+        'bn' => 'দোকান এখনো এই অফার ঘোষণা করেনি।',
+        'banglish' => 'Shop ekhono ei offer announce koreni.',
+        'mixed' => 'দোকান এখনো এই offer announce করেনি।'
+      }
+      notice = record ? published_offer_text(record, language) : replies.fetch(language)
+      refs = record ? [source('offer', record, record.fetch('title'), 'body')] : []
+      return [[notice], refs] unless price.is_a?(Array) && price[1].key?('price_bdt')
+
+      [[ReplyTemplates.finish_sentence(notice, language), price[2]], refs + [price[0]]]
+    end
+
+    def published_offer_text(record, language)
+      body = record.fetch('body')
+      return body unless body.count('?？') > 1 || Plugent::KnowledgeText.private?(body) ||
+                         body.match?(/(?:\b(?:price|stock|availability)\b|দাম|মূল্য|স্টক).{0,25}[0-9০-৯]/i)
+
+      {
+        'en' => 'The shop has announced a matching offer. Ask the team for its terms.',
+        'bn' => 'দোকান এই অফারটি ঘোষণা করেছে। শর্ত জানতে কর্মীদের সঙ্গে কথা বলুন।',
+        'banglish' => 'Shop ei offer announce koreche. Shartogulo team-er kache jene nin.',
+        'mixed' => 'দোকান এই offer ঘোষণা করেছে। শর্তগুলো team-এর কাছে জেনে নিন।'
+      }.fetch(language)
+    end
 
     def interpreted_route(message, event, language, trusted_context)
       return unless trusted_context
@@ -372,6 +431,9 @@ module Plugent::Assistant
       lookup[:lexical] = route[:lexical] if route[:lexical]
       lookup[:scope_sku] = route[:scope_sku] if route[:scope_sku]
       snapshot = @retrieval.call(**lookup)
+      if route[:open_topic]
+        snapshot = snapshot.merge(knowledge: snapshot.fetch(:knowledge).select { |row| KnowledgeTopics.relevant?(row, route[:open_topic]) })
+      end
       selected = select_fact(snapshot, route[:intent], route[:variant_id], route[:zone_alias], language, route[:variant_options])
       if selected.nil? && route[:intent] == 'lookup' && !route[:named_lookup]
         selected = faq(snapshot.fetch(:knowledge, []))
@@ -389,7 +451,7 @@ module Plugent::Assistant
     end
 
     def interpret_candidate(run, message, route, language, trusted)
-      return if message.length > 400 || message.match?(/@|\d{7,}|private\s+notes?|password|credential|ব্যক্তিগত/i)
+      return if message.length > 400 || Plugent::KnowledgeText.private?(message)
 
       result, failure = generate(run, { text: message }, language, mode: :interpret)
       proposal = ModelContract.interpret(result&.dig(:output))
@@ -397,6 +459,10 @@ module Plugent::Assistant
       return unless proposal
 
       intent, topic = proposal.values_at('intent', 'topic')
+      if run[:open_questions] && intent == 'faq' && !KnowledgeTopics.matches_topic?(message, topic)
+        run[:model_fallback] = 'unrelated_topic'
+        return
+      end
       type = CANDIDATE_INTENT_TYPES[intent]
       return unless type
 
@@ -407,7 +473,10 @@ module Plugent::Assistant
                end
       attrs = fields.merge(intent: intent).compact
       actions = [Interpreter::Action.new(type: type, fields: attrs)]
-      return attrs if Interpreter.valid_actions?(actions, context: trusted)
+      if Interpreter.valid_actions?(actions, context: trusted)
+        attrs[:open_topic] = topic if run[:open_questions] && topic
+        return attrs
+      end
 
       run[:model_fallback] = 'invalid_action'
       nil
@@ -451,6 +520,16 @@ module Plugent::Assistant
         asked = true
         keep
       end
+    end
+
+    def one_question(reply)
+      return reply if reply.count('?？') <= 1
+
+      sentences = reply.split(/(?<=[?？])\s*|(?<=[.।!])\s+/)
+      final_question = sentences.rindex { |sentence| sentence.match?(/[?？]/) }
+      sentences.each_with_index.filter_map do |sentence, index|
+        sentence if index == final_question || !sentence.match?(/[?？]/)
+      end.join(' ')
     end
 
     def generate(run, fact, language, mode: :wording)
@@ -780,8 +859,9 @@ module Plugent::Assistant
         else
           run[:handoff] = { state: 'waiting_for_human', reason: handoff_reason } if handoff_reason
           language = run.fetch(:language)
+          reply = one_question(reply) if run[:open_questions]
           reply = ReplyTemplates.finish_sentence(reply, language)
-          reply = "#{reply} #{ReplyTemplates.next_step(language)}" if outcome == 'answer'
+          reply = "#{reply} #{ReplyTemplates.next_step(language)}" if outcome == 'answer' && !run[:open_questions]
           if state[:first]
             disclosure = ReplyTemplates.disclosure(language, shop_name) || DISCLOSURE.fetch(language)
             reply = "#{disclosure} #{reply}" unless reason == 'disclose_ai_and_offer_human'

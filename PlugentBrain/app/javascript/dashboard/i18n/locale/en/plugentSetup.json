@@ -83,6 +83,7 @@
     "timedOffer": "Timed offer",
     "offerEnd": "Offer end date and time",
     "knowledgeCategory": "Category (optional)",
+    "knowledgeAliases": "Other names or search phrases, separated by commas (optional)",
     "knowledgeProduct": "Catalogue item ID for a product exception (optional)",
     "approvePublish": "Approve and publish",
     "rejectProposal": "Reject",

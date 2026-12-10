@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Plugent::BaseController
-  FIELDS = %w[kind title body active private_entry timed_offer expires_at category catalogue_item_id].freeze
+  FIELDS = %w[kind title body active private_entry timed_offer expires_at category catalogue_item_id aliases].freeze
   PAGE_SIZE = 50
 
   def index
@@ -70,10 +70,16 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
 
     case field
     when 'active', 'private_entry', 'timed_offer' then [true, false].include?(value)
+    when 'aliases' then valid_aliases?(value)
     when 'catalogue_item_id' then valid_item_id?(value)
     when 'expires_at' then valid_expiry?(value)
     else value.is_a?(String)
     end
+  end
+
+  def valid_aliases?(value)
+    value.is_a?(Array) && value.size <= ::Plugent::KnowledgeEntry::MAX_ALIASES &&
+      value.all? { |entry| entry.is_a?(String) && entry.length <= ::Plugent::KnowledgeEntry::ALIAS_LENGTH }
   end
 
   def valid_item_id?(value)

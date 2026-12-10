@@ -3,11 +3,14 @@
 class Plugent::KnowledgeEntry < ApplicationRecord
   self.table_name = 'plugent.knowledge_entries'
   KINDS = %w[faq policy hours delivery other].freeze
+  MAX_ALIASES = 8
+  ALIAS_LENGTH = 80
 
   belongs_to :account
   belongs_to :catalogue_item, class_name: 'Plugent::CatalogueItem', optional: true
 
   normalizes :category, with: ->(value) { value.unicode_normalize(:nfkc).squish.downcase.presence }
+  normalizes :aliases, with: ->(values) { values.map { |value| value.unicode_normalize(:nfkc).downcase.squish }.reject(&:blank?).uniq }
   validates :kind, inclusion: { in: KINDS }
   validates :title, presence: true, length: { maximum: 200 }
   validates :body, presence: true, length: { maximum: 8_000 }
@@ -15,6 +18,7 @@ class Plugent::KnowledgeEntry < ApplicationRecord
   validates :expires_at, presence: true, if: :timed_offer?
   validates :category, absence: true, if: :catalogue_item_id?
   validate :catalogue_item_belongs_to_shop, if: :catalogue_item_id?
+  validate :bounded_aliases
 
   # The legacy active flag is the publication state. Existing active entries remain published.
   scope :published_for_reply, lambda {
@@ -32,6 +36,12 @@ class Plugent::KnowledgeEntry < ApplicationRecord
   end
 
   private
+
+  def bounded_aliases
+    return if aliases&.size.to_i <= MAX_ALIASES && Array(aliases).all? { |value| value.length <= ALIAS_LENGTH }
+
+    errors.add(:aliases, :invalid)
+  end
 
   def catalogue_item_belongs_to_shop
     return if Plugent::CatalogueItem.where(account_id: account_id).where.not(status: 'archived').exists?(catalogue_item_id)

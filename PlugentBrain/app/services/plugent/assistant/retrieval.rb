@@ -44,7 +44,28 @@ module Plugent::Assistant
       end
     end
 
+    def offer(question:, query:, item_id:, lexical:)
+      validate_input!(query, item_id)
+      Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) do |account|
+        items = matching_items(account.id, query.to_s, nil, lexical)
+        items = matching_items(account.id, '', item_id, nil) if query.nil? && item_id && items.empty?
+        item = items.one? ? items.first : nil
+        scope = Plugent::KnowledgeEntry.where(account_id: account.id, timed_offer: true)
+                                       .published_for_reply.where.not(expires_at: nil).applicable_to(item)
+        records = scope.order(:id).limit(26).to_a
+        records = records.size <= 25 ? records.select { |row| KnowledgeTopics.same_offer_subject?(question, row) } : []
+        record = best_offer(records)
+        { catalogue: catalogue_facts(account.id, items), offer: record && record.slice(:id, :revision, :title, :body) }
+      end
+    end
+
     private
+
+    def best_offer(records)
+      scopes = [records.select(&:catalogue_item_id?), records.select(&:category?), records]
+      candidates = scopes.find(&:any?)
+      candidates.first if candidates&.one?
+    end
 
     def sales_rows(route, account_id, available)
       case route[:intent]
@@ -171,7 +192,7 @@ module Plugent::Assistant
 
     def knowledge_facts(account_id, term, lexical, item)
       scope = Plugent::KnowledgeEntry.where(account_id: account_id).published_for_reply.applicable_to(item)
-      ranked_knowledge(scope, item, term, lexical).map { |entry| entry.slice(:id, :revision, :kind, :title, :body) }
+      ranked_knowledge(scope, item, term, lexical).map { |entry| entry.slice(:id, :revision, :kind, :title, :body, :aliases) }
     end
 
     def title_matches(scope, term)
@@ -186,8 +207,10 @@ module Plugent::Assistant
       return if words.empty? || words.size > 8
 
       table = scope.arel_table
+      aliases = Arel::Nodes::NamedFunction.new('array_to_string', [table[:aliases], Arel::Nodes.build_quoted(' ')])
       words.reduce(scope) do |relation, word|
-        relation.where(contains(normalized_knowledge_text(table[:title]), word).or(contains(normalized_knowledge_text(table[:body]), word)))
+        matches = [table[:title], table[:body], aliases].map { |field| contains(normalized_knowledge_text(field), word) }
+        relation.where(matches.reduce(&:or))
       end
     end
 

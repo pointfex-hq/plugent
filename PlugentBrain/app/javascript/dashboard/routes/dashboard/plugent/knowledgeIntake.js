@@ -44,8 +44,16 @@ export function proposeKnowledge(text) {
 }
 
 export function knowledgeFields(entry) {
+  const aliases =
+    typeof entry.aliases === 'string'
+      ? entry.aliases
+          .split(',')
+          .map(value => value.trim())
+          .filter(Boolean)
+      : entry.aliases;
   return {
     ...entry,
+    ...(aliases === undefined ? {} : { aliases }),
     expires_at: entry.expires_at
       ? new Date(entry.expires_at).toISOString()
       : null,
