@@ -20,15 +20,8 @@ done
 
 echo "Database ready to accept connections."
 
-#install missing gems for local dev as we are using base image compiled for production
-bundle install
-
-BUNDLE="bundle check"
-
-until $BUNDLE
-do
-  sleep 2;
-done
+# Reuse the image's gems when the mounted checkout matches.
+bundle check || bundle install || exit $?
 
 # Execute the main process of the container
 exec "$@"

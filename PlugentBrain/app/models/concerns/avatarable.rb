@@ -19,6 +19,7 @@ module Avatarable
   end
 
   def fetch_avatar_from_gravatar
+    return if ENV['PLUGENT_DISABLE_HOSTED_SERVICES'] == 'true'
     return unless saved_changes.key?(:email)
     return if email.blank?
 

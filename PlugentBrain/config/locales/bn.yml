@@ -17,6 +17,16 @@
 #To learn more, please read the Rails Internationalization guide
 #available at https://guides.rubyonrails.org/i18n.html.
 bn:
+  plugent:
+    catalogue:
+      errors:
+        authentication_required: "ক্যাটালগ খুলতে সাইন ইন করুন।"
+        account_not_found: "এই ক্যাটালগটি পাওয়া যাচ্ছে না।"
+        owner_required: "শুধু দোকানের মালিক আইটেম যোগ করতে পারেন।"
+        account_pending_deletion: "এই দোকানটি মুছে ফেলার জন্য নির্ধারিত।"
+        invalid_cursor: "প্রথম পৃষ্ঠা দেখতে ক্যাটালগটি আবার লোড করুন।"
+        invalid_fields: "চিহ্নিত ক্যাটালগ ঘরগুলো পরীক্ষা করুন।"
+        duplicate_sku: "এই দোকানে এই SKU দিয়ে একটি আইটেম ইতিমধ্যেই আছে।"
   instagram:
     no_accounts: 'No Instagram accounts were shared. Connect again and select an Instagram professional account.'
     connection_expired: 'This Instagram connection has expired. Please start again.'
@@ -823,7 +833,7 @@ bn:
       default_locale: 'The default locale cannot be removed'
   installation:
     onboarding:
-      heading: 'Howdy, Welcome to Chatwoot 👋'
+      heading: 'Howdy, Welcome to Plugent 👋'
       name: 'নাম'
       name_placeholder: 'Enter your full name. eg: Bruce Wayne'
       company: 'কোম্পানির নাম'

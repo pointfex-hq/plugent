@@ -1,5 +1,11 @@
 # Chatwoot CE boundary ও স্বাধীনভাবে চালানোর পরিকল্পনা
 
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+## Current review baseline
+
+The team-built candidate passed the [local Gate 1 run](gate-1/GO-NO-GO.md) on an internal network. The browser walkthrough recorded zero external hosts. Known Hub registration, version checks and push relay calls were removed along with hosted support UI. Build package registries remain inputs. Phase 3 still needs actual channel tests.
+
 Plugent-এর Accounts, Inbox, Conversations, basic roles এবং supported channels-এর জন্য pinned Chatwoot CE code ব্যবহার হবে। Plugent-এর AI, product knowledge, orders, phone voice এবং business permissions নিজেদের application code ও data দিয়ে চলবে। Team-owned repo, image registry, app hostname, database ও provider accounts রাখুন।
 
 ## কোন paid feature release-এ থাকবে না

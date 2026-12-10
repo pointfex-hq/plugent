@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_11_25_100456) do
+ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
   # These extensions should be enabled to support this database
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
@@ -64,6 +64,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_25_100456) do
   end
 
   create_table "accounts", id: :serial, force: :cascade do |t|
+    t.boolean "plugent_catalogue_started", default: false, null: false
     t.string "name", null: false
     t.datetime "created_at", precision: nil, null: false
     t.datetime "updated_at", precision: nil, null: false
@@ -1947,4 +1948,22 @@ ActiveRecord::Schema[7.1].define(version: 2026_11_25_100456) do
     "NEW.display_id := nextval('camp_dpid_seq_' || NEW.account_id);"
   end
 
+  require_relative 'plugent/catalogue_schema_v1'
+  PlugentCatalogueSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/setup_schema_v1'
+  PlugentSetupSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/import_schema_v1'
+  PlugentImportSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/catalogue_details_schema_v1'
+  require_relative 'plugent/import_retention_v1'
+  require_relative 'plugent/catalogue_photo_schema_v1'
+  PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)
+  PlugentImportRetentionV1.install(connection)
+  PlugentCataloguePhotoSchemaV1.install(connection)
+  require_relative 'plugent/knowledge_publication_schema_v1'
+  PlugentKnowledgePublicationSchemaV1.install(connection)
+  require_relative 'plugent/assistant_preferences_schema_v1'
+  PlugentAssistantPreferencesSchemaV1.install(connection)
+  require_relative 'plugent/knowledge_aliases_schema_v1'
+  PlugentKnowledgeAliasesSchemaV1.install(connection)
 end

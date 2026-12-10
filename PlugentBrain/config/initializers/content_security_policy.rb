@@ -34,3 +34,16 @@
 # For further information see the following documentation:
 # https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy-Report-Only
 # Rails.application.config.content_security_policy_report_only = true
+
+if ENV['PLUGENT_ISOLATED_TEST'] == 'true'
+  Rails.application.config.content_security_policy do |policy|
+    policy.default_src :self
+    policy.script_src :self, :unsafe_inline, :unsafe_eval
+    policy.style_src :self, :unsafe_inline
+    policy.img_src :self, :data, :blob
+    policy.font_src :self, :data
+    policy.worker_src :self, :blob
+    policy.object_src :none
+    policy.form_action :self
+  end
+end

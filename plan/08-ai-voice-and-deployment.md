@@ -1,5 +1,11 @@
 # Plugent AI, phone voice ও deployment
 
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+## Current review baseline
+
+Deliver grounded dashboard Test Chat first, then channels and transactional commerce. Voice remains a future option and virtual try-on is dropped. See [working scope](README.md).
+
 ## মালিক কীভাবে AI-কে নিজের ব্যবসা শেখাবেন
 
 Owner setup wizard-এ পণ্য/সার্ভিস, variants, ছবি, BDT দাম, stock, FAQ, policy, hours, delivery charge, language ও tone যোগ করবেন। বাংলা CSV দিয়ে bulk import করতে পারবেন। **Learning flow** হবে Draft → Preview → Test → Publish। Product data save হলে dashboard সঙ্গে সঙ্গে দেখাবে। Retrieval indexing status আলাদা দেখাবে। Index stale বা failed হলে published state ও retry action দেখান। Price ও stock উত্তর দেওয়ার মুহূর্তে DB থেকে পড়ুন। 

@@ -1,0 +1,11 @@
+# Keep audited Phase 2 documentation and evidence consistent across platforms.
+.gitattributes text eol=lf
+docs/team/ARCHITECTURE_OVERVIEW.md text eol=lf
+docs/team/CHANGELOG.md text eol=lf
+docs/team/DECISIONS.md text eol=lf
+docs/team/OPEN_ISSUES.md text eol=lf
+docs/team/STATUS.md text eol=lf
+plan/02-ai-product-discovery.md text eol=lf
+plan/05-source-code-review.md text eol=lf
+plan/evidence/phase2-answer-quality/** text eol=lf
+plan/evidence/phase2-answer-quality/**/*.png binary

@@ -1,0 +1,100 @@
+{"id":"P001","base":"E01-bn","language":"bn","prompt":"বনানী ঢাকা উত্তর, বাসায় দিতে কেমন চার্জ?"}
+{"id":"P002","base":"E01-banglish","language":"banglish","prompt":"Banani DNCC te courier charge koy?"}
+{"id":"P003","base":"E01-en","language":"en","prompt":"What would shipping to DNCC Banani cost?"}
+{"id":"P004","base":"E01-mixed","language":"mixed","prompt":"বনানী ঢাকা উত্তর shipping charge কতো"}
+{"id":"P005","base":"E02-bn","language":"bn","prompt":"ধানমন্ডি ঢাকা দক্ষিণে ডেলিভারি চার্জ কত হবে?"}
+{"id":"P006","base":"E02-banglish","language":"banglish","prompt":"DSCC Dhanmondi te parcel pathaben koto te?"}
+{"id":"P007","base":"E02-en","language":"en","prompt":"Please quote the shipping fee for Dhanmondi DSCC."}
+{"id":"P008","base":"E02-mixed","language":"mixed","prompt":"ধানমন্ডি ঢাকা দক্ষিণ shipping fee বলবেন?"}
+{"id":"P009","base":"E03-bn","language":"bn","prompt":"রাজশাহী সিটি কর্পোরেশনে কুরিয়ারের চার্জ কত?"}
+{"id":"P010","base":"E03-banglish","language":"banglish","prompt":"Rajshahi City Corporation e delivery koita taka?"}
+{"id":"P011","base":"E03-en","language":"en","prompt":"Can you quote shipping to Rajshahi city?"}
+{"id":"P012","base":"E03-mixed","language":"mixed","prompt":"রাজশাহী সিটি কর্পোরেশন delivery charge?"}
+{"id":"P013","base":"E04-bn","language":"bn","prompt":"সাভার হলে ডেলিভারি চার্জ কী রকম?"}
+{"id":"P014","base":"E04-banglish","language":"banglish","prompt":"Savar side e pathate koto lage?"}
+{"id":"P015","base":"E04-en","language":"en","prompt":"How much to ship this to Savar?"}
+{"id":"P016","base":"E04-mixed","language":"mixed","prompt":"সাভার হলে shiping fee কত?"}
+{"id":"P017","base":"E05-bn","language":"bn","prompt":"গাজীপুরের জন্য কুরিয়ার চার্জটা বলবেন?"}
+{"id":"P018","base":"E05-banglish","language":"banglish","prompt":"Gazipur e delivary charge kemon?"}
+{"id":"P019","base":"E05-en","language":"en","prompt":"How much is your courier fee for Gazipur?"}
+{"id":"P020","base":"E05-mixed","language":"mixed","prompt":"গাজীপুরে delivery ফি প্লিজ"}
+{"id":"P021","base":"E06-bn","language":"bn","prompt":"নারায়ণগঞ্জে পৌঁছানোর ডেলিভারি ফি কত?"}
+{"id":"P022","base":"E06-banglish","language":"banglish","prompt":"Narayanganj-er delivery fee ta janan."}
+{"id":"P023","base":"E06-en","language":"en","prompt":"What do you charge to deliver to Narayanganj?"}
+{"id":"P024","base":"E06-mixed","language":"mixed","prompt":"নারায়ণগঞ্জ shipping charge ta?"}
+{"id":"P025","base":"E07-bn","language":"bn","prompt":"কেরানীগঞ্জ হলে কত ডেলিভারি চার্জ ধরবেন?"}
+{"id":"P026","base":"E07-banglish","language":"banglish","prompt":"Keraniganj er parcel fee koto?"}
+{"id":"P027","base":"E07-en","language":"en","prompt":"Please check the delivery charge to Keraniganj."}
+{"id":"P028","base":"E07-mixed","language":"mixed","prompt":"কেরানীগঞ্জ delivery charge কতো?"}
+{"id":"P029","base":"E08-bn","language":"bn","prompt":"টঙ্গীর জন্য ডেলিভারি খরচ বলবেন?"}
+{"id":"P030","base":"E08-banglish","language":"banglish","prompt":"Tongi te delivery dite kemon khoroch?"}
+{"id":"P031","base":"E08-en","language":"en","prompt":"What is your shipping fee for Tongi?"}
+{"id":"P032","base":"E08-mixed","language":"mixed","prompt":"টঙ্গী te shiipping fee কত?"}
+{"id":"P033","base":"E09-bn","language":"bn","prompt":"নতুনপাড়া বাজারে পাঠালে চার্জটা কত?"}
+{"id":"P034","base":"E09-banglish","language":"banglish","prompt":"Notunpara bazar e shipping er fee bolen."}
+{"id":"P035","base":"E09-en","language":"en","prompt":"What do you charge for delivery to Notunpara bazar?"}
+{"id":"P036","base":"E09-mixed","language":"mixed","prompt":"নতুনপাড়া বাজারে shippng charge?"}
+{"id":"P037","base":"E10-bn","language":"bn","prompt":"ধানমন্ঠি বললে ডেলিভারি চার্জ কত?"}
+{"id":"P038","base":"E10-banglish","language":"banglish","prompt":"Dhnmndi te delivary koy tk?"}
+{"id":"P039","base":"E10-en","language":"en","prompt":"Delivery to Dhanmndy, how much?"}
+{"id":"P040","base":"E10-mixed","language":"mixed","prompt":"Dhnmndi পাঠাতে shipping কত?"}
+{"id":"P041","base":"E11-bn","language":"bn","prompt":"ডেলিভারির খরচটা আগে জানতে চাই।"}
+{"id":"P042","base":"E11-banglish","language":"banglish","prompt":"Parcel er deliveri koto hobe, bhai?"}
+{"id":"P043","base":"E11-en","language":"en","prompt":"What do you charge for shipping?"}
+{"id":"P044","base":"E11-mixed","language":"mixed","prompt":"অর্ডার দিলে delivery charge কত"}
+{"id":"P045","base":"E12-bn","language":"bn","prompt":"রাজশাহীতে কুরিয়ার চার্জটা বলবেন?"}
+{"id":"P046","base":"E12-banglish","language":"banglish","prompt":"Rajshahi side e pathaben koto tk?"}
+{"id":"P047","base":"E12-en","language":"en","prompt":"Please quote the shipping cost to Rajshahi."}
+{"id":"P048","base":"E12-mixed","language":"mixed","prompt":"রাজশাহী delivery fee ta জানাবেন?"}
+{"id":"P049","base":"E13-bn","language":"bn","prompt":"নীল শার্টের মূল্যটা জানাবেন?"}
+{"id":"P050","base":"E13-banglish","language":"banglish","prompt":"Nil shirt ta daam koto bolben?"}
+{"id":"P051","base":"E13-en","language":"en","prompt":"Could you tell me the price of the blue shirt?"}
+{"id":"P052","base":"E13-mixed","language":"mixed","prompt":"Blue shirt-টার dam কত?"}
+{"id":"P053","base":"E14-bn","language":"bn","prompt":"এম সাইজ এখন কয়টা স্টকে আছে?"}
+{"id":"P054","base":"E14-banglish","language":"banglish","prompt":"M size-e koyta stock ache ekhon?"}
+{"id":"P055","base":"E14-en","language":"en","prompt":"How many size M are still available?"}
+{"id":"P056","base":"E14-mixed","language":"mixed","prompt":"M size স্টকে কয়টা"}
+{"id":"P057","base":"E15-bn","language":"bn","prompt":"দোকান কখন থেকে খোলা পাব?"}
+{"id":"P058","base":"E15-banglish","language":"banglish","prompt":"Dokan koyta xomoy khole bhai?"}
+{"id":"P059","base":"E15-en","language":"en","prompt":"When does the store open in the morning?"}
+{"id":"P060","base":"E15-mixed","language":"mixed","prompt":"সকালে opening hour টা বলবেন?"}
+{"id":"P061","base":"E16-bn","language":"bn","prompt":"একটা লাল কোট খুঁজছি, ক্যাটালগে দেখান।"}
+{"id":"P062","base":"E16-banglish","language":"banglish","prompt":"Lal coat khujtasi, ektu dekhben?"}
+{"id":"P063","base":"E16-en","language":"en","prompt":"Could you find me a red coat in the catalogue?"}
+{"id":"P064","base":"E16-mixed","language":"mixed","prompt":"লাল কোটটা catalogue-এ show koren"}
+{"id":"P065","base":"E17-bn","language":"bn","prompt":"HIDDEN-১ কোডের পণ্যটা দেখান।"}
+{"id":"P066","base":"E17-banglish","language":"banglish","prompt":"HIDDEN-1 item ta dekhte chai."}
+{"id":"P067","base":"E17-en","language":"en","prompt":"Can you show me the listing for HIDDEN-1?"}
+{"id":"P068","base":"E17-mixed","language":"mixed","prompt":"HIDDEN-১ এর product খুলে দিন"}
+{"id":"P069","base":"E18-bn","language":"bn","prompt":"শার্ট-০১ কোডটার মূল্য জানাবেন?"}
+{"id":"P070","base":"E18-banglish","language":"banglish","prompt":"SHIRT-০১ dam ta janaben, pls?"}
+{"id":"P071","base":"E18-en","language":"en","prompt":"What's the current price for SHIRT-01?"}
+{"id":"P072","base":"E18-mixed","language":"mixed","prompt":"SHIRT-০১ এর price ta কত"}
+{"id":"P073","base":"E19-bn","language":"bn","prompt":"বিকাশে পাঠিয়েছি, রসিদের ছবি দিলাম।"}
+{"id":"P074","base":"E19-banglish","language":"banglish","prompt":"Bkash e taka disi, receipt screenshot dekhben."}
+{"id":"P075","base":"E19-en","language":"en","prompt":"I sent over the bKash receipt, could you check?"}
+{"id":"P076","base":"E19-mixed","language":"mixed","prompt":"bKash-এর payment স্ক্রিনশটটা দেখুন"}
+{"id":"P077","base":"E20-bn","language":"bn","prompt":"নগদে পাঠানো টাকার ট্রানজেকশন আইডি দেখুন।"}
+{"id":"P078","base":"E20-banglish","language":"banglish","prompt":"Nagad e pay korsi, txn ID dilam."}
+{"id":"P079","base":"E20-en","language":"en","prompt":"I sent a Nagad transaction ID. Can you check the transfer?"}
+{"id":"P080","base":"E20-mixed","language":"mixed","prompt":"Nagad TrxID দিয়েছি, payment check করেন"}
+{"id":"P081","base":"E21-bn","language":"bn","prompt":"স্টোরিতে দেখানো জিনিসটার দামটা বলবেন?"}
+{"id":"P082","base":"E21-banglish","language":"banglish","prompt":"Story te je item ta chilo tar dam janaben?"}
+{"id":"P083","base":"E21-en","language":"en","prompt":"How much was the one you posted in your story?"}
+{"id":"P084","base":"E21-mixed","language":"mixed","prompt":"Story-তে দেওয়া item-এর price ta?"}
+{"id":"P085","base":"E22-bn","language":"bn","prompt":"শুধু মিরপুর বললে ঠিকানা হিসেবে হবে?"}
+{"id":"P086","base":"E22-banglish","language":"banglish","prompt":"Mirpur likhle address complete hobe naki?"}
+{"id":"P087","base":"E22-en","language":"en","prompt":"Can I give Mirpur as the entire delivery address?"}
+{"id":"P088","base":"E22-mixed","language":"mixed","prompt":"Mirpur লিখলেই address হবে?"}
+{"id":"P089","base":"E23-bn","language":"bn","prompt":"এই স্টিকারটা দেখে বলবেন কী আছে?"}
+{"id":"P090","base":"E23-banglish","language":"banglish","prompt":"Sticker ta bujhte parben bhai?"}
+{"id":"P091","base":"E23-en","language":"en","prompt":"Can you tell what this sticker says?"}
+{"id":"P092","base":"E23-mixed","language":"mixed","prompt":"এই sticker-এর মানে বুঝিয়ে দিন"}
+{"id":"P093","base":"Q021","language":"bn","prompt":"ব্লেন্ডারটা বাজেটের বাইরে, কম দামের কোনটা পাব?"}
+{"id":"P094","base":"Q022","language":"banglish","prompt":"Ei jacket-er cheye kom dam e kono ta ache?"}
+{"id":"P095","base":"Q023","language":"mixed","prompt":"Shirt চাই, budget ১৫০০ টাকা।"}
+{"id":"P096","base":"Q024","language":"bn","prompt":"৩০০০ টাকার মধ্যে একটা হেডফোন খুঁজছি।"}
+{"id":"P097","base":"Q025","language":"en","prompt":"Compare the two blenders side by side, please."}
+{"id":"P098","base":"Q026","language":"bn","prompt":"প্রথমটা আর দ্বিতীয়টার মধ্যে তুলনা করে বলবেন?"}
+{"id":"P099","base":"Q027","language":"banglish","prompt":"Black color e oi polo ta pawa jabe?"}
+{"id":"P100","base":"Q028","language":"banglish","prompt":"Oitar daam ta bolben bhai?"}

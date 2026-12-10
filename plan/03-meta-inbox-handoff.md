@@ -1,5 +1,17 @@
 # ফেজ ৩ · Meta Channels, Unified Inbox ও Human Handoff
 
+**Current checkpoint.** Local Test Chat waiting and suppression are verified. Live Meta send/receive, staff notifications, and takeover still need channel evidence. T2 supplies settings and T8 covers burst grouping after channel deduplication. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+**Cleanup due for Phase 3:** A owns C07 before the first shared deployment and C08 for Meta access. D owns C06 (status links), B checks signatures and isolation, and C proves handoff and retry behavior. Record evidence per channel. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
+
+**SRS acceptance for this phase.** Verify FR-06, live enable/disable and Test Chat under FR-08, FR-09, channel rendering under FR-13, disclosure under FR-16, FR-36 and FR-39–41. Complete the channel portions of AC-01/02 and all AC-07. Signatures, consent, window handling and safe retries apply to live messaging.
+
+## Current review baseline
+
+Use the validated Phase 2 Interpreter and reply contract through the channel adapter. Phase 3 owns delivery, actual staff notification and takeover. Retain SRS FR-39–41 handoff. Test waiting alerts, timed automatic return, indefinite takeover and explicit resume. A stale timer or queued AI reply must not override a newer takeover.
+
 ক্রেতার Messenger, Instagram ও WhatsApp Cloud API message Chatwoot Inbox-এ যাবে। Plugent-এর grounded assistant উত্তর দিতে পারবে। অভিযোগ, refund বা মানুষের অনুরোধ হলে Staff দায়িত্ব নেবেন এবং ওই conversation-এ AI pause থাকবে।
 
 **Word plan-এর scope।** §2 ও §6। Requirement থেকে ticket ও test-এর [mapping](09-requirements-traceability.md) দেখুন।
@@ -22,10 +34,12 @@
 1. Chatwoot-এর native provider controller/worker দিয়ে incoming webhook গ্রহণ, signature verification ও message creation চালান। Rails-এর persisted incoming message থেকে Account, Inbox ও Conversation resolve করে internal job enqueue করুন। Account থেকে scope আসে। Same-process Rails bridge প্রস্তাব। AgentBot HTTP callback বেছে নিলে secret, raw body/timestamp signature, durable enqueue, fast 2xx ও release retry semantics যাচাই করুন। Duplicate events/jobs-এর key account ও message identity-তে বাঁধুন।
 2. Worker শুধু incoming customer message থেকে public AI reply তৈরি করবে। Bot-এর outgoing message, private note বা activity event নিজে আরেক AI reply trigger করবে না। Human reply ও assignment event handoff state দেখার কাজে লাগতে পারে। Conversation ও contact identifier account/channel context-সহ রাখুন। একই contact নাম দিয়ে দুই channel merge করবেন না।
 3. AI reply-এর আগে বর্তমান channel policy, consent যেখানে প্রযোজ্য, assistant enabled, business mapping ও conversation state দেখুন। AI output persist/enqueue করার সময় state/version দেখে claim করুন এবং provider dispatch-এর ঠিক আগে পুনরায় যাচাই করুন। Takeover ও reply claim-এর order একই conversation-এর জন্য serialize করুন। Pending job পুরনো হলে drop। Chatwoot timeout-এর পরে provider success অনিশ্চিত থাকলে existing message reconcile করে তারপর retry decision নিন।
-4. **State proposal।** `ai_active → human_paused → ai_active`। Native `pending/open` status Staff workflow-এ ব্যবহার করুন। Takeover, explicit human request, complaint/refund বা manual agent reply-তে Plugent pause এবং version update করুন। Default explicit Staff resume। Auto-return প্রয়োজন হলে A/C/D আলাদা policy, timer এবং race tests স্থির করবেন। Already accepted external send পরে ফেরত নেওয়া যায় না।
+4. **Conversation state.** AI-active conversations pause on takeover. Staff can resume immediately, set automatic return or keep human control indefinitely. Persist the takeover version and deadline. An expiry job must recheck both before resuming AI. Keep the provider dispatch recheck from step 3.
 5. Unified Inbox-এর conversations, history, assignment ও staff replies Chatwoot-এ থাকবে। একই Chatwoot login/session ও membership দিয়ে user অনুমোদিত Account-এর Inbox-এ ঢুকবেন। Messaging-window UI channel-specific। WhatsApp approved templates এবং Messenger/Instagram human tags নিজের provider rules মেনে চলে।
 
 Public staging rollout-এ DEP-02 ও CE-03-এর real messages এবং Chatwoot Hub ছাড়াই smoke evidence জুড়ুন। [Deployment gates](08-ai-voice-and-deployment.md) · [CE boundary](07-community-edition-independence.md)
+
+Group related attachment bursts only after event deduplication and scoped settings are in place. Treat a group as one logical turn. Test three rapid photos, duplicate events, a separate text turn, and staff takeover during grouping. [T8 and prerequisites](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order)
 
 ## Exit evidence
 

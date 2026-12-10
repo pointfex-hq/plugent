@@ -1,6 +1,12 @@
 # Phase 1 first-slice API and database contract
 
-**Status pending A/B/C/D approval.** The requester selected native Chatwoot login plus PostgreSQL RLS. The proposed first-slice contract below records the Word plan §7.4 adaptation for A/B to approve.
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<../Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+**Current Gate 1 rule.** Gate 1 becomes Go when one other team member completes and records a clean run of the exact published review commit. Record the runner, date, commit, image ID and walkthrough results. Phase 1 contract decisions belong to Phase 1.
+
+The working contract uses native Account membership, Rails authorization and PostgreSQL RLS for new Plugent tables. A/B jointly approve the departure from the draft SRS authentication stack and the limited runtime permission required for native display sequences. C approves requests, results and errors. D approves mocks and the Phase 1 browser acceptance matrix. Record any conditions in the corresponding row.
+
+**Phase 1 contract review.** The requester selected native Chatwoot login plus PostgreSQL RLS. The proposed first-slice contract below records the Word plan §7.4 adaptation for A/B to approve.
 
 ## Contract to approve
 
@@ -32,7 +38,7 @@ Expected HTTP 201 (example ID):
 
 Expected list HTTP 200: `{"data":[<same item>],"meta":{"next_cursor":null}}`. Another Account's credentials on the Account A URL have no access. The [Phase 1 system design](../10-phase-1-system-design.md) carries later setup, media, knowledge and CSV contract details. This freeze targets the first create/list slice and its tenant boundary.
 
-## Actual sign-off record
+## Phase 1 contract review record
 
 | Track | Records | Name / date / accepted or changes |
 | --- | --- | --- |

@@ -1,0 +1,88 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe Plugent::Assistant::ProviderAdapter do
+  shared_examples 'a structured provider' do
+    let(:http) { instance_double(Net::HTTP).as_null_object }
+    let(:logs) { StringIO.new }
+    let(:provider) { adapter.new(key: 'synthetic-credential-marker', model: adapter::RATES.keys.first, logger: Logger.new(logs)) }
+    let(:input) { { facts: { text: 'Fictional input to omit from logs' }, language: 'en', mode: :wording } }
+
+    before do
+      allow(Net::HTTP).to receive(:new).with(adapter::HOST, 443, nil).and_return(http)
+    end
+
+    it 'returns structured output and normalized usage without logging the key or payload' do
+      response = Net::HTTPOK.new('1.1', '200', 'OK')
+      allow(response).to receive(:body).and_return(JSON.generate(envelope))
+      allow(http).to receive(:request).and_yield(response)
+
+      expect(provider.call(**input)).to include(output: '{"style":"warm"}', input: 21, output_tokens: 7, thinking: 4,
+                                                telemetry: include(http_status: 200, total_ms: be_a(Integer)))
+      expect(logs.string).not_to include('synthetic-credential-marker', 'Fictional input', '{"style":"warm"}')
+      expect(http).to have_received(:max_retries=).with(0)
+    end
+
+    it 'returns usage separately for a truncated response and exposes no output' do
+      response = Net::HTTPOK.new('1.1', '200', 'OK')
+      allow(response).to receive(:body).and_return(JSON.generate(truncated))
+      allow(http).to receive(:request).and_yield(response)
+
+      expect(provider.call(**input)).to include(output: nil, input: 21, telemetry: include(error_class: 'InvalidOutput'))
+    end
+
+    it 'classifies HTTP 429 and 503 as explicit rejections without logging response bodies' do
+      quota = Net::HTTPTooManyRequests.new('1.1', '429', 'Limit')
+      unavailable = Net::HTTPServiceUnavailable.new('1.1', '503', 'Capacity')
+      allow(quota).to receive(:body).and_return('synthetic-credential-marker')
+      allow(unavailable).to receive(:body).and_return('synthetic-credential-marker')
+      [[quota, 'provider_quota'], [unavailable, 'provider_unavailable']].each do |response, reason|
+        allow(http).to receive(:request).and_yield(response)
+        expect { provider.call(**input) }.to raise_error(described_class::Error, reason) do |error|
+          expect(error.telemetry).to include(http_status: response.code.to_i, total_ms: be_a(Integer))
+        end
+      end
+      expect(logs.string).not_to include('synthetic-credential-marker')
+    end
+
+    it 'does not expose timeout exception contents' do
+      allow(http).to receive(:request).and_raise(Net::ReadTimeout, 'synthetic-credential-marker')
+      expect { provider.call(**input) }.to raise_error(described_class::Error, 'provider_timeout') do |error|
+        expect(error.cause).to be_nil
+      end
+      expect(logs.string).not_to include('synthetic-credential-marker')
+    end
+
+    it 'rejects malformed JSON without preserving its contents' do
+      response = Net::HTTPOK.new('1.1', '200', 'OK')
+      allow(response).to receive(:body).and_return('!synthetic-credential-marker')
+      allow(http).to receive(:request).and_yield(response)
+      expect { provider.call(**input) }.to raise_error(described_class::Error, 'invalid_output')
+      expect(logs.string).not_to include('synthetic-credential-marker')
+    end
+  end
+
+  context 'with Gemini' do
+    let(:adapter) { Plugent::Assistant::Gemini }
+    let(:candidate) { { 'finishReason' => 'STOP', 'content' => { 'parts' => [{ 'text' => '{"style":"warm"}' }] } } }
+    let(:envelope) do
+      { 'candidates' => [candidate], 'usageMetadata' => { 'promptTokenCount' => 21, 'candidatesTokenCount' => 7, 'thoughtsTokenCount' => 4 } }
+    end
+    let(:truncated) { envelope.merge('candidates' => [candidate.merge('finishReason' => 'MAX_TOKENS')]) }
+
+    it_behaves_like 'a structured provider'
+  end
+
+  context 'with Groq' do
+    let(:adapter) { Plugent::Assistant::Groq }
+    let(:choice) { { 'finish_reason' => 'stop', 'message' => { 'content' => '{"style":"warm"}' } } }
+    let(:envelope) do
+      usage = { 'prompt_tokens' => 21, 'completion_tokens' => 11, 'completion_tokens_details' => { 'reasoning_tokens' => 4 } }
+      { 'choices' => [choice], 'usage' => usage }
+    end
+    let(:truncated) { envelope.merge('choices' => [choice.merge('finish_reason' => 'length')]) }
+
+    it_behaves_like 'a structured provider'
+  end
+end

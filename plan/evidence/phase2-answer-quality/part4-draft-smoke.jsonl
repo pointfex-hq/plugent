@@ -1,0 +1,2 @@
+{"event":"plugent_groq_call","provider":"groq","model":"openai/gpt-oss-20b","thinking_level":"low","ttfb_ms":664,"http_status":200,"x_ratelimit_limit_requests":1000,"x_ratelimit_limit_tokens":8000,"input_tokens":474,"thinking_tokens":110,"output_tokens":254,"total_ms":665}
+{"draft_smoke":"groq","status":200,"separate":true,"count":5,"manual_fallback":false}

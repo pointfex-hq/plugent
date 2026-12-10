@@ -56,6 +56,26 @@ Rails.application.routes.draw do
         end
 
         scope module: :accounts do
+          namespace :plugent do
+            post 'test_chat/turns', to: 'test_chat#create'
+            get 'test_chat/usage', to: 'test_chat#usage'
+            get 'test_chat/turns/:id', to: 'test_chat#show'
+            delete 'test_chat/turns/:id', to: 'test_chat#destroy'
+            resource :setup, only: [:show, :update], controller: 'setup'
+            get 'templates', to: 'setup#templates'
+            resource :settings, only: [:show, :update], controller: 'settings'
+            post 'knowledge/suggestions', to: 'knowledge#suggestions'
+            resources :knowledge, only: [:index, :create, :update], controller: 'knowledge'
+            get 'catalogue/import/template', to: 'catalogue_imports#template'
+            get 'catalogue/import/preview/:id', to: 'catalogue_imports#show'
+            post 'catalogue/import/preview', to: 'catalogue_imports#preview'
+            post 'catalogue/import/confirm', to: 'catalogue_imports#confirm'
+            resources :catalogue, only: [:index, :show, :create, :update, :destroy], controller: 'catalogue' do
+              resources :variants, only: [:create, :update, :destroy], controller: 'catalogue_variants'
+              resources :media, only: [:show, :create, :destroy], controller: 'catalogue_images'
+            end
+          end
+
           if ChatwootApp.enterprise?
             resources :monitors, only: [:index, :show, :create, :update, :destroy] do
               collection do

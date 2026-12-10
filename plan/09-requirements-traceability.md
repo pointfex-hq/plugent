@@ -1,8 +1,26 @@
 # Plugent requirements থেকে চার ফেজের কাজ
 
-[Plugent Phase 1 Team Execution Plan](/home/naiminator/Downloads/Plugent_Phase_1_Team_Execution_Plan.docx) §2 চারটি MVP নির্ধারণ করে। §3–20 ফেজ ১-এর বিস্তারিত দেয়। এই mapping Word ফাইলের section ধরে করা হয়েছে। আলাদা Plugent SRS v1.2-এর পূর্ণ কপি পাওয়া গেলে তার official requirement IDs, version, priorities ও acceptance thresholds মিলিয়ে এই table update করুন। P1–P4 এবং CE/AI/DEP/V আইডিগুলো team backlog-এর।
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
-**পড়ার নিয়ম।** নিচের Gate-গুলো ভবিষ্যৎ কাজের acceptance evidence। Table-এ যা আছে সেগুলোকে implemented বা passed ধরে নেওয়া যাবে না। Phase 2–4-এ Word plan-এর §2 হলো requirement scope। বিস্তারিত technical rules/edge cases ওই phase page-এ proposed acceptance।
+## Current changes from SRS v1.2
+
+Read these changes first. This section supersedes the historic scope notes below where they differ. The Main SRS is the active baseline. The Word draft is historical.
+
+| SRS reference | Current decision and evidence |
+| --- | --- |
+| §3.3, IF-06/IF-07, DATA-01, NFR-07/08 | Team-owned CE fork with Rails/Vue and native Account membership. Keep PostgreSQL RLS for new tenant tables, a restricted runtime role, authorization and tenant tests. A/B approve the authentication change. Gate 1 used a disposable RLS probe. Phase 1 must implement and prove catalogue RLS. |
+| FR-09–20, FR-25 | Phase 2 starts with grounded multilingual dashboard Test Chat and verified read-only tools, including name/SKU discovery, photo matching and in-catalogue suggestions. Phase 3 connects live channels. |
+| FR-21–24, FR-26, AC-04, NFR-02 | Wear/Place and generated preview features are dropped, including variant and combination preview. Remove try-on-only acceptance from the active release scope. Keep quota and cost evidence for the retained model and photo matching paths under FR-27/NFR-14. |
+| FR-39–41, §7.7 | Phase 3 retains waiting alerts, manual takeover, configured automatic return or indefinite human control. Test timer expiry, explicit resume and suppression of stale AI sends. |
+| FR-28–35, §7.8, AC-05 | Phase 4 implements COD orders, bookings and receipts. Explicit customer confirmation creates Pending, then the owner accepts to Confirmed. Preserve transition history, replay protection, exact totals, cancellation and stock consistency. |
+| FR-44–47 | Follow-up automation is conditional scope. Whenever enabled, apply channel rules, opt-outs, stop after order or booking and log delivery decisions. |
+| Schedule and success criteria | Four evidence-gated phases, four named track assignments, dates and provider approvals reviewed by the team. Keep applicable safety, performance and acceptance criteria alongside the tickets. |
+
+[Scope and roadmap](README.md) · [Gate 1 evidence](gate-1/GO-NO-GO.md)
+
+The tables below preserve the earlier Word execution-plan mapping for historical context. P1–P4 and CE/AI/DEP/V IDs are team backlog IDs. Active product scope comes from the Main SRS.
+
+**পড়ার নিয়ম।** নিচের Gate-গুলো ভবিষ্যৎ কাজের acceptance evidence। Table-এ যা আছে সেগুলোকে implemented বা passed ধরে নেওয়া যাবে না। The Main SRS defines scope for Phases 2–4. বিস্তারিত technical rules/edge cases ওই phase page-এ proposed acceptance।
 
 ## ফেজ ১ · Foundation ও Business Setup
 
@@ -59,4 +77,4 @@
 | DB RLS | Word §7.4 explicitly tenant table RLS ও authenticated JWT বলে। বর্তমান Chatwoot প্রস্তাবে Rails account policy ও scoped queries আছে। | **Open deviation।** A/B Gate 1-এ DB-level RLS রাখা হবে, নাকি documented requirement change গ্রহণ হবে তা freeze করবেন। Rails proof-কে RLS proof হিসেবে ব্যবহার করা যাবে না। উভয় ক্ষেত্রেই cross-account API/database/media tests চাই। |
 | Paid CE dependencies | পরের user direction থেকে paid Chatwoot feature বাদ ও Plugent-owned tools। | CE-01–05। Phase 1-এ CE baseline ও basic Hub-outage smoke, Phase 3-এ enabled channels-এর runtime proof। [CE plan](07-community-edition-independence.md) |
 | Gemini, deployment ও phone voice | পরের chat ও technical plan। Word §2 phone calling-কে চার MVP-র শর্ত হিসেবে তালিকাভুক্ত করেনি। | Phase 2-এ server-side provider ও staging foundation। Voice V-01 feasibility test এবং Phase 4-এ V-02/03 optional inbound pilot আলাদা gate। বাংলা/Banglish text requirement প্রতিস্থাপন করবে না। [AI, voice ও deployment](08-ai-voice-and-deployment.md) |
-| Formal SRS version | এই turn-এ attach করা হয়েছে Phase 1 Team Execution Plan। | Formal requirements IDs/acceptance thresholds অযাচাইকৃত। SRS কপি পেলে field-by-field delta যাচাই হবে। |
+| Formal SRS version | Team Pointfex Markdown SRS v1.3. | Use its requirement IDs and acceptance criteria as the active reference. |

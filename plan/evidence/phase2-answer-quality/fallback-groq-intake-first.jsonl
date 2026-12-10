@@ -1,0 +1,1 @@
+{"test":"intake","path":"groq","elapsed_ms":424,"meta":{"manual_fallback":true},"returned":[],"http":{"model":"openai/gpt-oss-20b","mode":"drafts","http_status":200,"total_ms":404,"input_tokens":332,"output_tokens":188,"finish_reason":"stop","remaining_requests":999,"remaining_tokens":7449}}

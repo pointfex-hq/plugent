@@ -1,14 +1,20 @@
 # Source ও Codebase Review
 
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+## Current review baseline
+
+The checked-in PlugentBrain fork is the candidate. Read the [current clean run](gate-1/GO-NO-GO.md) and [working SRS changes](09-requirements-traceability.md) before using this historical audit.
+
 ## সরবরাহ করা কথোপকথন
 
-Shared link sign-in screen দেখিয়েছে। ব্যবহারকারীর দেওয়া [পেস্ট করা পূর্ণ লেখা](/home/naiminator/.codex/attachments/5887fa93-daeb-459e-8afb-6d9c9813bc23/Pasted%20text.txt) সরাসরি পড়া হয়েছে। ওই লেখায় Chatwoot-এর Rails application ও Vue dashboard-এই Plugent module বসানোর প্রস্তাব। একটি Chatwoot Account একটি ব্যবসা হবে। মূল sequence হলো business data → dashboard AI → live channels → orders। প্রথম engineering proof হলো দুই account-এর isolation সহ একটি product save ও list করা। সরাসরি [shared chat](https://chatgpt.com/share/e/6b15af6d-5ce0-8003-bf32-23563456e46e) ঠিকানা reference হিসেবে আছে।
+Shared link sign-in screen দেখিয়েছে। ব্যবহারকারীর দেওয়া পেস্ট করা পূর্ণ লেখা সরাসরি পড়া হয়েছে। ওই লেখায় Chatwoot-এর Rails application ও Vue dashboard-এই Plugent module বসানোর প্রস্তাব। একটি Chatwoot Account একটি ব্যবসা হবে। মূল sequence হলো business data → dashboard AI → live channels → orders। প্রথম engineering proof হলো দুই account-এর isolation সহ একটি product save ও list করা। সরাসরি [shared chat](https://chatgpt.com/share/e/6b15af6d-5ce0-8003-bf32-23563456e46e) ঠিকানা reference হিসেবে আছে।
 
 Codex-এর মাধ্যমে পাওয়া সংশ্লিষ্ট “Chatwoot কাজের পরিকল্পনা” chat-এর response preview ২০,০০০ অক্ষরে কাটা ছিল। সেখানে FastAPI template, Supabase ও separate Chatwoot CE service-এর “Path 3” আছে। ওই chat-এর সংযুক্ত Path 3 Markdown পূর্ণ পড়া হয়েছে। এটি পৃথক architecture। এর auto-provisioning, Platform token, separate DB, FastAPI webhook ও SSO লিংক সরবরাহ করা মূল chat-এর single-fork approach-এ দরকার হয় না। Workflow-এর user-visible উদ্দেশ্য মিলিয়ে নেওয়া হয়েছে।
 
 ## Phase 1 Word plan
 
-[Plugent Phase 1 Team Execution Plan](/home/naiminator/Downloads/Plugent_Phase_1_Team_Execution_Plan.docx)-এর ২০ section, tables ও appendices পড়া হয়েছে। §1–2 product direction, চার MVP ও কোনও virtual try-on নেই। §7–9 catalogue/knowledge, Bangla CSV, BDT, tenant controls ও UI। §11–15 role allocation, four waves, Git/QA। §20 হলো দুই business demo, handover ও release tag।
+Plugent Phase 1 Team Execution Plan-এর ২০ section, tables ও appendices পড়া হয়েছে। §1–2 product direction, চার MVP ও কোনও virtual try-on নেই। §7–9 catalogue/knowledge, Bangla CSV, BDT, tenant controls ও UI। §11–15 role allocation, four waves, Git/QA। §20 হলো দুই business demo, handover ও release tag।
 
 Word plan-এর §3–7-এ Chatty primary, FastAPI fallback এবং Supabase JWT/RLS আছে। সরবরাহ করা chat এই setup বদলে native Chatwoot account/policy নিয়েছে। Security outcome একই থাকবে, implementation ও test evidence Rails stack অনুযায়ী হবে। Formal SRS v1.2 আলাদা input হিসেবে পাওয়া যায়নি। Path 3-এর FR/TC IDs পূর্ণ SRS traceability হিসেবে ধরে নেওয়া হয়নি। Document বা transcript-এর commands, credential creation ও release instructions ভবিষ্যৎ team work-এর প্রস্তাব।
 

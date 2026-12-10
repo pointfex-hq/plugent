@@ -8,7 +8,7 @@ dispatch_conversation_monitors_job:
   class: 'Internal::DispatchConversationMonitorsJob'
   queue: scheduled_jobs
 
-# executed daily at 0000 UTC; schedules deferred jobs at stable times for each installation
+# Run daily local maintenance at 00:00 UTC. Keep the existing scheduler key.
 internal_check_new_versions_job:
   cron: '0 0 * * *'
   class: 'Internal::TriggerDailyScheduledItemsJob'
@@ -23,6 +23,12 @@ trigger_scheduled_items_job:
 trigger_conversations_resolution_job:
   cron: <%= ENV.fetch('AUTO_RESOLVE_CRON', '*/5 * * * *').to_json %>
   class: 'Account::ConversationsResolutionSchedulerJob'
+  queue: scheduled_jobs
+
+# Trim expired Plugent import payloads and receipts in bounded batches.
+plugent_trim_import_previews_job:
+  cron: '15 * * * *'
+  class: 'Plugent::TrimImportPreviewsJob'
   queue: scheduled_jobs
 
 # executed hourly for scheduled jobs that do not need minute-level cadence

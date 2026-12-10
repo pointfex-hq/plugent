@@ -1,8 +1,6 @@
 require 'rails_helper'
 
 RSpec.describe 'Installation::Onboarding API', type: :request do
-  let(:super_admin) { create(:super_admin) }
-
   describe 'GET /installation/onboarding' do
     context 'when CHATWOOT_INSTALLATION_ONBOARDING redis key is not set' do
       it 'redirects back' do
@@ -23,12 +21,10 @@ RSpec.describe 'Installation::Onboarding API', type: :request do
   end
 
   describe 'POST /installation/onboarding' do
-    let(:account_builder) { double }
+    let(:account_builder) { instance_double(AccountBuilder, perform: true) }
 
     before do
       allow(AccountBuilder).to receive(:new).and_return(account_builder)
-      allow(account_builder).to receive(:perform).and_return(true)
-      allow(ChatwootHub).to receive(:register_instance).and_return(true)
       Redis::Alfred.set(Redis::Alfred::CHATWOOT_INSTALLATION_ONBOARDING, true)
     end
 
@@ -36,26 +32,27 @@ RSpec.describe 'Installation::Onboarding API', type: :request do
       Redis::Alfred.delete(Redis::Alfred::CHATWOOT_INSTALLATION_ONBOARDING)
     end
 
-    context 'when onboarding successfull' do
-      it 'deletes the redis key' do
+    context 'when onboarding succeeds' do
+      it 'creates the account and clears the onboarding flag' do
         post '/installation/onboarding', params: { user: {} }
+
+        expect(account_builder).to have_received(:perform)
+        expect(response).to redirect_to('/')
         expect(Redis::Alfred.get(Redis::Alfred::CHATWOOT_INSTALLATION_ONBOARDING)).to be_nil
       end
 
-      it 'will not call register instance when checkboxes are unchecked' do
-        post '/installation/onboarding', params: { user: {} }
-        expect(ChatwootHub).not_to have_received(:register_instance)
-      end
-
-      it 'will call register instance when checkboxes are checked' do
+      it 'finishes local onboarding when an older form submits the updates checkbox' do
         post '/installation/onboarding', params: { user: {}, subscribe_to_updates: 1 }
-        expect(ChatwootHub).to have_received(:register_instance)
+
+        expect(account_builder).to have_received(:perform)
+        expect(response).to redirect_to('/')
+        expect(Redis::Alfred.get(Redis::Alfred::CHATWOOT_INSTALLATION_ONBOARDING)).to be_nil
       end
     end
 
-    context 'when onboarding is not successfull' do
-      it 'does not deletes the redis key' do
-        allow(AccountBuilder).to receive(:new).and_raise('error')
+    context 'when onboarding fails' do
+      it 'preserves the onboarding flag so the owner can retry' do
+        allow(account_builder).to receive(:perform).and_raise('error')
         post '/installation/onboarding', params: { user: {} }
         expect(Redis::Alfred.get(Redis::Alfred::CHATWOOT_INSTALLATION_ONBOARDING)).not_to be_nil
       end

@@ -9,11 +9,17 @@ class AccountDeletionService
   end
 
   def perform
-    Rails.logger.info("Deleting account #{account.id} - #{account.name} that was marked for deletion")
+    account.with_lock do
+      if account.plugent_catalogue_started?
+        Rails.logger.info("Account deletion paused for Plugent catalogue account=#{account.id}")
+        next
+      end
 
-    soft_delete_orphaned_users
-    send_compliance_notification
-    DeleteObjectJob.perform_later(account)
+      Rails.logger.info("Deleting account #{account.id} - #{account.name} that was marked for deletion")
+      soft_delete_orphaned_users
+      send_compliance_notification
+      DeleteObjectJob.perform_later(account)
+    end
   end
 
   private

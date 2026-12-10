@@ -6,9 +6,7 @@ describe ConfigLoader do
   describe 'execute' do
     context 'when called with default options' do
       it 'creates installation configs' do
-        expect(InstallationConfig.count).to eq(0)
-        subject
-        expect(InstallationConfig.count).to be > 0
+        expect { trigger }.to change { InstallationConfig.exists?(name: 'BRAND_NAME') }.from(false).to(true)
       end
 
       it 'creates account level feature defaults as entry on config table' do

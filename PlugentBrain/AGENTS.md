@@ -2,6 +2,26 @@
 
 `CLAUDE.md` is a symlink to this file. Keep shared, repository-wide instructions here and detailed procedures in linked docs. Add nested `AGENTS.md` files only for subtree-specific differences; avoid duplicating root rules.
 
+## Plugent task entry
+
+Start at the assigned SHA. Read [team status](../docs/team/STATUS.md), the [architecture](../docs/team/ARCHITECTURE_OVERVIEW.md), and [next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+
+- Rails domain code is in `app/services/plugent`, `app/models/plugent`, and `app/jobs/plugent`. The Vue workspace is in `app/javascript/dashboard/routes/dashboard/plugent`. The local encoder is in `docker/plugent-photo`.
+- From `PlugentBrain`, run `bundle exec rspec spec/services/plugent/assistant` and targeted Vue specs with `pnpm exec vitest run PATH_TO_SPEC`. For Rails smoke, the ordinary 152-case review, and browser walkthroughs, use the copyable commands in [How to run](../docs/team/HOW_TO_RUN.md).
+- Enforce account scope, roles and RLS on every access. Use current verified prices, stock, variants and fees. Give handoff, safety and staff takeover priority over every sales reply.
+- Keep keys, private environments and real customer data out of Git, fixtures and shared logs. Use fictional data. Never tune on, change, or rerun holdout or locked sets as part of implementation work.
+
+**Task template**
+
+| Field | Fill in before coding |
+| --- | --- |
+| Starting SHA | Full SHA and branch |
+| Module owner | Track and named reviewer |
+| Customer outcome | One observable result |
+| Files allowed | Paths or modules this task may change |
+| Exact evidence required | Command, setup, expected results, and cases that must stay unchanged |
+
+
 ## Build, Test, and Lint
 
 - **Ruby setup**: Use the version in `.ruby-version` through `rbenv`. Before Ruby commands, run `eval "$(rbenv init -)"`; use `bundle exec` for Rails, RSpec, and RuboCop.

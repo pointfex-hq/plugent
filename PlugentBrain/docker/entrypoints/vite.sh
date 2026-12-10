@@ -1,11 +1,7 @@
 #!/bin/sh
 set -x
 
-rm -rf /app/tmp/pids/server.pid
-rm -rf /app/tmp/cache/*
-
-pnpm store prune
-pnpm install --force
+pnpm install --frozen-lockfile --prefer-offline || exit $?
 
 echo "Ready to run Vite development server."
 

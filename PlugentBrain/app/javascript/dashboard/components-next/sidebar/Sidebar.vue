@@ -2,6 +2,7 @@
 import { h, ref, computed, onMounted, watch } from 'vue';
 import { provideSidebarContext, useSidebarResize } from './provider';
 import { useAccount } from 'dashboard/composables/useAccount';
+import { useAdmin } from 'dashboard/composables/useAdmin';
 import { useConfig } from 'dashboard/composables/useConfig';
 import { useKbd } from 'dashboard/composables/utils/useKbd';
 import { useUISettings } from 'dashboard/composables/useUISettings';
@@ -48,6 +49,7 @@ const emit = defineEmits([
 
 const { accountScopedRoute, isOnChatwootCloud } = useAccount();
 const { isEnterprise } = useConfig();
+const { isAdmin } = useAdmin();
 const store = useStore();
 
 // Calls run on the enterprise-only API (cloud runs enterprise); hide the entry
@@ -617,6 +619,29 @@ const menuItems = computed(() => {
           },
         ]
       : []),
+    {
+      name: 'Plugent Setup',
+      label: t('PLUGENT_SETUP.title'),
+      icon: 'i-lucide-list-checks',
+      to: accountScopedRoute('plugent_setup'),
+      activeOn: ['plugent_setup'],
+    },
+    ...(isAdmin.value
+      ? [{
+          name: 'Plugent Test Chat',
+          label: 'Test Chat',
+          icon: 'i-lucide-message-square',
+          to: accountScopedRoute('plugent_test_chat'),
+          activeOn: ['plugent_test_chat'],
+        }]
+      : []),
+    {
+      name: 'Plugent Catalogue',
+      label: t('PLUGENT_CATALOGUE.title'),
+      icon: 'i-lucide-package',
+      to: accountScopedRoute('plugent_catalogue'),
+      activeOn: ['plugent_catalogue'],
+    },
     {
       name: 'Contacts',
       label: t('SIDEBAR.CONTACTS'),

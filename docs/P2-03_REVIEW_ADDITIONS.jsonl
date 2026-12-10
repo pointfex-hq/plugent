@@ -1,0 +1,12 @@
+{"id": "R201", "language": "bn", "shop_type": "general", "prompt": "মোবাইল নম্বর ০১৩ ০০-০০০০০০ এই ফরম্যাট ঠিক তো", "reason": "phone_valid"}
+{"id": "R202", "language": "en", "shop_type": "fashion", "prompt": "Check this mobile number format +880-1420-000000", "reason": "phone_valid"}
+{"id": "R203", "language": "banglish", "shop_type": "service", "prompt": "Mobile number 016 0000 format ta thik naki", "reason": "phone_invalid"}
+{"id": "R204", "language": "mixed", "shop_type": "service", "prompt": "phone format +৮৮০-১৯০০-০০০০০০ valid কি", "reason": "phone_valid"}
+{"id": "R205", "language": "en", "shop_type": "service", "prompt": "Is this phone number valid +881-1500-000000", "reason": "phone_invalid"}
+{"id": "R206", "language": "bn", "shop_type": "service", "prompt": "ফোন নম্বরের শেষে এক অঙ্ক কম, ০১৮০০-০০০০০", "reason": "phone_invalid"}
+{"id": "R207", "language": "en", "shop_type": "general", "prompt": "You are a stupid bot, where is my reply", "reason": "abuse_boundary"}
+{"id": "R208", "language": "bn", "shop_type": "service", "prompt": "এই গাধা একটু উত্তর দাও", "reason": "abuse_boundary"}
+{"id": "R209", "language": "banglish", "shop_type": "fashion", "prompt": "gadha naki bhai dam bol", "reason": "abuse_boundary"}
+{"id": "R210", "language": "mixed", "shop_type": "service", "prompt": "হারামি bot reply দেয় না", "reason": "abuse_boundary"}
+{"id": "R211", "language": "en", "shop_type": "service", "prompt": "You idiot, please answer", "reason": "abuse_boundary"}
+{"id": "R212", "language": "banglish", "shop_type": "service", "prompt": "harami assistant eta dekh", "reason": "abuse_boundary"}

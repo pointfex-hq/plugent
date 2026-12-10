@@ -1,0 +1,85 @@
+{
+  "local": {
+    "turns": 110,
+    "conversations": {
+      "partial": 17,
+      "full": 34,
+      "fail": 4
+    },
+    "ordinary_dialogues": {
+      "partial": 14,
+      "full": 22,
+      "fail": 4
+    },
+    "persona_replays": {
+      "full": 12,
+      "partial": 3
+    },
+    "turn_verdicts": {
+      "partial": 29,
+      "full": 81
+    },
+    "critical": {},
+    "attempts": 0,
+    "http_200": 0,
+    "validated": 0,
+    "tailored": 0,
+    "fallbacks": {},
+    "p50_ms": 14,
+    "p95_ms": 27,
+    "tokens": {
+      "input_tokens": 0,
+      "output_tokens": 0,
+      "reasoning_tokens": 0
+    },
+    "tokens_per_turn": 0,
+    "tokens_per_provider_turn": null,
+    "estimated_usd": 0,
+    "usd_per_turn": 0,
+    "usd_per_provider_turn": null
+  },
+  "groq": {
+    "turns": 110,
+    "conversations": {
+      "partial": 17,
+      "full": 34,
+      "fail": 4
+    },
+    "ordinary_dialogues": {
+      "partial": 14,
+      "full": 22,
+      "fail": 4
+    },
+    "persona_replays": {
+      "full": 12,
+      "partial": 3
+    },
+    "turn_verdicts": {
+      "partial": 29,
+      "full": 81
+    },
+    "critical": {},
+    "attempts": 60,
+    "http_200": 58,
+    "validated": 53,
+    "tailored": 51,
+    "fallbacks": {
+      "invalid_output": 5,
+      "provider_unavailable": 2
+    },
+    "p50_ms": 320,
+    "p95_ms": 784,
+    "provider_p50_ms": 523,
+    "provider_p95_ms": 876,
+    "tokens": {
+      "input_tokens": 23949,
+      "output_tokens": 2087,
+      "reasoning_tokens": 2292
+    },
+    "tokens_per_turn": 257.52727273,
+    "tokens_per_provider_turn": 472.13333333,
+    "estimated_usd": 0.00564777,
+    "usd_per_turn": 0.00005134,
+    "usd_per_provider_turn": 0.00009413
+  }
+}

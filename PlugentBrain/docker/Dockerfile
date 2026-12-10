@@ -68,36 +68,36 @@ WORKDIR /app
 
 COPY Gemfile Gemfile.lock ./
 
-# natively compile grpc and protobuf to support alpine musl (dialogflow-docker workflow)
-# https://github.com/googleapis/google-cloud-ruby/issues/13306
+# Use the locked musl gems where available. Native build tools cover source-only dependencies.
 # adding xz as nokogiri was failing to build libxml
 # https://github.com/chatwoot/chatwoot/issues/4045
 RUN apk update && apk add --no-cache build-base musl ruby-full ruby-dev gcc make musl-dev openssl openssl-dev g++ linux-headers xz vips
-RUN bundle config set --local force_ruby_platform true
 
 # Do not install development or test gems in production
 RUN if [ "$RAILS_ENV" = "production" ]; then \
-  bundle config set without 'development test'; bundle install -j 4 -r 3; \
-  else bundle install -j 4 -r 3; \
+  bundle config set without 'development test'; bundle install -j 1 -r 3; \
+  else bundle install -j 1 -r 3; \
   fi
 
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm i
 
 COPY . /app
+RUN find bin docker/entrypoints -type f -exec sed -i 's/\r$//' {} + && chmod +x bin/* docker/entrypoints/*.sh docker/entrypoints/helpers/*.rb
 
 # creating a log directory so that image wont fail when RAILS_LOG_TO_STDOUT is false
 # https://github.com/chatwoot/chatwoot/issues/701
 RUN mkdir -p /app/log
 
 # generate production assets if production environment
-RUN if [ "$RAILS_ENV" = "production" ]; then \
-  SECRET_KEY_BASE=precompile_placeholder RAILS_LOG_TO_STDOUT=enabled bundle exec rake assets:precompile \
+ARG PLUGENT_ASSET_NODE_OPTIONS="--max-old-space-size=3072 --openssl-legacy-provider"
+ARG PLUGENT_ASSET_SOURCE_MAPS=false
+RUN --network=none if [ "$RAILS_ENV" = "production" ]; then \
+  NODE_OPTIONS="${PLUGENT_ASSET_NODE_OPTIONS:-$NODE_OPTIONS}" SECRET_KEY_BASE=precompile_placeholder \
+  GOMAXPROCS=2 PLUGENT_ASSET_SOURCE_MAPS="$PLUGENT_ASSET_SOURCE_MAPS" \
+  RAILS_LOG_TO_STDOUT=enabled bundle exec rake assets:precompile \
   && rm -rf spec tests node_modules tmp/cache; \
   fi
-
-# Generate .git_sha file with current commit hash
-RUN git rev-parse HEAD > /app/.git_sha
 
 # Remove unnecessary files
 RUN rm -rf /gems/ruby/3.4.0/cache/*.gem \
@@ -107,6 +107,7 @@ RUN rm -rf /gems/ruby/3.4.0/cache/*.gem \
 
 # final build stage
 FROM ruby:3.4.13-alpine3.23
+ENV CW_EDITION=ce
 
 ARG NODE_VERSION="24.22.1"
 ARG PNPM_VERSION="10.2.0"
@@ -122,9 +123,6 @@ ENV EXECJS_RUNTIME ${EXECJS_RUNTIME}
 
 ARG RAILS_SERVE_STATIC_FILES=true
 ENV RAILS_SERVE_STATIC_FILES ${RAILS_SERVE_STATIC_FILES}
-
-ARG BUNDLE_FORCE_RUBY_PLATFORM=1
-ENV BUNDLE_FORCE_RUBY_PLATFORM ${BUNDLE_FORCE_RUBY_PLATFORM}
 
 ARG RAILS_ENV=production
 ENV RAILS_ENV ${RAILS_ENV}
@@ -158,8 +156,9 @@ RUN if [ "$RAILS_ENV" != "production" ]; then \
 COPY --from=pre-builder /gems/ /gems/
 COPY --from=pre-builder /app /app
 
-# Copy .git_sha file from pre-builder stage
-COPY --from=pre-builder /app/.git_sha /app/.git_sha
+# Stamp the revision after the application layers so revision-only builds reuse them.
+ARG PLUGENT_REVISION
+RUN test -n "$PLUGENT_REVISION" && printf '%s\n' "$PLUGENT_REVISION" > /app/.git_sha
 
 WORKDIR /app
 

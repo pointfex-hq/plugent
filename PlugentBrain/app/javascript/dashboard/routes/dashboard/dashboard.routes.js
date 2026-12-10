@@ -1,4 +1,11 @@
 import settings from './settings/settings.routes';
+import {
+  catalogueDetailsRoute,
+  catalogueImportRoute,
+  catalogueRoute,
+  setupRoute,
+  testChatRoute,
+} from './plugent/routes';
 import conversation from './conversation/conversation.routes';
 import { routes as searchRoutes } from '../../modules/search/search.routes';
 import { routes as callRoutes } from './calls/routes';
@@ -28,6 +35,11 @@ export default {
       path: frontendURL('accounts/:accountId'),
       component: AppContainer,
       children: [
+        catalogueRoute,
+        catalogueImportRoute,
+        catalogueDetailsRoute,
+        setupRoute,
+        testChatRoute,
         ...captainRoutes,
         ...copilotRoutes,
         ...inboxRoutes,

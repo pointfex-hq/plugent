@@ -28,7 +28,9 @@ mkdir -p -- "$state"
 chmod 700 -- "$state"
 if [[ "$reuse_image" == false ]]; then
   source_dir=$(mktemp -d "$state/source.XXXXXX")
-  git clone --depth 1 --branch v4.20.3 "${GATE1_SOURCE_REMOTE:-https://github.com/chatwoot/chatwoot.git}" "$source_dir"
+  : "${GATE1_SOURCE_REMOTE:?Set GATE1_SOURCE_REMOTE to a local Git repository containing v4.20.3}"
+  [[ -d "$GATE1_SOURCE_REMOTE" ]] || { echo 'A local source directory is required.' >&2; exit 1; }
+  git -c protocol.allow=never -c protocol.file.allow=always clone --no-hardlinks --branch v4.20.3 -- "$GATE1_SOURCE_REMOTE" "$source_dir"
   actual_sha=$(git -C "$source_dir" rev-parse HEAD)
   if [[ "$actual_sha" != "$release_sha" ]]; then
     printf 'Unexpected source SHA: %s\n' "$actual_sha" >&2

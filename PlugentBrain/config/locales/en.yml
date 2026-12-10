@@ -30,6 +30,31 @@
 # available at https://guides.rubyonrails.org/i18n.html.
 
 en:
+  plugent:
+    catalogue:
+      errors:
+        authentication_required: "Sign in to open the catalogue."
+        account_not_found: "This catalogue is unavailable."
+        owner_required: "Only the shop owner can add items."
+        account_pending_deletion: "This shop is scheduled for deletion."
+        invalid_cursor: "Refresh the catalogue to load the first page."
+        invalid_fields: "Check the highlighted catalogue fields."
+        invalid_csv: "Upload a valid UTF-8 CSV file."
+        invalid_csv_headers: "Use the CSV template for this shop’s selected business type."
+        csv_limit: "A CSV must be at most 1 MB and 500 rows."
+        select_template: "Choose and save a business template in Business setup first."
+        import_conflict: "The catalogue or template changed. Upload a new preview and try again."
+        preview_expired: "This preview has expired. Upload a new file to continue."
+        no_valid_rows: "Fix the file or choose a different file before importing."
+        stale_revision: "This was changed in another tab. Reload and try again."
+        record_not_found: "This record is unavailable."
+        variant_limit: "This item has reached the variant limit."
+        duplicate_options: "A variant already uses those options."
+        invalid_image: "Choose a valid single-frame JPEG, PNG or WebP image."
+        image_limit: "This image exceeds the file size or pixel limit."
+        image_count_limit: "Each catalogue item can have up to four images."
+        duplicate_sku: "This shop already has an item with that SKU."
+      deletion_paused: "This account has a Plugent catalogue. Contact the installation administrator before deleting it."
   instagram:
     no_accounts: 'No Instagram accounts were shared. Connect again and select an Instagram professional account.'
     connection_expired: 'This Instagram connection has expired. Please start again.'
@@ -843,7 +868,7 @@ en:
       default_locale: 'The default locale cannot be removed'
   installation:
     onboarding:
-      heading: 'Howdy, Welcome to Chatwoot 👋'
+      heading: 'Howdy, Welcome to Plugent 👋'
       name: 'Name'
       name_placeholder: 'Enter your full name. eg: Bruce Wayne'
       company: 'Company Name'

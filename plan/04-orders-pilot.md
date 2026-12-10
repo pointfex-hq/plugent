@@ -1,5 +1,17 @@
 # ফেজ ৪ · COD Orders, Receipts ও দুই ব্যবসার Pilot
 
+**Current checkpoint.** The order, booking and pilot flows are planned. Start from accepted channel and handoff evidence. T6 defines stock and variant revalidation at send and at confirmation. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+
+**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+
+**Cleanup due for Phase 4:** A owns C09 for release and pilot evidence. B rechecks C04 and recovery, C verifies transaction and receipt retries, and D checks customer-visible branding and receipt amounts. Review all due rows before release. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
+
+**SRS acceptance for this phase.** Verify FR-28–35 and AC-05, then run the two-business pilot for AC-11 and the remaining release checks in SRS §8. When follow-up ships, FR-46/47 require channel windows, approved templates when needed, opt-in, opt-out, stop on order or booking, and audit logging. Full AC-08 evidence is conditional on the functions enabled.
+
+## Current review baseline
+
+The target behavior is for explicit customer confirmation to create a Pending COD order. The owner accepts it to Confirmed. Preserve the version-bound quote and test stock and booking races, receipt retries and cancellation.
+
 ক্রেতা একই conversation-এ পণ্য অর্ডার বা সার্ভিস বুকিংয়ের তথ্য দিয়ে চূড়ান্ত মূল্য, stock বা সময় দেখে সম্মতি দেবেন। Plugent confirmation একবার commit করবে, receipt পাঠাবে এবং Owner-এর dashboard-এ ফল দেখাবে।
 
 **Word plan-এর scope।** §2। Requirement থেকে ticket ও test-এর [mapping](09-requirements-traceability.md) দেখুন।
@@ -22,7 +34,7 @@
 1. Assistant product ও variant, পরিমাণ, contact, delivery address/area এবং order preferences নেয়। Service booking-এ service, চাহিদা, contact, slot ও locale। অপ্রয়োজনীয় personal data collection এড়ান। AI draft বানাবে, business rules deterministic service চালাবে।
 2. Backend tenant-scoped exact price, availability, delivery charge, currency এবং variant/slot থেকে summary বানায়। Customer-এর explicit confirmation একটি draft version ও expiry-তে bound থাকবে। Customer edit বা latest price/stock change হলে updated summary ও নতুন confirmation লাগবে।
 3. একটি DB transaction-এ unique idempotency key claim, item/variant rows lock করে stock validate/decrement, line/pricing snapshot ও status history write, এবং receipt/delivery job-এর outbox write। Booking confirm-এ slot বা capacity enforce করুন। একই confirm key replay-তে original result ফেরে। দুই ক্রেতা শেষ unit চাইলে একজন success, অন্যজন updated availability পাবে।
-4. প্রস্তাবিত order states `confirmed → processing → shipped → delivered`, এবং policy অনুযায়ী `cancelled`। Draft আলাদা state/record হিসেবে রাখুন। Owner/Staff-এর কে কোন transition করতে পারবেন, cancellation কখন stock ফেরাবে এবং service booking status model A/B/C freeze করবেন।
+4. Follow SRS §7.8. The order starts Pending after explicit customer confirmation, then advances to Confirmed, Shipped and Delivered. Cancel eligible orders with a reason, return stock consistently and record the transition. Keep pre-confirmation drafts separate.
 5. Receipt worker UTC event থেকে Asia/Dhaka সময় ও exact BDT, sender/order details এবং COD amount due বা booking terms render করবে। Bangla glyph shaping ও PDF text/layout sample visual check করুন। Messenger/WhatsApp-এ verified document support হলে PDF, Instagram-এ verified image ও short-lived signed link। Channel সীমা, consent ও windows P3 matrix থেকে যাচাই করুন। Send fail হলে receipt retry হবে, order commit অক্ষত থাকে।
 6. Dashboard-এ tenant order list, item snapshot, status log, customer timeline এবং confirmed/fulfilled/cancelled counts, booked services ও COD amount-এর সংজ্ঞা লিখুন। Order value এবং আদায় হওয়া COD টাকা আলাদা দেখান। Existing Account dashboard-এ native Vue panel ও Rails policy ব্যবহার করুন।
 
