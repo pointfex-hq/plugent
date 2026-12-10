@@ -24,7 +24,18 @@ module Plugent::Assistant
     PRODUCT_FACTS = %w[price stock].freeze
     COMPOUND_FACTS = %w[price stock delivery delivery_eta faq budget].freeze
     VISIT_FEE = /\b(?:visit|call.out|on.site|technician)\s+(?:fee|charge|cost)\b|(?:ভিজিট|বাসায় আসার|বাসায় আসার).{0,18}(?:খরচ|ফি|চার্জ)/i
-    REPAIR_QUOTE = /\b(?:repair|fix(?:ing)?)\b.{0,30}\b(?:quote|estimate|cost|price)\b|\b(?:quote|estimate|cost|price)\b.{0,30}\b(?:repair|fix)\b|(?:মেরামত|ঠিক করতে).{0,24}(?:খরচ|কত টাকা)/i
+    REPAIR_QUOTE = /
+      \b(?:repair|fix(?:ing)?|servicing)\b.{0,32}\b(?:quote|estimate|cost|price|charge|khoroch|dam|koto)\b |
+      \b(?:quote|estimate|cost|price|charge|khoroch|dam|koto)\b.{0,32}\b(?:repair|fix|servicing)\b |
+      (?:মেরামত|ঠিক করতে|সারাতে).{0,24}(?:খরচ|কত টাকা|চার্জ|ফি|দাম)
+    /ix
+    BANGLA_BOOKING = /
+      (?<![\p{L}\p{M}])(?:বুক(?:িং)?|(?:অ্যা|এ)প(?:য়|য়)েন্টমেন্ট|স্লট|সিরি(?:য়|য়)াল).{0,38}
+        (?:কর(?:তে|বেন|ে দিন)|রাখ(?:তে|বেন|ুন)|নিতে|দিতে|পাব|দিন|দেবেন|বদল|বাতিল|সরি(?:য়|য়)ে) |
+      (?:মেরামত|সারা(?:তে|নোর)|সার্ভিস|ভিজিট|মিস্ত্রি|টেকনিশি(?:য়|য়)ান).{0,48}
+        (?:সম(?:য়|য়)|তারিখ)(?:টা|টি)?\s*(?:ঠিক|বদল|পাল্টে) |
+      (?:মেরামত|সার্ভিস|ভিজিট).{0,30}(?:বুকিং|স্লট|সিরি(?:য়|য়)াল)(?:টা|টি)?\s*(?:চাই|হবে|আছে)
+    /ix
     SERVICE_APPOINTMENT = /\b(?:send|arrange)\b.{0,35}\b(?:technician|repair person)\b|\b(?:technician|mistri|mekanik)\b.{0,30}\b(?:pathaben|pathate parben|ash\s*te parbe)\b|(?:টেকনিশি[য়য়]ান|মিস্ত্রি).{0,30}(?:পাঠাবেন|পাঠাতে পারবেন|আসতে পারবে)/i
     DELIVERY_ETA = /\b(?:arrive|arrival|delivery time|when will it get here|delivery kotodin)\b|(?:কবে|কখন)\s+(?:পৌঁছ|পাব)|(?:ডেলিভারি|পার্সেল).{0,18}(?:কতদিন|কবে পৌঁছ)/i
     DELIVERY_FEE_FOLLOW_UP = /
@@ -56,6 +67,7 @@ module Plugent::Assistant
       /\A(?:hi|hello|hey|u there|anyone)(?:[ ·]+(?:hi|hello|hey|anyone))*[ ·.]*\z/i => 'greeting',
       /\[photo:|\bsticker\b|স্টিকার|location pin|লোকেশন পিন/i => 'media',
       /\[voice note:|voice note|ভয়েস নোট/i => 'voice',
+      BANGLA_BOOKING => 'human',
       VISIT_FEE => 'visit_fee',
       REPAIR_QUOTE => 'repair_quote',
       SERVICE_APPOINTMENT => 'human',
@@ -90,6 +102,7 @@ module Plugent::Assistant
       if %w[visit_fee repair_quote].include?(issue) && sku
         return { intent: issue, query: sku }
       end
+      return { intent: issue, lexical: text } if issue == 'repair_quote'
       return { intent: issue } if issue
       return { intent: 'delivery_eta' } if DELIVERY_ETA.match?(text)
       return { intent: 'delivery', zone_alias: mapped_area(text) } if text.match?(/service (?:area|dao)|service.{0,25}(?:jabe|coverage)/i)

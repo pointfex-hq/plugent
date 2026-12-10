@@ -12,6 +12,9 @@ class Plugent::Assistant::Interpreter
   HUMAN_REQUEST = /
     \b(?:connect|transfer|put)\s+me\s+(?:through\s+)?(?:to|with)\b.*?\b(?:human|person|agent|staff|manager)\b |
     \b(?:talk|speak|chat)\s+(?:to|with)\s+(?:an?\s+|the\s+)?(?:real\s+)?(?:human|person|agent|manager|someone\s+real|staff\s+member)\b |
+    \b(?:talk|speak|chat)\s+(?:to|with)\s+(?:(?:one\s+of\s+)?(?:your|the|an?)\s+)?(?:shop\s+|customer\s+service\s+|support\s+)?
+      (?:representatives?|operators?|team|staff)\b |
+    \b(?:get|put)\s+me\s+(?:through\s+)?(?:to|in\s+touch\s+with)\s+(?:your\s+|an?\s+|the\s+)?(?:support|staff|representative|operator)\b |
     \b(?:want|need)\s+(?:an?\s+)?(?:human|real\s+person|staff\s+member)\b |
     \b(?:human|real\s+person)\s+please\b |
     \b(?:kono\s+)?staff\s+(?:ase|ache|asen)\b |
@@ -58,7 +61,7 @@ class Plugent::Assistant::Interpreter
     'compare' => [:find_product, %i[codes item_ids lexical]],
     'faq' => [:get_policy, %i[query policy_window current_hours item_id scope_sku]],
     'visit_fee' => [:clarify, %i[query]],
-    'repair_quote' => [:request_handoff, %i[query]],
+    'repair_quote' => [:request_handoff, %i[query lexical]],
     'delivery' => [:quote_delivery, %i[zone_alias]]
   }.merge(
     %w[greeting media clarify_product address delivery_eta].index_with { [:clarify, []] },

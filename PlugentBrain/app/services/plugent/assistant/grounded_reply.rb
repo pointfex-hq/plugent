@@ -170,8 +170,8 @@ module Plugent::Assistant
         return sales_reply(run, started, route, language, digit_style)
       end
       if forced
-        if %w[visit_fee repair_quote].include?(route[:intent]) && route[:query]
-          selected = service_price(route[:query], language)
+        if route[:intent] == 'repair_quote' || (route[:intent] == 'visit_fee' && route[:query])
+          selected = service_price(route, language)
           return finish_fact(run, started, selected, route, language, digit_style, 'grounded') if selected.is_a?(Array)
         end
         advice = open_advice(run, message, language)
@@ -428,8 +428,8 @@ module Plugent::Assistant
       complete(run, started, 'answer', 'grounded_sales', reply, refs)
     end
 
-    def service_price(query, language)
-      snapshot = @retrieval.call(query: query)
+    def service_price(route, language)
+      snapshot = @retrieval.call(**route.slice(:query, :lexical))
       services = snapshot.fetch(:catalogue).select { |item| item['kind'] == 'service' && item['price_mode'] == 'fixed' }
       select_fact(snapshot.merge(catalogue: services), 'price', nil, nil, language)
     end

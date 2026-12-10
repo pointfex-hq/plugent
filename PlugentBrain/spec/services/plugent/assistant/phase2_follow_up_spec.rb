@@ -30,6 +30,42 @@ RSpec.describe Plugent::Assistant::GroundedReply do
     expect(answer).to include(outcome: 'would_handoff', reason_code: 'human_needed')
   end
 
+  [
+    'পাখার মেরামতের জন্য শনিবারের একটা স্লট রাখবেন?',
+    'ওয়াশিং মেশিন দেখতে কালকের জন্য সিরিয়াল নিতে চাই।',
+    'আগের অ্যাপয়েন্টমেন্টটা শুক্রবারে সরিয়ে দেবেন?',
+    'বাসায় ফ্রিজ সারানোর জন্য একটা সময় ঠিক করে দিন।'
+  ].each do |message|
+    it "records a human handoff for #{message}" do
+      answer = ask(message)
+
+      expect(answer).to include(outcome: 'would_handoff', sources: [])
+      expect(answer.fetch(:handoff)).to include(state: 'waiting_for_human')
+      expect(ask('Can you check the price now?')).to include(outcome: 'suppressed', reason_code: 'waiting_for_human')
+    end
+  end
+
+  it 'routes a request for a shop representative to the waiting state' do
+    answer = ask('Could I chat with one of your support representatives?')
+
+    expect(answer).to include(outcome: 'would_handoff', sources: [])
+    expect(answer.fetch(:handoff)).to include(state: 'waiting_for_human')
+  end
+
+  it 'quotes a published service price by name in a Banglish question' do
+    retrieval = instance_double(Plugent::Assistant::Retrieval)
+    record = { 'id' => 9, 'revision' => 3, 'kind' => 'service', 'name' => 'Ceiling fan repair', 'price_mode' => 'fixed',
+               'price_bdt' => '680', 'variants' => [] }
+    allow(retrieval).to receive(:call).with(lexical: 'ceiling fan repair er khoroch koto ·').and_return(catalogue: [record])
+    service = described_class.new(account_id: 72, actor: actor, budget: budget, retrieval: retrieval)
+
+    result = service.call(message: 'Ceiling fan repair er khoroch koto?', customer_key: conversation)
+
+    expect(result).to include(outcome: 'answer', handoff: nil)
+    expect(result.fetch(:reply_text)).to include('৳680')
+    expect(result.fetch(:sources)).to contain_exactly(a_hash_including(kind: 'item', revision: 3))
+  end
+
   it 'distinguishes a service visit fee from courier charges' do
     answer = ask('What is the technician visit fee?')
 
