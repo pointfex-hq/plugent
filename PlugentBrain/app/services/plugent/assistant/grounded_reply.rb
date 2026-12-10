@@ -80,6 +80,22 @@ module Plugent::Assistant
     RESERVED_INPUT = 4096
     RESERVED_OUTPUT = 256
     PROVIDER_ERRORS = %w[provider_unconfigured provider_quota provider_timeout provider_unavailable invalid_output].freeze
+    CANDIDATE_INTENT_TYPES = { 'price' => :find_product, 'stock' => :find_product, 'faq' => :get_policy, 'delivery' => :quote_delivery }.freeze
+    GENERAL_ADVICE = {
+      'compare_options' => {
+        'en' => 'In general, compare fit and features for your needs.',
+        'bn' => 'সাধারণভাবে, প্রয়োজন অনুযায়ী মাপ ও বৈশিষ্ট্য তুলনা করতে পারেন।',
+        'banglish' => 'General advice: apnar dorkar onujayi fit ar features compare korun.',
+        'mixed' => 'সাধারণভাবে, প্রয়োজন অনুযায়ী fit আর features তুলনা করুন।'
+      },
+      'confirm_requirements' => {
+        'en' => 'In general, check the specifications you need before choosing.',
+        'bn' => 'সাধারণভাবে, বেছে নেওয়ার আগে প্রয়োজনীয় বৈশিষ্ট্যগুলো দেখে নিন।',
+        'banglish' => 'General advice: choose korar age proyojonio specifications miliye nin.',
+        'mixed' => 'সাধারণভাবে, বেছে নেওয়ার আগে প্রয়োজনীয় specifications দেখে নিন।'
+      }
+    }.freeze
+
     def initialize(account_id:, actor:, provider: Gemini.new, budget: ReplyBudget.new,
                    logger: Rails.logger, state: ConversationState.new, retrieval: Retrieval.new(account_id: account_id, actor: actor))
       @account_id = account_id
@@ -93,7 +109,8 @@ module Plugent::Assistant
 
     # Context values are issued by Rails after validating the conversation and shop.
     def call(message:, customer_key:, event: 'text', context: {}, wording: false, synthetic_extraction: false,
-             language: nil, conversation_key: customer_key, intent: nil, query: nil, item_id: nil, variant_id: nil, zone_alias: nil)
+             language: nil, conversation_key: customer_key, intent: nil, query: nil, item_id: nil, variant_id: nil, zone_alias: nil,
+             model_replies: false, tailored_replies: false)
       shop_name = Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true, &:name)
       language = Interpreter.language_for(message) || 'en' unless Interpreter::LANGUAGES.include?(language)
       labels = FALLBACK.fetch(language)
@@ -106,6 +123,9 @@ module Plugent::Assistant
 
       run[:conversation_key] = conversation_key
       run[:shop_name] = shop_name
+      run[:model_replies] = true if model_replies
+      tailored = model_replies && tailored_replies && Interpreter.valid_text?(message)
+      run[:tailored] = TailoredReply.new(question: message, language: language) if tailored
       if event == 'text' && Interpreter.text_encoding?(message) &&
          GAS_EMERGENCY.match?(message.unicode_normalize(:nfkc))
         return safety_reply(run, started, conversation_key)
@@ -142,9 +162,21 @@ module Plugent::Assistant
         return sales_reply(run, started, route, language, digit_style)
       end
       forced = local_route(route[:intent], language)
-      return complete(run, started, *forced) if forced
+      if forced
+        advice = run[:tailored]&.local_advice
+        forced[2] = "#{ReplyTemplates.finish_sentence(forced[2], language)} #{advice}" if advice && route[:intent] == 'repair_quote'
+        return complete(run, started, *forced)
+      end
 
       selected = resolve(route, language)
+      if run[:model_replies] && selected.nil? && route[:intent] == 'lookup' && !route[:named_lookup]
+        trusted = interpretation_context(context, conversation_key, message)
+        if (candidate = interpret_candidate(run, message, route, language, trusted))
+          route = candidate
+          run[:intent] = route[:intent]
+          selected = resolve(route, language)
+        end
+      end
       if selected.nil? && synthetic_extraction && [nil, 'price', 'stock', 'lookup', 'faq'].include?(route[:intent]) && extractable?(message)
         model_result, = generate(run, { text: message }, language, mode: :extract)
         extracted = enum_output(model_result, 'intent', %w[price stock faq delivery])
@@ -155,7 +187,9 @@ module Plugent::Assistant
         end
       end
 
-      return finish_fact(run, started, selected, route, language, digit_style, 'grounded') unless selected.is_a?(Array) && wording && run[:call_count].zero?
+      if run[:model_replies] || !(selected.is_a?(Array) && wording && run[:call_count].zero?)
+        return finish_fact(run, started, selected, route, language, digit_style, 'grounded')
+      end
 
       result, reason = generate(run, selected[1], language)
       current = run[:call_count].positive? ? resolve(route, language) : selected
@@ -208,6 +242,7 @@ module Plugent::Assistant
       lines = []
       refs = []
       confirmed = []
+      gathered_facts = {}
       needs_clarification = false
       asked_for_zone = false
       route.fetch(:parts).uniq.each do |part|
@@ -237,6 +272,7 @@ module Plugent::Assistant
           next
         end
         fact = resolve(part, language)
+        gathered_facts[part] = fact
         case fact
         when Array
           refs << fact[0]
@@ -258,9 +294,19 @@ module Plugent::Assistant
           lines << missing_route_text(part, language, %w[price stock].include?(part[:intent]))
         end
       end
-      reply = lines.uniq.join(' ')
+      lines = lines.uniq
+      lines = limit_questions(lines) if run[:model_replies] && needs_clarification
+      reason = 'compound_reply'
+      if run[:model_replies] && run[:call_count].zero? && !needs_clarification && gathered_facts.size == route.fetch(:parts).uniq.size
+        composed = compose_candidate(run, lines, language)
+        if run[:call_count].positive? && gathered_facts.any? { |part, fact| resolve(part, language) != fact }
+          return compound_reply(run, started, route, language, local_digits)
+        end
+        reason = composition_reason(run) if composed
+      end
+      reply = composed || lines.join(' ')
       reply = reply.tr('0-9', '০১২৩৪৫৬৭৮৯') if local_digits
-      complete(run, started, needs_clarification ? 'clarify' : 'answer', 'compound_reply', reply, refs.uniq, confirmed: confirmed.compact)
+      complete(run, started, needs_clarification ? 'clarify' : 'answer', reason, reply, refs.uniq, confirmed: confirmed.compact)
     end
 
     def sales_reply(run, started, route, language, local_digits)
@@ -310,6 +356,12 @@ module Plugent::Assistant
         lines << ReplyTemplates.price_difference(language, ReplyTemplates.name(cheaper, language), value, gap.zero?)
       end
       reply = intro + lines.join(' · ') + (%w[bn mixed].include?(language) ? '।' : '.')
+      if comparison && run[:tailored] && run[:call_count].zero?
+        composed = compose_candidate(run, lines, language)
+        return sales_reply(run, started, route, language, local_digits) if run[:call_count].positive? && @retrieval.sales(route) != rows
+        return complete(run, started, 'answer', 'model_tailored', composed, refs) if composed
+      end
+
       complete(run, started, 'answer', 'grounded_sales', reply, refs)
     end
 
@@ -336,7 +388,73 @@ module Plugent::Assistant
       [selected[0], selected[1], "#{selected[2]} #{note}"]
     end
 
+    def interpret_candidate(run, message, route, language, trusted)
+      return if message.length > 400 || message.match?(/@|\d{7,}|private\s+notes?|password|credential|ব্যক্তিগত/i)
+
+      result, failure = generate(run, { text: message }, language, mode: :interpret)
+      proposal = ModelContract.interpret(result&.dig(:output))
+      run[:model_fallback] = failure || 'invalid_output' unless proposal
+      return unless proposal
+
+      intent, topic = proposal.values_at('intent', 'topic')
+      type = CANDIDATE_INTENT_TYPES[intent]
+      return unless type
+
+      fields = case intent
+               when 'faq' then { query: topic, item_id: route[:item_id] }
+               when 'delivery' then {}
+               else route.slice(:item_id, :lexical)
+               end
+      attrs = fields.merge(intent: intent).compact
+      actions = [Interpreter::Action.new(type: type, fields: attrs)]
+      return attrs if Interpreter.valid_actions?(actions, context: trusted)
+
+      run[:model_fallback] = 'invalid_action'
+      nil
+    end
+
+    def compose_candidate(run, segments, language)
+      return unless run[:call_count].zero? && segments.any?
+
+      return tailor_candidate(run, run[:tailored], segments, language) if run[:tailored] && segments.size <= 5
+
+      result, failure = generate(run, { segments: segments }, language, mode: :compose)
+      plan = ModelContract.compose(result&.dig(:output), segments.size)
+      unless plan
+        run[:model_fallback] = failure || 'invalid_output'
+        return
+      end
+
+      reply = plan.fetch('order').map { |index| segments.fetch(index) }.join(' ')
+      reply = STYLES.fetch(language) + reply if plan['opening'] == 'warm'
+      advice = GENERAL_ADVICE.dig(plan.fetch('advice'), language)
+      advice ? "#{ReplyTemplates.finish_sentence(reply, language)} #{advice}" : reply
+    end
+
+    def tailor_candidate(run, tailor, segments, language)
+      result, failure = generate(run, tailor.request(segments), language, mode: :tailored)
+      reply = tailor.render(result&.dig(:output), segments)
+      run[:model_fallback] = failure || 'invalid_output' unless reply
+      reply
+    end
+
+    def composition_reason(run)
+      run[:tailored] ? 'model_tailored' : 'model_composed'
+    end
+
+    def limit_questions(lines)
+      asked = false
+      lines.select do |line|
+        next true unless line.include?('?')
+
+        keep = !asked
+        asked = true
+        keep
+      end
+    end
+
     def generate(run, fact, language, mode: :wording)
+      return [nil, 'call_limit'] if run[:call_count].positive?
       return [nil, 'provider_unconfigured'] unless @provider.configured?
       return [nil, 'fact_too_large'] if JSON.generate(fact).bytesize > 3000
 
@@ -346,7 +464,7 @@ module Plugent::Assistant
 
       run[:call_count] = 1
       run[:estimated_cost_bdt] = nil
-      result = if mode == :extract
+      result = if mode != :wording
                  @provider.call(facts: fact, language: language, mode: mode)
                else
                  @provider.call(facts: fact, language: language)
@@ -403,6 +521,9 @@ module Plugent::Assistant
         end
         explicit_sku = route[:query].present? && Router::SKU.match?(route[:query])
         if explicit_sku || route[:intent] == 'lookup' || route[:named_lookup]
+          offer = run[:tailored]&.unconfirmed_offer
+          return complete(run, started, 'safe_fallback', 'offer_unconfirmed', offer) if offer && !explicit_sku
+
           reply = ReplyTemplates.missing(language, route[:query])
           return complete(run, started, 'no_match', 'catalogue_not_found', reply, confirmed: [{ clear_product: explicit_sku }])
         end
@@ -411,6 +532,16 @@ module Plugent::Assistant
 
       @state.clear_zone_question(@account_id, run.fetch(:conversation_key)) if route[:intent] == 'delivery'
       reference, _fact, reply, context = selected
+      if run[:model_replies] && run[:call_count].zero?
+        composed = compose_candidate(run, [reply], language)
+        if run[:call_count].positive? && (current = resolve(route, language)) != selected
+          return finish_fact(run, started, current, route, language, local_digits, 'facts_refreshed')
+        end
+        if composed
+          reply = composed
+          reason = composition_reason(run)
+        end
+      end
       reply = reply.tr('0-9', '০১২৩৪৫৬৭৮৯') if local_digits && route[:intent] != 'lookup'
       reply = STYLES.fetch(language) + reply if warm
       complete(run, started, 'answer', reason, reply, [reference], confirmed: Array.wrap(context))
@@ -627,6 +758,7 @@ module Plugent::Assistant
     end
 
     def complete(run, started, outcome, reason, reply, sources = [], confirmed: [])
+      run.delete(:tailored)
       conversation_key = run.delete(:conversation_key)
       shop_name = run.delete(:shop_name)
       if reply && conversation_key
@@ -651,14 +783,14 @@ module Plugent::Assistant
                  latency_ms: ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round,
                  timestamp: Time.current.utc.iso8601)
       @logger.info(JSON.generate(event: 'plugent_assistant_run', **run))
-      model_assisted = run[:call_count].positive? && %w[model_wording grounded].include?(reason)
+      model_assisted = run[:call_count].positive? && %w[model_wording model_composed model_tailored grounded].include?(reason)
       stage = case outcome
               when 'answer' then model_assisted ? 'model-assisted' : 'router'
               when 'would_handoff' then 'handoff'
               when 'clarify' then 'clarify'
               else 'fallback'
               end
-      { stage: stage, handoff: run[:handoff], metrics: run.slice(:latency_ms, :estimated_cost_bdt, :call_count, :input_tokens, :output_tokens, :thinking_tokens, :provider),
+      { stage: stage, handoff: run[:handoff], metrics: run.slice(:latency_ms, :estimated_cost_bdt, :call_count, :input_tokens, :output_tokens, :thinking_tokens, :provider, :model_fallback),
         run_id: run[:run_id], language: run[:language], outcome: outcome, reason_code: reason, reply_text: reply, sources: sources }
     end
 

@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe Plugent::Assistant::GroundedReply, '#call' do
+  let(:provider) { instance_double(Plugent::Assistant::Gemini, model: Plugent::Assistant::Gemini::RATES.keys.first, configured?: true) }
+  let(:budget) { instance_double(Plugent::Assistant::ReplyBudget, rate: nil, reserve: nil) }
+  let(:retrieval) { instance_double(Plugent::Assistant::Retrieval) }
+  let(:service) { described_class.new(account_id: 1, actor: instance_double(User), provider: provider, retrieval: retrieval, budget: budget) }
+  let(:item) { { 'id' => 59, 'revision' => 2, 'name' => 'Fictional coat', 'stock' => 3, 'price_bdt' => '635', 'variants' => [] } }
+  let(:delivery) { { 'id' => 1, 'revision' => 2, 'delivery_fee_bdt' => '65' } }
+
+  before do
+    allow(Plugent::ShopContext).to receive(:with).and_yield(instance_double(Account, name: 'Fictional shop'))
+    allow(retrieval).to receive(:call).and_return(catalogue: [], knowledge: [], delivery: delivery)
+    allow(retrieval).to receive(:call).with(query: 'p2-dhk-tan', item_id: nil).and_return(catalogue: [item], knowledge: [], delivery: delivery)
+  end
+
+  def ask(text, enabled: true)
+    service.call(message: text, customer_key: SecureRandom.uuid, model_replies: enabled, tailored_replies: true)
+  end
+
+  it 'frames an unfamiliar comparison without changing the price difference or sources' do
+    alternative = item.merge('id' => 60, 'name' => 'Fictional jacket', 'price_bdt' => '700')
+    allow(retrieval).to receive(:sales).and_return([item, alternative])
+    expect(provider).to receive(:call).once.with(facts: hash_including(focus: :comparison), language: 'en', mode: :tailored)
+                                      .and_return(output: '{"clauses":["For your budget, {{F1}}","{{F2}}","{{F3}}"],"sources":["F1","F2","F3"]}')
+
+    reply = ask('Compare P2-DHK-TAN and WINTER-02 for a tight budget.')
+    expect(reply).to include(outcome: 'answer', reason_code: 'model_tailored')
+    expect(reply[:reply_text]).to include('For your budget', '৳635', '৳700', '৳65')
+    expect(reply[:sources]).to all(include(kind: 'item'))
+  end
+
+  it 'answers a multi-part Banglish question in one model call with verified amounts' do
+    expect(provider).to receive(:call).once.with(facts: hash_including(focus: :delivery), language: 'banglish', mode: :tailored)
+                                      .and_return(output: '{"clauses":["Budget-er jonno, {{F1}}","Delivery-er jonno, {{F2}}"],"sources":["F1","F2"]}')
+
+    reply = ask('P2-DHK-TAN dam koto ar delivery charge koto?')
+    expect(reply).to include(outcome: 'answer', reason_code: 'model_tailored')
+    expect(reply[:reply_text]).to include('৳635', '৳65')
+    expect(reply.dig(:metrics, :call_count)).to eq(1)
+  end
+
+  it 'provides general repair advice and respects handoff priority' do
+    expect(provider).not_to receive(:call)
+
+    result = ask('What would a repair estimate for my mixer cost?')
+    expect(result).to include(outcome: 'would_handoff', reason_code: 'repair_quote')
+    expect(result[:reply_text]).to include('inspection and parts')
+    expect(result[:sources]).to be_empty
+  end
+
+  it 'does not turn an unconfirmed Eid offer into a shop promise' do
+    allow(provider).to receive(:call).and_return(output: '{"intent":"unknown"}')
+
+    result = ask('Is there an Eid offer?')
+    expect(result[:reply_text]).to include('confirm its dates and eligibility')
+    expect(result[:sources]).to be_empty
+    expect(result.dig(:metrics, :call_count)).to eq(1)
+  end
+
+  it 'falls back on a provider timeout and remains off by default' do
+    expect(provider).to receive(:call).once.and_raise(Plugent::Assistant::Gemini::Error, 'provider_timeout')
+    answer = ask('What is the price of P2-DHK-TAN?')
+    expect(answer[:reply_text]).to include('৳635')
+    expect(answer[:metrics]).to include(call_count: 1, model_fallback: 'provider_timeout')
+    expect(ask('What is the price of P2-DHK-TAN?', enabled: false)[:metrics]).to include(call_count: 0)
+  end
+end

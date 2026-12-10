@@ -19,7 +19,8 @@ module Plugent
       caption = row[:photo] ? photo&.fetch(:text).to_s : row.fetch(:text)
       message = row[:photo] ? caption.presence || 'Photo match' : caption
       result = Assistant::GroundedReply.new(account_id: account_id, actor: actor).call(
-        message: message, customer_key: "preview-owner:#{actor_id}", conversation_key: conversation
+        message: message, customer_key: "preview-owner:#{actor_id}", conversation_key: conversation,
+        model_replies: policy.model_enabled? && !row[:photo], tailored_replies: true
       ) do |language|
         next unless row[:photo]
 
