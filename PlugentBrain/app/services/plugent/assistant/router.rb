@@ -24,6 +24,13 @@ module Plugent::Assistant
     REPAIR_QUOTE = /\b(?:repair|fix(?:ing)?)\b.{0,30}\b(?:quote|estimate|cost)\b|\b(?:quote|estimate|cost)\b.{0,30}\b(?:repair|fix)\b|(?:মেরামত|ঠিক করতে).{0,24}(?:খরচ|কত টাকা)/i
     SERVICE_APPOINTMENT = /\b(?:send|arrange)\b.{0,35}\b(?:technician|repair person)\b|\b(?:technician|mistri|mekanik)\b.{0,30}\b(?:pathaben|pathate parben|ashte parbe)\b|(?:টেকনিশি[য়য়]ান|মিস্ত্রি).{0,30}(?:পাঠাবেন|পাঠাতে পারবেন|আসতে পারবে)/i
     DELIVERY_ETA = /\b(?:arrive|arrival|delivery time|when will it get here|delivery kotodin)\b|(?:কবে|কখন)\s+(?:পৌঁছ|পাব)|(?:ডেলিভারি|পার্সেল).{0,18}(?:কতদিন|কবে পৌঁছ)/i
+    DELIVERY_FEE_FOLLOW_UP = /
+      \A(?:(?:and|ar|আর)\s+)?(?:
+        (?:(?:what(?:'s|\s+is)|how\s+much(?:\s+is)?)\s+)?(?:the\s+)?(?:delivery|shipping|courier)(?:\s+(?:fee|charge|cost))?(?:\s+(?:again|koto))? |
+        how\s+much\s+for\s+(?:delivery|shipping|courier) |
+        (?:ডেলিভারি|ডেলিভারী|কুরিয়ার|কুরিয়ার)\s*(?:ফি|চার্জ|খরচ)?\s*(?:কত(?:\s+টাকা)?)?
+      )[\s.·]*\z
+    /ix
     DELIVERY_DURATION_FOLLOW_UP = /\A(?:how many days|how long(?: will it take)?)\s*[.]?\z/i
     AD_REFERENCE = /\b(?:ads?|advertisement|story)\b|বিজ্ঞাপন|স্টোরি/i
     OFFER = /\b(?:offers?|promotions?|deals?)\b|অফার/i
@@ -95,7 +102,7 @@ module Plugent::Assistant
 
       faq = FAQ.find { |pattern, _topic| pattern.match?(text) }&.last
       if DELIVERY.match?(text)
-        area = context[:verified_area] || mapped_area(text)
+        area = context[:verified_area] || mapped_area(text, remembered: context[:remembered_area])
         return { intent: 'delivery', zone_alias: area } if area || !faq
       end
       return { intent: 'faq', query: faq, current_hours: faq == 'opening' && text.match?(/open now|still open|currently open|আজকে|আজ |এখন|খোলা আছে/i) } if faq
@@ -207,14 +214,16 @@ module Plugent::Assistant
       text.scan(/[a-z]{2,}/i).any?
     end
 
-    def mapped_area(text)
+    def mapped_area(text, remembered: nil)
       entries = JSON.parse(Rails.root.join('config/plugent_delivery_zones.json').read).fetch('entries')
       hits = entries.filter_map do |entry|
         entry.fetch('aliases').find do |name|
           text.match?(/(?<![\p{L}\p{M}\p{N}])#{Regexp.escape(name.unicode_normalize(:nfkc).downcase)}(?![\p{L}\p{M}\p{N}])/)
         end
       end
-      hits.first if hits.one?
+      return hits.first if hits.one?
+
+      remembered if hits.empty? && DELIVERY_FEE_FOLLOW_UP.match?(text)
     end
   end
 end

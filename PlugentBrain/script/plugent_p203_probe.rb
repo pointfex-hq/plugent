@@ -111,3 +111,103 @@ second = run.call(conversation_key: zone_session, intent: 'delivery', zone_alias
 check.call('one zone clarification then human handoff', first[:outcome] == 'clarify' &&
            first[:reply_text].include?('area ba thana') && second[:handoff][:reason] == 'delivery_zone_unresolved' &&
            !second[:reply_text].include?('৳'))
+
+# Seed after the ordinary review so the same-SKU fixtures cannot affect its scoring.
+shared_sku = 'P2-DHK-TAN'
+owners = [actor, User.find(2)]
+prices = [635, 825]
+items = owners.each_with_index.map do |owner, index|
+  account_id = index + 1
+  Plugent::ShopContext.with(account_id: account_id, actor: owner, owner: true, write: true) do
+    record = Plugent::CatalogueItem.find_or_initialize_by(account_id: account_id, normalized_sku: shared_sku.downcase)
+    record.update!(sku: shared_sku, name: "Synthetic T1 item #{account_id}", kind: 'product',
+                   status: 'visible', price_mode: 'fixed', price_bdt: prices.fetch(index), stock: 2)
+    record
+  end
+end
+replies = owners.each_with_index.map do |owner, index|
+  Plugent::Assistant::GroundedReply.new(account_id: index + 1, actor: owner)
+end
+session = SecureRandom.uuid
+ask = lambda do |shop, message, key: session, **options|
+  replies.fetch(shop).call(message: message, customer_key: SecureRandom.uuid, conversation_key: key, **options)
+end
+first_price = ask.call(0, "What is the price of #{shared_sku}?")
+second_price = ask.call(1, "What is the price of #{shared_sku}?")
+check.call('letter-suffix SKU routes to separate same-SKU prices under the restricted role',
+           first_price[:reply_text].include?('৳635') && second_price[:reply_text].include?('৳825') &&
+           first_price[:sources].one? && second_price[:sources].one? && first_price[:sources] != second_price[:sources] &&
+           [first_price, second_price].all? { |reply| reply[:metrics][:call_count].zero? })
+check.call('remembered product remains scoped to the shop and conversation',
+           ask.call(0, 'Is it in stock?')[:reply_text].include?('Synthetic T1 item 1') &&
+           ask.call(1, 'Is it in stock?')[:reply_text].include?('Synthetic T1 item 2') &&
+           ask.call(0, 'Is it in stock?', key: SecureRandom.uuid)[:sources].empty?)
+check.call('foreign product references cannot resolve in the authorized shop',
+           ask.call(0, 'Is it in stock?', context: { item_id: items.last.id, trusted_item: true })[:sources].empty?)
+
+Plugent::Assistant::ConversationState.new.apply(1, session, 'staff_takeover')
+check.call('staff takeover still suppresses sales for the affected shop only',
+           ask.call(0, "What is the price of #{shared_sku}?")[:reason_code] == 'waiting_for_human' &&
+           ask.call(1, "What is the price of #{shared_sku}?")[:outcome] == 'answer')
+
+# Use the real Owner Test Chat job and signed session token for each follow-up.
+def preview_session(owner, account_id)
+  store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: owner.id)
+  token = nil
+  lambda do |text|
+    turn = store.create(request_id: SecureRandom.uuid, preview_session_id: token, text: text)
+    token = turn.fetch(:preview_session_id)
+    Plugent::PreviewTurnJob.perform_now(account_id, owner.id, turn.fetch(:turn_id))
+    store.show(turn.fetch(:turn_id))
+  end
+end
+
+delivery_settings = Plugent::ShopContext.with(account_id: 1, actor: actor, owner: true, write: true) do
+  record = Plugent::BusinessSetting.find_or_initialize_by(account_id: 1)
+  record.update!(language: 'en', tone: 'friendly', delivery_fee_bdt: 70,
+                 delivery_fee_inside_dhaka_bdt: 60, delivery_fee_outside_dhaka_bdt: 120)
+  record
+end
+delivery_preview = preview_session(actor, 1)
+rajshahi = delivery_preview.call('What is the delivery fee to Rajshahi city?')
+check.call('Owner Test Chat quotes the verified Rajshahi fee',
+           rajshahi[:outcome] == 'answer' && rajshahi[:reply_text].include?('Rajshahi costs ৳120'))
+Plugent::ShopContext.with(account_id: 1, actor: actor, owner: true, write: true) do
+  delivery_settings.update!(delivery_fee_outside_dhaka_bdt: 145)
+end
+delivery_follow_up = delivery_preview.call('What is the delivery fee?')
+check.call('Owner Test Chat reuses Rajshahi and reads the current fee',
+           delivery_follow_up[:outcome] == 'answer' && delivery_follow_up[:reply_text].include?('Rajshahi costs ৳145'))
+delivery_preview.call('Actually, what is the delivery fee to Banani DNCC?')
+corrected_delivery = delivery_preview.call('What is the delivery fee?')
+check.call('Owner Test Chat reuses the corrected Banani area',
+           corrected_delivery[:outcome] == 'answer' && corrected_delivery[:reply_text].include?('Banani costs ৳60'))
+unknown_destination = delivery_preview.call('What is the delivery fee to an unlisted district?')
+check.call('Owner Test Chat withholds a fee for an unresolved destination correction',
+           unknown_destination[:reason_code] == 'delivery_zone_uncertain' && unknown_destination[:sources].empty?)
+
+second_owner = owners.last
+medium = Plugent::ShopContext.with(account_id: 2, actor: second_owner, owner: true, write: true) do
+  polo = Plugent::CatalogueItem.find_or_initialize_by(account_id: 2, normalized_sku: 'polo-01')
+  polo.update!(sku: 'POLO-01', name: 'Synthetic Polo shirt', kind: 'product', status: 'visible',
+               category: 'shirts', price_mode: 'fixed', price_bdt: 550, stock: 15)
+  { 'M' => 3, 'L' => 7 }.map do |size, stock|
+    options = { 'color' => 'black', 'size' => size }
+    variant = Plugent::CatalogueVariant.find_or_initialize_by(account_id: 2, catalogue_item: polo, options: options)
+    variant.update!(stock: stock, price_bdt: 550)
+    variant
+  end.first
+end
+variant_preview = preview_session(second_owner, 2)
+first_stock = variant_preview.call('Is POLO-01 in M size in stock?')
+check.call('Owner Test Chat confirms 3 units of POLO-01 in size M',
+           first_stock[:outcome] == 'answer' && first_stock[:reply_text].include?('M size: 3 available') &&
+           first_stock[:sources].pluck(:kind) == ['variant'])
+Plugent::ShopContext.with(account_id: 2, actor: second_owner, owner: true, write: true) { medium.update!(stock: 4) }
+stock_follow_up = variant_preview.call('Is it in stock?')
+check.call('Owner Test Chat reuses size M and reads current variant stock',
+           stock_follow_up[:outcome] == 'answer' && stock_follow_up[:reply_text].include?('M size: 4 available'))
+variant_preview.call('Actually, is it in L size in stock?')
+corrected_stock = variant_preview.call('Is it in stock?')
+check.call('Owner Test Chat reuses the corrected size L',
+           corrected_stock[:outcome] == 'answer' && corrected_stock[:reply_text].include?('L size: 7 available'))

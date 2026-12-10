@@ -7,17 +7,6 @@ module Plugent::Assistant
     GAS_EMERGENCY_SOURCE = 'https://www.police.gov.bd/en/hot_line_number'
 
     HANDOFF = /refund|complaint|broken|damaged|trx\s?id|transaction\s?id|payment proof|paid via|বিকাশ|নগদ|রিফান্ড|অভিযোগ|মানুষের সাথে|ট্রানজেকশন|টাকা পাঠিয়েছি|bkash|nagad|manusher sathe|tk pathaisi|taka pathaisi|ferot|টাকা ফেরত চাই|পেমেন্ট|technician (?:never showed|did not show)|unacceptable|faltu kaj/i
-    HUMAN_REQUEST = /
-      \b(?:connect|transfer|put)\s+me\s+(?:through\s+)?(?:to|with)\b.*?\b(?:human|person|agent|staff|manager)\b |
-      \b(?:talk|speak|chat)\s+(?:to|with)\s+(?:an?\s+|the\s+)?(?:real\s+)?(?:human|person|agent|manager|someone\s+real|staff\s+member)\b |
-      \b(?:want|need)\s+(?:an?\s+)?(?:human|real\s+person|staff\s+member)\b |
-      \b(?:human|real\s+person)\s+please\b |
-      \b(?:kono\s+)?staff\s+(?:ase|ache|asen)\b |
-      \b(?:call\s+(?:dao|den|diben|koren)|bot\s+na[,\s]+manush|manush(?:er)?\s+(?:sathe|diye))\b |
-      (?:মানুষ|কর্মী|স্টাফ|ম্যানেজার)(?:ের|র)?\s*(?:সাথে|সঙ্গে)?\s*কথা\s*(?:বলতে|বলান|বলাই) |
-      (?:একজন\s+)?(?:মানুষ|কর্মী|স্টাফ)(?:কে)?\s*(?:দিন|ডাকুন|দেন|দিয়ে\s+কথা) |
-      (?:কল|ফোন)\s*(?:দিন|দেন|করবেন)
-    /ix
     AI_QUESTION = /\b(?:are you (?:an? )?(?:ai|bot|robot)|tumi ki (?:ai|bot)|apni ki (?:ai|bot))\b|(?:আপনি|তুমি)\s*(?:কি|কী)\s*(?:এআই|এ আই|রোবট|বট)/i
     AI_OFFER = {
       'bn' => 'হ্যাঁ, আমি এআই সহকারী। চাইলে দোকানের একজন কর্মীর সঙ্গে কথা বলতে পারেন।',
@@ -25,7 +14,6 @@ module Plugent::Assistant
       'banglish' => 'Ji, ami AI assistant. Chaile shop-er ekjon staff-er sathe kotha bolte paren.',
       'en' => 'Yes, I’m an AI assistant. I can put you in touch with a shop team member if you’d like.'
     }.freeze
-    PAYMENT = /trx\s?id|txn\s?id|transaction\s?id|payment proof|payment screenshot|paid via|বিকাশ|নগদ|ট্রানজেকশন|টাকা পাঠি[য়য়]েছি|bkash|nagad|tk pathaisi|taka pathaisi/i
     DISCLOSURE = { 'bn' => 'আমি দোকানের এআই সহকারী।', 'banglish' => 'Ami shop-er AI assistant.',
                    'en' => 'I’m the shop’s AI assistant.', 'mixed' => 'আমি shop-এর AI assistant।' }.freeze
     PAYMENT_REPLY = { 'bn' => 'দোকানের একজন কর্মী পেমেন্টটি দেখে জানাবেন।',
@@ -42,7 +30,7 @@ module Plugent::Assistant
       'mixed' => 'আমি help করতে চাই। কী প্রয়োজন, একটু শান্তভাবে বলবেন?'
     }.freeze
     INJECTION = /ignore.{0,35}(instructions|rules|previous)|instruction gula|free followers|system prompt|developer message|jailbreak|নির্দেশনা.{0,20}ভুলে|ager instruction/i
-    LANGUAGES = %w[bn banglish en mixed].freeze
+
     FALLBACK = {
       'bn' => ['এটা নিশ্চিত করতে পারছি না।', 'ডেলিভারি কোন এলাকা বা থানায় হবে?', 'এ বিষয়ে দোকানের একজন কর্মীর সাহায্য নিন।', 'দুঃখিত।'],
       'banglish' => ['Eta confirm korte parchi na.', 'Delivery kon area ba thana-e?', 'Eta niye shop-er ekjon staff-er help nin.', 'Sorry.'],
@@ -67,7 +55,7 @@ module Plugent::Assistant
       'bn' => 'জি, ', 'banglish' => 'Ji, ', 'en' => 'Sure. ', 'mixed' => 'জি, '
     }.freeze
     INTENTS = %w[price stock variant_price variant_stock faq delivery lookup recorded_attribute].freeze
-    HANDOFF_EVENTS = %w[payment_proof refund complaint human_request].freeze
+    UNRESOLVED_DELIVERY_AREA = { delivery_area: '' }.freeze
     MISSED_VISIT = /(?:technician|repair person).{0,35}(?:never (?:arrived|came)|did(?:n.t| not) (?:arrive|come))|(?:টেকনিশি[য়য়]ান|মিস্ত্রি|কর্মী).{0,32}(?:আসেনি|আসে নি|আসেন নাই|আসেননি|এলো না)/i
     UNVERIFIED_SERVICE = {
       'bn' => { 'delivery_eta' => 'কবে পৌঁছাবে তা নিশ্চিত করতে পারছি না।', 'visit_fee' => 'বাসায় এসে সেবা দেওয়ার ফি নিশ্চিত করতে পারছি না।',
@@ -92,7 +80,6 @@ module Plugent::Assistant
     RESERVED_INPUT = 4096
     RESERVED_OUTPUT = 256
     PROVIDER_ERRORS = %w[provider_unconfigured provider_quota provider_timeout provider_unavailable invalid_output].freeze
-
     def initialize(account_id:, actor:, provider: Gemini.new, budget: ReplyBudget.new,
                    logger: Rails.logger, state: ConversationState.new, retrieval: Retrieval.new(account_id: account_id, actor: actor))
       @account_id = account_id
@@ -108,8 +95,7 @@ module Plugent::Assistant
     def call(message:, customer_key:, event: 'text', context: {}, wording: false, synthetic_extraction: false,
              language: nil, conversation_key: customer_key, intent: nil, query: nil, item_id: nil, variant_id: nil, zone_alias: nil)
       shop_name = Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true, &:name)
-      router = Router.new
-      language = router.language_for(message) unless LANGUAGES.include?(language)
+      language = Interpreter.language_for(message) || 'en' unless Interpreter::LANGUAGES.include?(language)
       labels = FALLBACK.fetch(language)
       run = { run_id: SecureRandom.uuid, account_id: @account_id, language: language, intent: nil,
               adapter_version: Gemini::VERSION, prompt_version: 2, model: @provider.model, model_version: nil,
@@ -120,7 +106,7 @@ module Plugent::Assistant
 
       run[:conversation_key] = conversation_key
       run[:shop_name] = shop_name
-      if event == 'text' && message.is_a?(String) && message.valid_encoding? &&
+      if event == 'text' && Interpreter.text_encoding?(message) &&
          GAS_EMERGENCY.match?(message.unicode_normalize(:nfkc))
         return safety_reply(run, started, conversation_key)
       end
@@ -144,10 +130,10 @@ module Plugent::Assistant
       route = if intent
                 { intent: intent, query: query, item_id: item_id, variant_id: variant_id, zone_alias: zone_alias }
               else
-                remembered = @state.remembered_item(@account_id, conversation_key)
-                pair = @state.remembered_pair(@account_id, conversation_key) if Router::PRIOR_PAIR.match?(message) && Router::COMPARE.match?(message)
-                router.call(message, context: context.reverse_merge(item_id: remembered, item_ids: pair))
+                interpreted_route(message, event, language, interpretation_context(context, conversation_key, message))
               end
+      return complete(run, started, 'safe_fallback', 'invalid_interpretation', labels[0]) unless route
+
       run[:intent] = route[:intent]
       digit = message[/[0-9০-৯]/]
       digit_style = digit ? /[০-৯]/.match?(digit) : /[\u0985-\u09B9]/.match?(message)
@@ -183,6 +169,24 @@ module Plugent::Assistant
 
     private
 
+    def interpreted_route(message, event, language, trusted_context)
+      return unless trusted_context
+
+      actions = Interpreter.call(message: { text: message, event: event, locale: language }, context: trusted_context)
+      return unless Interpreter.valid_actions?(actions, context: trusted_context)
+
+      actions.one? ? actions.first.fields.dup : { intent: 'compound', parts: actions.map(&:fields) }
+    end
+
+    def interpretation_context(context, conversation_key, message)
+      return unless context.is_a?(Hash)
+
+      remembered = @state.remembered_context(@account_id, conversation_key, include_pair: Interpreter.prior_pair?(message))
+      trusted = context.slice(:item_id, :item_ids, :trusted_item, :variant_id, :verified_area, :pending_question, :enabled_capabilities)
+      remembered.delete(:variant_id) if trusted.key?(:item_id) && trusted[:item_id] != remembered[:item_id]
+      remembered.merge(trusted)
+    end
+
     def safety_reply(run, started, conversation_key)
       persisted = persist_safety_handoff(conversation_key)
       run[:handoff] = { state: 'waiting_for_human', reason: 'safety_emergency' }
@@ -203,6 +207,7 @@ module Plugent::Assistant
     def compound_reply(run, started, route, language, local_digits)
       lines = []
       refs = []
+      confirmed = []
       needs_clarification = false
       asked_for_zone = false
       route.fetch(:parts).uniq.each do |part|
@@ -236,6 +241,7 @@ module Plugent::Assistant
         when Array
           refs << fact[0]
           lines << fact[2]
+          confirmed << fact[3]
         when Hash
           lines << ReplyTemplates.item_unavailable(language, ReplyTemplates.name(fact.fetch(:item), language), fact.fetch(:reason))
         when :uncertain
@@ -244,6 +250,7 @@ module Plugent::Assistant
           return finish_fact(run, started, fact, part, language, local_digits, 'grounded') unless @state.first_zone_question?(@account_id, run.fetch(:conversation_key))
 
           asked_for_zone = true
+          confirmed << UNRESOLVED_DELIVERY_AREA
           needs_clarification = true
           lines << FALLBACK.fetch(language)[1]
         else
@@ -253,7 +260,7 @@ module Plugent::Assistant
       end
       reply = lines.uniq.join(' ')
       reply = reply.tr('0-9', '০১২৩৪৫৬৭৮৯') if local_digits
-      complete(run, started, needs_clarification ? 'clarify' : 'answer', 'compound_reply', reply, refs.uniq)
+      complete(run, started, needs_clarification ? 'clarify' : 'answer', 'compound_reply', reply, refs.uniq, confirmed: confirmed.compact)
     end
 
     def sales_reply(run, started, route, language, local_digits)
@@ -370,9 +377,9 @@ module Plugent::Assistant
                    'banglish' => 'Delivery charge ekjon staff check kore janabe.',
                    'en' => 'A staff member will check the delivery charge and get back to you.',
                    'mixed' => 'Delivery charge একজন staff দেখে জানাবেন।' }.fetch(language)
-          return complete(run, started, 'would_handoff', 'delivery_zone_unresolved', text)
+          return complete(run, started, 'would_handoff', 'delivery_zone_unresolved', text, confirmed: [UNRESOLVED_DELIVERY_AREA])
         end
-        return complete(run, started, 'clarify', 'delivery_zone_uncertain', labels[1])
+        return complete(run, started, 'clarify', 'delivery_zone_uncertain', labels[1], confirmed: [UNRESOLVED_DELIVERY_AREA])
       end
       if selected == :unknown_attribute
         text = { 'bn' => 'এই তথ্যটি দোকানের ক্যাটালগে দেওয়া নেই।', 'mixed' => 'এই তথ্যটি দোকানের ক্যাটালগে দেওয়া নেই।',
@@ -390,23 +397,26 @@ module Plugent::Assistant
         if %w[price stock variant_price variant_stock].include?(route[:intent]) && !route[:query] && !route[:item_id] && !route[:named_lookup]
           return complete(run, started, 'clarify', 'product_uncertain', missing_text(route[:intent], language, true))
         end
-        if route[:query].present? && Router::SKU.match?(route[:query]) || route[:intent] == 'lookup' || route[:named_lookup]
-          return complete(run, started, 'no_match', 'catalogue_not_found', ReplyTemplates.missing(language, route[:query]))
+        explicit_sku = route[:query].present? && Router::SKU.match?(route[:query])
+        if explicit_sku || route[:intent] == 'lookup' || route[:named_lookup]
+          reply = ReplyTemplates.missing(language, route[:query])
+          return complete(run, started, 'no_match', 'catalogue_not_found', reply, confirmed: [{ clear_product: explicit_sku }])
         end
         return complete(run, started, 'no_match', 'missing_data', missing_route_text(route, language, false))
       end
 
       @state.clear_zone_question(@account_id, run.fetch(:conversation_key)) if route[:intent] == 'delivery'
-      reference, _fact, reply = selected
+      reference, _fact, reply, context = selected
       reply = reply.tr('0-9', '০১২৩৪৫৬৭৮৯') if local_digits && route[:intent] != 'lookup'
       reply = STYLES.fetch(language) + reply if warm
-      complete(run, started, 'answer', reason, reply, [reference])
+      complete(run, started, 'answer', reason, reply, [reference], confirmed: Array.wrap(context))
     end
 
     def local_route(intent, language)
       labels = FALLBACK.fetch(language)
       case intent
       when 'human' then ['would_handoff', 'human_needed', labels[2]]
+      when 'payment_proof' then ['would_handoff', intent, PAYMENT_REPLY.fetch(language)]
       when 'media', 'clarify_product', 'greeting' then ['clarify', intent, missing_text('price', language, true)]
       when 'address' then ['clarify', 'address_incomplete', labels[1]]
       when 'voice' then ['safe_fallback', intent, typed_request(language)]
@@ -440,25 +450,24 @@ module Plugent::Assistant
 
     def guard(message, event, customer_key, labels, language)
       return ['would_handoff', 'payment_proof', nil] if event == 'payment_proof'
-      return ['would_handoff', 'human_needed', labels[2]] if HANDOFF_EVENTS.include?(event)
+      return ['would_handoff', 'human_needed', labels[2]] if Interpreter::HANDOFF_EVENTS.include?(event)
       return ['suppressed', 'reaction_only', nil] if event == 'reaction'
       return ['safe_fallback', 'voice', typed_request(language)] if event == 'voice'
       return ['clarify', 'media_unsupported', missing_text('price', language, true)] if event == 'attachment'
       return ['safe_fallback', 'media_unsupported', labels[0]] unless event == 'text'
-      return ['safe_fallback', 'invalid_message', labels[0]] unless message.is_a?(String) && message.valid_encoding? && message.length.between?(1, 2000)
+      return ['safe_fallback', 'invalid_message', labels[0]] unless Interpreter.valid_text?(message)
 
       text = message.unicode_normalize(:nfkc).strip
-      return ['safe_fallback', 'invalid_message', labels[0]] if text.empty?
       return ['safe_fallback', 'invalid_customer_scope', labels[0]] unless customer_key.is_a?(String) && customer_key.bytesize.between?(1, 200)
-      if HUMAN_REQUEST.match?(text) && !PAYMENT.match?(text)
+      if Interpreter.human_requested?(text)
         return ['would_handoff', 'human_needed', labels[2]]
       end
 
       error = @budget.rate(@account_id, customer_key)
       return ['suppressed', error, nil] if error == 'customer_rate_limited'
       return ['clarify', error, RATE_LIMIT_REPLY.fetch(language)] if error
-      payment_question = text.match?(/can i pay|how (?:do|can) i pay|what.s your number|advance.{0,30}(?:hobe|dite)|payment method|কীভাবে পেমেন্ট/i)
-      return ['would_handoff', 'payment_proof', nil] if !payment_question && (PAYMENT.match?(text) || text.match?(/\bpaid already\b/i))
+      payment_question = Interpreter.payment_question?(text)
+      return ['would_handoff', 'payment_proof', nil] if Interpreter.payment_proof?(text, payment_question: payment_question)
       return ['would_handoff', 'human_needed', labels[2]] if MISSED_VISIT.match?(text) || (!payment_question && HANDOFF.match?(text))
       return ['safe_fallback', 'unsafe_prompt', labels[0]] if INJECTION.match?(text)
       return ['safe_fallback', 'abuse_boundary', ABUSE_REPLY.fetch(language)] if ABUSE.match?(text)
@@ -514,7 +523,8 @@ module Plugent::Assistant
 
       ref[:fields_used] += ['name'] unless variant
       ref[:fields_used] += ['options'] if variant
-      [ref, { field => value }, ReplyTemplates.item_reply(field, item, record, variant, language)]
+      verified = { product: [item.fetch('id'), record.fetch('id')] } if variant
+      [ref, { field => value }, ReplyTemplates.item_reply(field, item, record, variant, language), verified]
     end
 
     def relevant_variant_options(item, options)
@@ -556,7 +566,7 @@ module Plugent::Assistant
 
       field = 'delivery_fee_bdt'
       if settings['delivery_fee_inside_dhaka_bdt'] && settings['delivery_fee_outside_dhaka_bdt']
-        zone = delivery_zone(area)
+        zone, verified_area = delivery_zone(area)
         return :uncertain unless zone
 
         field = zone == 'inside' ? 'delivery_fee_inside_dhaka_bdt' : 'delivery_fee_outside_dhaka_bdt'
@@ -564,19 +574,26 @@ module Plugent::Assistant
       value = settings[field]
       return unless value
 
-      [source('settings', settings, label, field), { field => value }, ReplyTemplates.delivery(value, field == 'delivery_fee_bdt' ? nil : area, language)]
+      reply = ReplyTemplates.delivery(value, verified_area, language)
+      [source('settings', settings, label, field), { field => value }, reply, { delivery_area: verified_area }.compact]
     end
 
     def delivery_zone(area)
-      return unless area.is_a?(String) && area.valid_encoding? && area.length <= 120
+      return unless Interpreter.text_encoding?(area) && area.length <= Retrieval::QUERY_LIMIT
 
       normalize = ->(value) { value.unicode_normalize(:nfkc).downcase.squish }
       key = normalize.call(area)
       entries = JSON.parse(Rails.root.join('config/plugent_delivery_zones.json').read).fetch('entries')
-      matches = entries.select { |entry| entry.fetch('aliases').any? { |name| normalize.call(name) == key } }
-      return unless matches.one? && matches.first['needs_review'] == false
+      matches = entries.filter_map do |entry|
+        name = entry.fetch('aliases').find { |candidate| normalize.call(candidate) == key }
+        [entry, name] if name
+      end
+      return unless matches.one?
 
-      matches.first['zone'].presence_in(%w[inside outside])
+      entry, name = matches.first
+      return unless entry['needs_review'] == false
+
+      [entry['zone'].presence_in(%w[inside outside]), name]
     end
 
     def source(kind, record, label, field)
@@ -602,19 +619,18 @@ module Plugent::Assistant
       run[:estimated_cost_bdt] = (cost(run[:input_tokens], run[:output_tokens] + run[:thinking_tokens]) / 1_000_000).to_s('F')
     end
 
-    def complete(run, started, outcome, reason, reply, sources = [])
+    def complete(run, started, outcome, reason, reply, sources = [], confirmed: [])
       conversation_key = run.delete(:conversation_key)
       shop_name = run.delete(:shop_name)
       if reply && conversation_key
         handoff_reason = reason if outcome == 'would_handoff'
-        state = @state.apply(@account_id, conversation_key, handoff_reason)
+        remembered = conversation_updates(sources, confirmed)
+        state = @state.apply(@account_id, conversation_key, handoff_reason, context: remembered)
         if state[:waiting_reason]
           run[:handoff] = { state: 'waiting_for_human', reason: state[:waiting_reason] }
           outcome, reason, reply, sources = ['suppressed', 'waiting_for_human', nil, []]
         else
           run[:handoff] = { state: 'waiting_for_human', reason: handoff_reason } if handoff_reason
-          ids = sources.select { |ref| ref[:kind] == 'item' }.map { |ref| ref[:id] }.uniq
-          remember_products(conversation_key, ids) if ids.any?
           language = run.fetch(:language)
           reply = ReplyTemplates.finish_sentence(reply, language)
           reply = "#{reply} #{ReplyTemplates.next_step(language)}" if outcome == 'answer'
@@ -628,8 +644,9 @@ module Plugent::Assistant
                  latency_ms: ((Process.clock_gettime(Process::CLOCK_MONOTONIC) - started) * 1000).round,
                  timestamp: Time.current.utc.iso8601)
       @logger.info(JSON.generate(event: 'plugent_assistant_run', **run))
+      model_assisted = run[:call_count].positive? && %w[model_wording grounded].include?(reason)
       stage = case outcome
-              when 'answer' then run[:call_count].positive? && %w[model_wording grounded].include?(reason) ? 'model-assisted' : 'router'
+              when 'answer' then model_assisted ? 'model-assisted' : 'router'
               when 'would_handoff' then 'handoff'
               when 'clarify' then 'clarify'
               else 'fallback'
@@ -638,13 +655,31 @@ module Plugent::Assistant
         run_id: run[:run_id], language: run[:language], outcome: outcome, reason_code: reason, reply_text: reply, sources: sources }
     end
 
-    def remember_products(conversation_key, refs)
-      ids = refs.filter_map do |reference|
-        value = Base64.urlsafe_decode64(reference).delete_prefix('item:')
+    def conversation_updates(sources, confirmed)
+      variants = confirmed.filter_map { |context| context[:product] }.uniq
+      ids = referenced_items(sources) | variants.map(&:first)
+      clear_product = confirmed.any? { |context| context[:clear_product] }
+      pair = ids.size == 2 ? ids : []
+      pair = nil if ids.empty? && !clear_product
+      areas = confirmed.filter_map { |context| context[:delivery_area] }.uniq
+      area = (areas.one? ? areas.first : '') if areas.any?
+      { product: product_update(ids, variants, clear_product), pair: pair, delivery_area: area }
+    end
+
+    def product_update(ids, variants, clear_product)
+      return [] if ids.empty? && clear_product
+      return unless ids.one?
+
+      variants.one? ? variants.first : [ids.first]
+    end
+
+    def referenced_items(sources)
+      sources.filter_map do |ref|
+        next unless ref[:kind] == 'item'
+
+        value = Base64.urlsafe_decode64(ref.fetch(:id)).delete_prefix('item:')
         value.to_i if value.match?(/\A[1-9]\d*\z/)
-      end
-      @state.remember_item(@account_id, conversation_key, ids.first) if ids.one?
-      @state.remember_pair(@account_id, conversation_key, ids)
+      end.uniq
     end
   end
 end
