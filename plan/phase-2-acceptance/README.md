@@ -1,6 +1,6 @@
 # Phase 2 acceptance packet
 
-Status: **ready for independent acceptance; not yet accepted**.
+Status: **not acceptance-ready: the public visual quality gate failed**. The scored candidate found 79/120 positives and falsely accepted 84/120 negatives. [Frozen result, attempted improvements and reproducible inputs](../evidence/phase2-answer-quality/public-photo-benchmark-20261211.md).
 
 The engineering fixes and local evidence are in the [audit and bug ledger](../../docs/team/PHASE2_LOCAL_AUDIT.md). Use a committed, clean candidate for acceptance. A successful preflight freezes configuration and identity; it does not provide a human sign-off, photo accuracy result or deployment-host approval.
 

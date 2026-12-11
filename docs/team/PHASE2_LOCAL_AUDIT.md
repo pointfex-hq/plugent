@@ -1,5 +1,7 @@
 # Phase 2 local engineering audit — December 11, 2026
 
+**Readiness update:** the later frozen public photo benchmark failed (79/120 hits, 84/120 false acceptances). Engineering fixes below remain verified, but Phase 2 photo quality is not acceptance-ready. [Current evidence and attempted improvements](../../plan/evidence/phase2-answer-quality/public-photo-benchmark-20261211.md)
+
 ## Scope and tested source
 
 | Task field | Value |
