@@ -115,7 +115,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
+class EncoderServer(HTTPServer):
+    # Ten Sidekiq clients can arrive while inference is busy. The default five
+    # pending connections cause connect timeouts and amplify indexing retries.
+    request_queue_size = 32
+
+
 if __name__ == "__main__":
-    service = HTTPServer(("0.0.0.0", 8090), Handler)
+    service = EncoderServer(("0.0.0.0", 8090), Handler)
     service.model = load_model()
     service.serve_forever()
