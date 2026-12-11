@@ -81,6 +81,27 @@ class EncoderQueryContentTest(unittest.TestCase):
 
         model.run.assert_not_called()
 
+    def test_sparse_codec_noise_is_not_product_content(self):
+        for level in [1, 8]:
+            with self.subTest(level=level):
+                image = Image.new("RGB", (300, 300), "black")
+                ImageDraw.Draw(image).rectangle((0, 0, 299, 0), fill=(level, level, level))
+                body = self.webp(image)
+                model = self.model()
+
+                self.assertEqual(encoder.encode_query(body, model), [])
+                with self.assertRaises(ValueError):
+                    encoder.encode(body, model)
+                model.run.assert_not_called()
+
+    def test_low_contrast_content_above_codec_noise_is_retained(self):
+        image = Image.new("RGB", (300, 300), "black")
+        ImageDraw.Draw(image).rectangle((100, 100, 200, 200), fill=(2, 2, 2))
+        model = self.model()
+
+        self.assertTrue(encoder.encode_query(self.webp(image), model))
+        model.run.assert_called()
+
 
 if __name__ == "__main__":
     unittest.main()

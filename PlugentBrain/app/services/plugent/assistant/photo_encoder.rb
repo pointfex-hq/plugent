@@ -4,7 +4,7 @@ require 'net/http'
 
 module Plugent::Assistant
   class PhotoEncoder
-    VERSION = 'clip-vit-b32-e8518f8b-center-white-v2'
+    VERSION = 'clip-vit-b32-e8518f8b-center-white-v3'
     MAX_QUERY_VIEWS = 10
     class Unavailable < StandardError; end
 
