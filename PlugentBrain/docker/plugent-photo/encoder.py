@@ -9,7 +9,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image, UnidentifiedImageError
 
-VERSION = "clip-vit-b32-e8518f8b-center-v1"
+VERSION = "clip-vit-b32-e8518f8b-center-white-v2"
 MODEL_DIGEST = "e8518f8b64e5abdd0bdb44e336a4e1367f48803c5a60462baea32dc0d18a2fd7"
 MAX_BYTES = 5 * 1024 * 1024
 SIZE = 224
@@ -39,6 +39,9 @@ def image_for(body):
     with Image.open(io.BytesIO(body), formats=["WEBP"]) as image:
         if image.width * image.height > Image.MAX_IMAGE_PIXELS or image.n_frames != 1:
             raise ValueError("Unsupported image dimensions or frame count")
+        if image.mode == "RGBA":
+            background = Image.new("RGBA", image.size, "white")
+            return Image.alpha_composite(background, image).convert("RGB")
         return image.convert("RGB")
 
 
@@ -59,7 +62,10 @@ def center_box(image):
 
 def encode(body, model):
     image = image_for(body)
-    return embed(image, center_box(image), model)
+    box = center_box(image)
+    if not has_content(image, box):
+        raise ValueError("No visible reference content")
+    return embed(image, box, model)
 
 
 def balance_channels(image):
@@ -68,6 +74,11 @@ def balance_channels(image):
     gains = np.clip(means.mean() / np.maximum(means, 1), BALANCE_MIN_GAIN, BALANCE_MAX_GAIN)
     lookup = [min(255, round(value * float(gain))) for gain in gains for value in range(256)]
     return image.point(lookup)
+
+
+def has_content(image, box):
+    # Uniform backgrounds carry no product identity but can dominate crop ranking.
+    return any(low != high for low, high in image.crop(box).getextrema())
 
 
 def encode_query(body, model, balanced=False):
@@ -82,7 +93,7 @@ def encode_query(body, model, balanced=False):
         for x in (0, 0.5, 1):
             left, top = round((width - side) * x), round((height - side) * y)
             boxes.append((left, top, left + side, top + side))
-    return [embed(image, box, model) for box in dict.fromkeys(boxes)]
+    return [embed(image, box, model) for box in dict.fromkeys(boxes) if has_content(image, box)]
 
 
 class Handler(BaseHTTPRequestHandler):
