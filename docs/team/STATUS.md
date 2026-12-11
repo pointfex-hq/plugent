@@ -1,5 +1,7 @@
 # Team status
 
+**December 11 local Phase 2 update:** engineering, browser and local worker-load checks pass, but photo quality is **not acceptance-ready**. A frozen public stress test found 79/120 positives and falsely accepted 84/120 negatives. Experimental alternatives did not meet both gates and were not shipped. [Current result and reproduction](../../plan/evidence/phase2-answer-quality/public-photo-benchmark-20261211.md)
+
 Read the [architecture](ARCHITECTURE_OVERVIEW.md), [agent entry instructions](../../PlugentBrain/AGENTS.md#plugent-task-entry), [run guide](HOW_TO_RUN.md), and [next tickets](OPEN_ISSUES.md#next-tickets-in-dependency-order). The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) sets acceptance and the [team workflow](../../plan/team-workflow.md) describes review.
 
 **Gate 1 Go was recorded on 10 December 2026** at `cbdff1f` on `pramit/plugent-gate1-phase1-handoff`. The independent Linux Mint run passed at `f498779a8875ef313f4e00194b41b5f83b067090`. The tester’s name was absent from the supplied report. Gate 1 closes the independent foundation boot check. Phase 1 contract sign-offs, acceptance, and integration into `dev` remain separate. [Decision and image evidence](../../plan/gate-1/GO-NO-GO.md) · [Phase 1 sign-off](../../plan/gate-1/API-DB-SIGNOFF.md)

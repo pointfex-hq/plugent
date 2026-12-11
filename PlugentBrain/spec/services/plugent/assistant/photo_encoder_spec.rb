@@ -23,11 +23,12 @@ RSpec.describe Plugent::Assistant::PhotoEncoder do
 
   it 'rejects a mismatched encoder version or malformed vector' do
     stub_request(:post, endpoint).to_return(
-      { body: { version: 'old', embedding: valid_vector }.to_json },
+      { body: { version: 'clip-vit-b32-e8518f8b-center-v1', embedding: valid_vector }.to_json },
+      { body: { version: 'clip-vit-b32-e8518f8b-center-white-v2', embedding: valid_vector }.to_json },
       { body: { version: version, embedding: [1.0] }.to_json }
     )
 
-    2.times do
+    3.times do
       expect { described_class.new.call(image) }.to raise_error(described_class::Unavailable)
     end
   end
@@ -48,6 +49,12 @@ RSpec.describe Plugent::Assistant::PhotoEncoder do
     stub_request(:post, "#{endpoint}/query").to_return(body: { version: version, embeddings: Array.new(11, valid_vector) }.to_json)
 
     expect { described_class.new.query(image) }.to raise_error(described_class::Unavailable)
+  end
+
+  it 'accepts no usable views as a no-match input rather than an encoder failure' do
+    stub_request(:post, "#{endpoint}/query").to_return(body: { version: version, embeddings: [] }.to_json)
+
+    expect(described_class.new.query(image)).to eq([])
   end
 
   it 'uses a separate route for colour-balanced query views' do

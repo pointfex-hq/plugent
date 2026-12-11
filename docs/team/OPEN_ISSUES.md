@@ -1,5 +1,7 @@
 # Open issues
 
+December 11 photo stress test: **visual quality remains a release blocker**. The frozen local CLIP candidate found 79/120 positives and falsely accepted 84/120 negatives. Separate DINOv2, preprocessing and score-fusion experiments did not meet both gates and were not shipped. The bulk-indexing connection backlog was fixed; 120/120 references now index. [Evidence and reproduction](../../plan/evidence/phase2-answer-quality/public-photo-benchmark-20261211.md)
+
 December 11 local audit: preview metadata retention, premature UI timeout, photo scratch storage, login-throttled acceptance setup, caption-contaminated visual scoring and blocking frontend lint findings were fixed and verified locally. The remaining independent acceptance inputs are recorded separately. [Bug ledger, commands and results](PHASE2_LOCAL_AUDIT.md)
 
 ## Phase 2 freeze
