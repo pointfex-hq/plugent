@@ -5,8 +5,14 @@ class Plugent::Assistant::Agent::SessionContext
   CLARIFY_REASONS = {
     'clarify_item' => 'item',
     'clarify_variant' => 'variant',
-    'clarify_location' => 'location'
+    'clarify_location' => 'location',
+    'clarify_preference' => 'preference'
   }.freeze
+  EXPLICIT_ENGLISH = /\b(?:in\s+english|speak\s+english|reply\s+in\s+english|english[-\s]+(?:e|te)\s+(?:bolo|bolun|likho|likhun))\b|
+                      ইংরেজিতে\s*(?:বলুন|বলো|লিখুন)/ix
+  EXPLICIT_BANGLA = /\b(?:in\s+bangla|in\s+bengali|speak\s+bangla|reply\s+in\s+bangla|bangla(?:y|\s+te)\s+(?:bolo|bolun|likho|likhun))\b|
+                     বাংলা[য়য়]\s*(?:বলুন|বলো|লিখুন)/ix
+  EXPLICIT_BANGLISH = /\b(?:in\s+banglish|banglish[-\s]+e\s+(?:bolo|bolun|likho|likhun))\b/i
 
   def self.sanitize(raw)
     return {} unless raw.is_a?(Hash)
@@ -42,10 +48,22 @@ class Plugent::Assistant::Agent::SessionContext
   def self.resolve_language(message, requested, session_state = nil)
     return requested if Plugent::Assistant::Interpreter::LANGUAGES.include?(requested)
 
+    explicit = explicit_language_switch(message)
+    return explicit if explicit
+
     saved = extract_saved_language(session_state)
     return saved if saved && terse_follow_up?(message)
 
     Plugent::Assistant::Interpreter.language_for(message) || saved || 'en'
+  end
+
+  def self.explicit_language_switch(message)
+    text = message.to_s.unicode_normalize(:nfkc)
+    return 'en' if EXPLICIT_ENGLISH.match?(text)
+    return 'bn' if EXPLICIT_BANGLA.match?(text)
+    return 'banglish' if EXPLICIT_BANGLISH.match?(text)
+
+    nil
   end
 
   def self.extract_saved_language(session_state)
@@ -56,7 +74,11 @@ class Plugent::Assistant::Agent::SessionContext
 
   def self.terse_follow_up?(message)
     text = message.to_s.unicode_normalize(:nfkc).strip
-    !text.match?(/[\u0980-\u09ff]/) && text.scan(/[a-zA-Z]+/).size <= 1 && !text.match?(/\A(?:hi|hey|hello|thanks|thank|yes|no)\b/i)
+    return false if text.match?(/[\u0980-\u09ff]/)
+
+    words = text.scan(/[a-zA-Z]+/)
+    words.size <= 2 && !text.match?(/\A(?:hi|hey|hello|thanks|thank|yes|no)\b/i) &&
+      text.match?(/\A(?:xs|s|m|l|xl|xxl|dam|daam|price|stock|black|white|blue|red|green|kalo|sada|other|same)\b/i)
   end
 
   def self.build_prompt_lines(clean)
@@ -188,14 +210,15 @@ class Plugent::Assistant::Agent::SessionContext
   end
 
   def self.sanitize_clarification(value)
-    value if %w[item variant location].include?(value)
+    value if %w[item variant location preference].include?(value)
   end
 
   def self.sanitize_language(value)
     value if Plugent::Assistant::Interpreter::LANGUAGES.include?(value)
   end
 
-  private_class_method :extract_saved_language, :terse_follow_up?, :build_prompt_lines, :selected_item_line, :selected_variant_line, :candidates_line,
+  private_class_method :explicit_language_switch, :extract_saved_language, :terse_follow_up?,
+                       :build_prompt_lines, :selected_item_line, :selected_variant_line, :candidates_line,
                        :base_state, :apply_observed_context, :apply_clarification,
                        :apply_grounded_selection, :update_selected_item, :update_selected_variant,
                        :colour_or_size_changed?, :sanitize_item, :sanitize_variant, :positive_int?, :sanitize_candidates,
