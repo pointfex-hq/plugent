@@ -59,7 +59,7 @@ class Plugent::Assistant::Tools::GetProductDetails
 
     effective_price = variant.price_bdt.nil? ? item.price_bdt : variant.price_bdt
     {
-      id: variant.id, revision: variant.revision, options: options,
+      id: variant.id, catalogue_item_id: variant.catalogue_item_id, revision: variant.revision, options: options,
       price_bdt: Matching.format_money(variant.price_bdt),
       effective_price_bdt: Matching.format_money(effective_price),
       stock: variant.stock, stock_state: Matching.stock_state(variant.stock)
