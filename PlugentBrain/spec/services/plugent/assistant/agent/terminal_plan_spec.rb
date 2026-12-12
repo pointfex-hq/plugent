@@ -136,6 +136,9 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     'Gorome kon kapor aramdayok?' => 'Shadharonoto gorome suti ba linen kapor beshi aramdayok, karon batash cholachol kore.',
     'Which colours pair well with navy?' => 'I like navy with white.',
     'How do penguins stay warm?' => 'Penguins have feathers.',
+    'Why do museums collect objects?' => 'Museums collect objects to preserve and study them.',
+    'What can I do on a weekend?' => 'You can collect interesting leaves on a walk.',
+    'How does the moon move?' => 'The moon rises later each evening on average.',
     'Tell me something interesting' => 'Octopuses have three hearts and blue blood, and two hearts pause while they swim.'
   }.each do |question, reply|
     context "when asked #{question.inspect}" do
@@ -169,7 +172,15 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
         'এই পণ্যটি সব সাইজেই পাওয়া যাবে।',
         'Parcel kal hate paben.',
         'Kinar por ferot ba bodlano jabe na.',
-        'Ei item sob size-ei pawa jabe.'
+        'Ei item sob size-ei pawa jabe.',
+        'You can collect it Friday afternoon.',
+        'It will be there by Friday.',
+        'The counter opens at nine each morning.',
+        'It comes with a lifetime replacement.',
+        'We will put one away in your name.',
+        'I can get one ready for you this afternoon.',
+        'আপনি শুক্রবার এসে নিয়ে যেতে পারেন।',
+        'Apni Shukrobar eshe niye jete parben.'
       ].each do |fabricated|
         expect(render({ mode: 'direct', text: fabricated }, tools: 0)).to be_nil
         expect(render_raw("DIRECT: #{fabricated}", tools: 0)).to be_nil
