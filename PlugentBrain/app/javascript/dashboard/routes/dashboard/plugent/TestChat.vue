@@ -7,6 +7,7 @@ import {
   createWorkspaceRecord,
   deleteWorkspaceRecord,
   getWorkspace,
+  updateWorkspace,
 } from './workspaceApi';
 import TestChatHandoff from './TestChatHandoff.vue';
 import PhotoMatchCard from './PhotoMatchCard.vue';
@@ -22,6 +23,9 @@ const text = ref('');
 const turns = ref([]);
 const pending = ref(false);
 const error = ref('');
+const settingsError = ref('');
+const savingSettings = ref(false);
+const settingsRevision = ref(0);
 const retry = ref(null);
 const latest = ref(null);
 const photo = ref(null);
@@ -54,6 +58,50 @@ function reset() {
 
 onBeforeUnmount(reset);
 
+async function loadSettings() {
+  if (!isAdmin.value || !accountId.value) return;
+  const shop = accountId.value;
+  const version = generation;
+  try {
+    const response = await getWorkspace(shop, 'settings');
+    if (version !== generation || shop !== accountId.value || !isAdmin.value)
+      return;
+    const data = response.data.data || {};
+    settingsRevision.value = data.revision ?? 0;
+    assistantEnabled.value = data.assistant_enabled !== false;
+    settingsError.value = '';
+  } catch {
+    if (version !== generation || shop !== accountId.value || !isAdmin.value)
+      return;
+    settingsError.value = t('PLUGENT_TEST_CHAT.settingsError');
+  }
+}
+
+async function toggleAssistant(event) {
+  const nextValue = Boolean(event.target.checked);
+  if (!isAdmin.value || !accountId.value || savingSettings.value) return;
+  const shop = accountId.value;
+  const previous = assistantEnabled.value;
+  savingSettings.value = true;
+  settingsError.value = '';
+  assistantEnabled.value = nextValue;
+  try {
+    const response = await updateWorkspace(shop, 'settings', {
+      revision: settingsRevision.value,
+      assistant_enabled: nextValue,
+    });
+    const data = response.data.data || {};
+    settingsRevision.value = data.revision ?? settingsRevision.value + 1;
+    assistantEnabled.value = Boolean(data.assistant_enabled);
+    if (!assistantEnabled.value) reset();
+  } catch {
+    assistantEnabled.value = previous;
+    settingsError.value = t('PLUGENT_TEST_CHAT.settingsError');
+  } finally {
+    savingSettings.value = false;
+  }
+}
+
 async function loadUsage() {
   if (!isAdmin.value || !accountId.value) return;
   const shop = accountId.value;
@@ -78,6 +126,8 @@ watch(
     reset();
     usage.value = null;
     usageUnavailable.value = false;
+    settingsError.value = '';
+    loadSettings();
     loadUsage();
   },
   { immediate: true }
@@ -89,6 +139,21 @@ function currency(microBdt) {
     currency: 'BDT',
     maximumFractionDigits: 2,
   }).format(microBdt / 1_000_000);
+}
+
+function toolEvents(trace) {
+  if (!trace?.events) return [];
+  return trace.events.filter(event => event.type === 'tool_call');
+}
+
+function formatTraceEvent(event) {
+  const status = event.error ? `${event.status}: ${event.error}` : event.status;
+  const args =
+    event.arguments && typeof event.arguments === 'object'
+      ? ` · ${JSON.stringify(event.arguments)}`
+      : '';
+  const summary = event.result_summary ? ` -> ${event.result_summary}` : '';
+  return `${event.tool} (${status}) · ${event.duration_ms ?? 0}ms${args}${summary}`;
 }
 
 async function send() {
@@ -160,10 +225,6 @@ async function send() {
     }
   }
 }
-
-watch(assistantEnabled, enabled => {
-  if (!enabled) reset();
-});
 </script>
 
 <template>
@@ -251,6 +312,21 @@ watch(assistantEnabled, enabled => {
             >
               {{ turn.reply_text || t('PLUGENT_TEST_CHAT.noReply') }}
             </p>
+            <p
+              v-if="
+                turn.outcome === 'safe_fallback' &&
+                turn.reason_code &&
+                turn.reason_code !== 'customer_rate_limited'
+              "
+              role="status"
+              class="text-xs text-n-amber-11"
+            >
+              {{
+                t('PLUGENT_TEST_CHAT.fallbackNotice', {
+                  reason: turn.reason_code,
+                })
+              }}
+            </p>
             <TestChatHandoff :handoff="turn.handoff" :locale="locale" />
             <ul
               v-if="turn.cards?.length"
@@ -280,11 +356,12 @@ watch(assistantEnabled, enabled => {
               <ul v-else class="mt-2 list-none space-y-2 p-0">
                 <li
                   v-for="source in turn.sources"
-                  :key="source.id"
+                  :key="`${source.kind}-${source.id}`"
                   class="break-words"
                 >
                   {{ source.label }} · {{ t('PLUGENT_TEST_CHAT.revision') }}
-                  {{ source.revision }} · {{ source.fields_used.join(', ') }}
+                  {{ source.revision }} ·
+                  {{ (source.fields_used || []).join(', ') }}
                   <span v-if="source.kind === 'faq'">
                     {{
                       t('PLUGENT_TEST_CHAT.knowledgeReference', {
@@ -299,6 +376,40 @@ watch(assistantEnabled, enabled => {
                 </li>
               </ul>
             </details>
+            <details
+              v-if="turn.trace"
+              class="border-t border-n-weak pt-3 text-xs leading-5 text-n-slate-11"
+              data-testid="execution-trace"
+            >
+              <summary
+                class="cursor-pointer rounded py-2 font-medium text-n-slate-11 focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
+              >
+                {{ t('PLUGENT_TEST_CHAT.trace') }}
+              </summary>
+              <p class="mt-2">
+                {{
+                  t('PLUGENT_TEST_CHAT.traceSummary', {
+                    provider: turn.trace.provider || '-',
+                    model: turn.trace.model || '-',
+                    rounds: turn.trace.rounds ?? 0,
+                    tools: turn.trace.tool_calls ?? 0,
+                    ms: turn.trace.duration_ms ?? 0,
+                  })
+                }}
+              </p>
+              <p v-if="!toolEvents(turn.trace).length" class="mt-2">
+                {{ t('PLUGENT_TEST_CHAT.noToolCalls') }}
+              </p>
+              <ul v-else class="mt-2 list-none space-y-1.5 p-0">
+                <li
+                  v-for="(event, index) in toolEvents(turn.trace)"
+                  :key="`${event.tool}-${index}`"
+                  class="break-words rounded bg-n-alpha-1 px-2.5 py-1.5 font-mono text-[11px]"
+                >
+                  {{ formatTraceEvent(event) }}
+                </li>
+              </ul>
+            </details>
           </li>
         </ol>
         <form
@@ -309,12 +420,18 @@ watch(assistantEnabled, enabled => {
             class="flex min-h-11 items-center gap-3 text-sm font-medium text-n-slate-12"
           >
             <input
-              v-model="assistantEnabled"
+              :checked="assistantEnabled"
+              :disabled="savingSettings"
               type="checkbox"
               class="h-4 w-4 accent-n-brand"
+              data-testid="assistant-enabled-toggle"
+              @change="toggleAssistant"
             />
             {{ t('PLUGENT_TEST_CHAT.enableAssistant') }}
           </label>
+          <p v-if="settingsError" role="alert" class="text-sm text-n-ruby-11">
+            {{ settingsError }}
+          </p>
           <label
             v-if="assistantEnabled"
             class="grid gap-2 text-sm font-medium text-n-slate-11"
