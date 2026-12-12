@@ -1,0 +1,102 @@
+# frozen_string_literal: true
+
+class Plugent::Assistant::Tools::SearchShopKnowledge
+  Matching = Plugent::Assistant::Tools::TextMatching
+  MAX_SCAN = 100
+  DEFAULT_LIMIT = 3
+  MAX_LIMIT = 5
+
+  SCHEMA = {
+    type: 'object',
+    properties: {
+      query: { type: 'string', minLength: 1, maxLength: 160 },
+      item_id: { type: 'integer', minimum: 1 },
+      limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT }
+    },
+    required: ['query']
+  }.freeze
+
+  def call(arguments:, context:)
+    query = arguments['query'].to_s.strip
+    limit = (arguments['limit'] || DEFAULT_LIMIT).clamp(1, MAX_LIMIT)
+    item_id = arguments['item_id']
+
+    context.with_read_access do |account|
+      item = item_id ? Plugent::CatalogueItem.where(account_id: account.id, status: 'visible').find_by(id: item_id) : nil
+      entries = Plugent::KnowledgeEntry.where(account_id: account.id).published_for_reply.order(:id).limit(MAX_SCAN).to_a
+      ranked = rank_entries(entries, query, item).first(limit)
+      build_response(ranked)
+    end
+  end
+
+  private
+
+  def rank_entries(entries, query, item)
+    normalized_query = Matching.normalize(query)
+    query_tokens = Matching.tokens(query)
+    scored = entries.filter_map do |entry|
+      next unless applicable?(entry, item)
+
+      score = score_entry(entry, normalized_query, query_tokens, item)
+      [score, entry] if score.positive?
+    end
+    scored.sort_by { |score, entry| [-score, entry.id] }.map(&:last)
+  end
+
+  def applicable?(entry, item)
+    return true if entry.catalogue_item_id.nil? && entry.category.blank?
+    return false unless item
+    return true if entry.catalogue_item_id == item.id
+
+    entry.catalogue_item_id.nil? && item.category.present? &&
+      Matching.normalize(entry.category) == Matching.normalize(item.category)
+  end
+
+  def score_entry(entry, normalized_query, query_tokens, item)
+    title = Matching.normalize(entry.title)
+    body = Matching.normalize(entry.body)
+    aliases = Matching.normalize(Array(entry.aliases).join(' '))
+    haystack = [title, body, aliases, entry.kind, entry.category].compact.join(' ')
+
+    score = 0
+    score += 40 if title.include?(normalized_query) || aliases.include?(normalized_query)
+    score += 20 if body.include?(normalized_query)
+    score += token_overlap_score(title, aliases, haystack, query_tokens)
+    score += scope_bonus(entry, item) if score.positive?
+    score
+  end
+
+  def token_overlap_score(title, aliases, haystack, query_tokens)
+    query_tokens.sum do |token|
+      if title.include?(token) || aliases.include?(token)
+        12
+      elsif haystack.include?(token)
+        6
+      else
+        0
+      end
+    end
+  end
+
+  def scope_bonus(entry, item)
+    return 15 if item && entry.catalogue_item_id == item.id
+    return 8 if item && entry.category.present?
+
+    0
+  end
+
+  def build_response(entries)
+    serialized = entries.map do |entry|
+      {
+        id: entry.id, revision: entry.revision, kind: entry.kind, title: entry.title,
+        body: entry.body.to_s.truncate(800), category: entry.category,
+        catalogue_item_id: entry.catalogue_item_id, timed_offer: entry.timed_offer,
+        expires_at: entry.expires_at&.iso8601
+      }
+    end
+    sources = entries.map do |entry|
+      { id: entry.id, kind: 'faq', label: entry.title, revision: entry.revision, fields_used: %w[title body] }
+    end
+    { ok: true, data: { entries: serialized }, sources: sources }
+  end
+end

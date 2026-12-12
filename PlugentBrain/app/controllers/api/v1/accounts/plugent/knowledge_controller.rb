@@ -53,9 +53,6 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
   private
 
   def save_entry!(record)
-    text = [record.title, record.body].compact.join(' ')
-    record.private_entry = true if ::Plugent::KnowledgeText.private?(text)
-    record.timed_offer = true if ::Plugent::KnowledgeText::OFFER.match?(text)
     record.save!
   end
 

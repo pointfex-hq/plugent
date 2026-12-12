@@ -1,0 +1,45 @@
+# frozen_string_literal: true
+
+class Plugent::Assistant::Tools::BusinessTools
+  TOOL_SPECS = [
+    {
+      name: 'search_catalogue',
+      description: 'Search visible shop products and services by name, SKU, category, description, custom attributes, or variants.',
+      klass: Plugent::Assistant::Tools::SearchCatalogue
+    },
+    {
+      name: 'get_product_details',
+      description: 'Fetch details for one visible product or service by item_id or SKU (description, custom attributes, variants, price, stock).',
+      klass: Plugent::Assistant::Tools::GetProductDetails
+    },
+    {
+      name: 'search_shop_knowledge',
+      description: 'Search active public shop policies, FAQs, opening hours, showroom addresses, and published offers.',
+      klass: Plugent::Assistant::Tools::SearchShopKnowledge
+    },
+    {
+      name: 'get_delivery_fee',
+      description: 'Return configured flat or inside/outside Dhaka delivery fees; only ask for a location when zoned fees require it.',
+      klass: Plugent::Assistant::Tools::GetDeliveryFee
+    }
+  ].freeze
+
+  def self.default_registry
+    register_all(Plugent::Assistant::Agent::ToolRegistry.new)
+  end
+
+  def self.register_all(registry)
+    TOOL_SPECS.each do |spec|
+      handler = spec.fetch(:klass).new
+      registry.register(
+        name: spec.fetch(:name),
+        description: spec.fetch(:description),
+        parameters: spec.fetch(:klass)::SCHEMA,
+        read_only: true
+      ) do |arguments:, context:|
+        handler.call(arguments: arguments, context: context)
+      end
+    end
+    registry
+  end
+end
