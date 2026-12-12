@@ -6,6 +6,8 @@ const offerPattern = /\boffer\b|\bdiscount\b|\bsale ends\b|অফার|ছা�
 const numericPattern =
   /([0-9০-৯]+(?:[-/.,][0-9০-৯]+)*|(?:আগামী\s*)?(?:শুক্রবার|শনিবার|রবিবার|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার)|\b(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|একশ|দুইশ|তিনশ|চারশ|পাঁচশ|সাতশ|হাজার)/iu;
 
+export const knowledgeKinds = ['faq', 'policy', 'hours', 'delivery', 'other'];
+
 export const highlightKnowledge = line => line.split(numericPattern);
 
 export function reviewFlags(text) {
@@ -44,6 +46,8 @@ export function proposeKnowledge(text) {
 }
 
 export function knowledgeFields(entry) {
+  const payload = { ...entry };
+  delete payload.publication_status;
   const aliases =
     typeof entry.aliases === 'string'
       ? entry.aliases
@@ -52,7 +56,7 @@ export function knowledgeFields(entry) {
           .filter(Boolean)
       : entry.aliases;
   return {
-    ...entry,
+    ...payload,
     ...(aliases === undefined ? {} : { aliases }),
     expires_at: entry.expires_at
       ? new Date(entry.expires_at).toISOString()

@@ -1,5 +1,5 @@
 import { flushPromises, shallowMount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import KnowledgeIntake from './KnowledgeIntake.vue';
 import { createWorkspaceRecord } from './workspaceApi';
 
@@ -20,6 +20,9 @@ import {
 } from './knowledgeIntake';
 
 describe('knowledge intake', () => {
+  beforeEach(() => {
+    createWorkspaceRecord.mockReset();
+  });
   it('preserves the original lines beside editable proposals and highlights dates', () => {
     const rows = proposeKnowledge(
       'Offer: 20% ends 12/10\n\nHours: Open at 09:00'
@@ -60,13 +63,20 @@ describe('knowledge intake', () => {
     expect(wrapper.text()).toContain('Opening: Open at');
     await wrapper.findAll('textarea')[1].setValue('Open at 11');
     await wrapper.findAll('form')[1].trigger('submit');
+    expect(wrapper.emitted('publish')).toBeUndefined();
+    await wrapper
+      .get('select[aria-label="PLUGENT_SETUP.reviewDecision"]')
+      .setValue('publish');
+    await wrapper.findAll('form')[1].trigger('submit');
     const [payload, afterSave] = wrapper.emitted('publish')[0];
     expect(payload).toMatchObject({
       title: 'Opening',
       body: 'Open at 11',
-      active: true,
+      review_decision: 'publish',
     });
     expect(payload).not.toHaveProperty('original');
+    expect(payload).not.toHaveProperty('active');
+    expect(payload).not.toHaveProperty('private_entry');
     afterSave();
     await wrapper.vm.$nextTick();
     expect(wrapper.findAll('form')).toHaveLength(1);
@@ -94,10 +104,96 @@ describe('knowledge intake', () => {
     expect(wrapper.emitted('publish')).toBeUndefined();
   });
 
+  it('allows explicit private and inactive saves and discards unapproved drafts', async () => {
+    const wrapper = shallowMount(KnowledgeIntake, { props: { accountId: 1 } });
+    await wrapper
+      .get('textarea')
+      .setValue('Supplier ledger: 30%\nClosed schedule\nUnused note');
+    await wrapper.findAll('form')[0].trigger('submit');
+    await flushPromises();
+    const fields = wrapper.findAll(
+      'select[aria-label="PLUGENT_SETUP.reviewDecision"]'
+    );
+    await fields[0].setValue('private');
+    await fields[1].setValue('inactive');
+    await wrapper.findAll('form')[1].trigger('submit');
+    await wrapper.findAll('form')[2].trigger('submit');
+
+    const reject = wrapper
+      .findAllComponents({ name: 'Button' })
+      .filter(
+        button => button.props('label') === 'PLUGENT_SETUP.rejectProposal'
+      );
+    await reject[2].trigger('click');
+    expect(wrapper.findAll('form')).toHaveLength(3);
+    expect(
+      wrapper.emitted('publish').map(([entry]) => entry.review_decision)
+    ).toEqual(['private', 'inactive']);
+  });
+
+  it('requires acknowledgement before publishing a flagged proposal', async () => {
+    createWorkspaceRecord.mockResolvedValue({
+      data: {
+        data: [
+          {
+            ...proposeKnowledge('Price is 300')[0],
+            review_flags: ['ambiguous_amount'],
+          },
+        ],
+        meta: { manual_fallback: true },
+      },
+    });
+    const wrapper = shallowMount(KnowledgeIntake, { props: { accountId: 1 } });
+    await wrapper.get('textarea').setValue('Price is 300');
+    await wrapper.findAll('form')[0].trigger('submit');
+    await flushPromises();
+
+    await wrapper
+      .get('select[aria-label="PLUGENT_SETUP.reviewDecision"]')
+      .setValue('publish');
+    await wrapper.findAll('form')[1].trigger('submit');
+    expect(wrapper.emitted('publish')).toBeUndefined();
+    const checkbox = wrapper.get('input[name="review-acknowledged"]');
+    await checkbox.setValue(true);
+    await wrapper.findAll('textarea')[1].setValue('Price is 350');
+    expect(checkbox.element.checked).toBe(false);
+    await checkbox.setValue(true);
+    await wrapper.findAll('form')[1].trigger('submit');
+    expect(wrapper.emitted('publish')[0][0]).toMatchObject({
+      review_decision: 'publish',
+      body: 'Price is 350',
+    });
+  });
+
+  it('discards pending suggestions when the shop changes', async () => {
+    let resolve;
+    createWorkspaceRecord.mockImplementationOnce(
+      () =>
+        new Promise(done => {
+          resolve = done;
+        })
+    );
+    const wrapper = shallowMount(KnowledgeIntake, { props: { accountId: 1 } });
+    await wrapper.get('textarea').setValue('Alpha offers Sunday collection');
+    await wrapper.findAll('form')[0].trigger('submit');
+    await wrapper.setProps({ accountId: 2 });
+    resolve({
+      data: {
+        data: proposeKnowledge('Alpha offers Sunday collection'),
+        meta: { manual_fallback: true },
+      },
+    });
+    await flushPromises();
+    expect(wrapper.get('textarea').element.value).toBe('');
+    expect(wrapper.findAll('form')).toHaveLength(1);
+    expect(wrapper.emitted('publish')).toBeUndefined();
+  });
+
   it('normalizes optional publishing fields without a provider', () => {
     expect(
       knowledgeFields({
         category: ' shirts ',
+        publication_status: 'published',
         catalogue_item_id: '',
         expires_at: '',
       })

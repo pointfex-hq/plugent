@@ -25,6 +25,14 @@ class Plugent::KnowledgeEntry < ApplicationRecord
     where(active: true, private_entry: false).where(arel_table[:expires_at].eq(nil).or(arel_table[:expires_at].gt(Time.current)))
   }
 
+  def publication_status
+    return 'private' if private_entry?
+    return 'inactive' unless active?
+    return 'expired' if expires_at && expires_at <= Time.current
+
+    'published'
+  end
+
   def self.applicable_to(item)
     shop_wide = where(catalogue_item_id: nil, category: nil)
     return shop_wide unless item

@@ -3,6 +3,11 @@
 class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Plugent::BaseController
   FIELDS = %w[kind title body active private_entry timed_offer expires_at category catalogue_item_id aliases].freeze
   PAGE_SIZE = 50
+  REVIEW_DECISIONS = {
+    'publish' => { 'active' => true, 'private_entry' => false }.freeze,
+    'private' => { 'active' => false, 'private_entry' => true }.freeze,
+    'inactive' => { 'active' => false }.freeze
+  }.freeze
 
   def index
     cursor = params[:cursor]
@@ -27,7 +32,7 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
   end
 
   def create
-    attributes = validate_fields!(request_body(*FIELDS))
+    attributes = create_attributes(request_body(*FIELDS, 'review_decision'))
     data = with_shop(write: true) do |account|
       record = ::Plugent::KnowledgeEntry.new(attributes.merge('account_id' => account.id))
       save_entry!(record, attributes)
@@ -51,6 +56,16 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
   end
 
   private
+
+  def create_attributes(body)
+    attributes = validate_fields!(body.except('review_decision'))
+    return attributes unless body.key?('review_decision')
+
+    flags = REVIEW_DECISIONS[body['review_decision']]
+    invalid!('review_decision') unless flags && !attributes.keys.intersect?(%w[active private_entry])
+
+    attributes.merge(flags)
+  end
 
   def save_entry!(record, attributes)
     text = [record.title, record.body].compact.join(' ')
@@ -97,6 +112,6 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
   end
 
   def serialize(record)
-    record.slice(:id, :revision, *FIELDS)
+    record.slice(:id, :revision, *FIELDS).merge(publication_status: record.publication_status)
   end
 end

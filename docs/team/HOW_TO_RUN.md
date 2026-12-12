@@ -81,6 +81,17 @@ For real-worker Phase 2.2 verification outside `ActiveJob::TestAdapter`, load `d
 5. Check the Test Chat usage panel (`GET test_chat/usage`) to confirm `model_reserved_micro_bdt` reflects live usage.
 6. Record the exact commit SHA, provider/model, per-case pass/fail verdicts and Bangla/Banglish naturalness notes. The fixture status remains prepared until its cases have recorded outcomes. The opt-in Groq smoke exercises a separate synthetic Owner Test Chat request and its usage endpoint.
 
+## Verify owner-reviewed seller notes
+
+Use an isolated PostgreSQL test database and Redis. The publication request spec switches to a restricted test role for owner writes and assistant reads. From `PlugentBrain`, run the following commands.
+
+```bash
+bundle exec rspec spec/requests/api/v1/accounts/plugent/knowledge_publication_spec.rb spec/services/plugent/knowledge_drafts_spec.rb spec/services/plugent/assistant/tools/business_tools_spec.rb
+pnpm exec vitest run app/javascript/dashboard/routes/dashboard/plugent/knowledgeIntake.spec.js
+```
+
+The fictional Shop Alpha owner submits a receipt policy, a supplier note and an unused note. Suggestions produce zero knowledge writes. After the owner reviews and publishes the edited receipt text, the restricted tool returns that text and its revision for Alpha. Shop Beta gets no result. The checks also cover private, inactive and expired entries, product scope, stale revisions, unpublishing, provider screening, and account switching. [Publication contract](../../plan/10-phase-1-system-design.md#phase-23-owner-review-of-seller-notes)
+
 ## Ordinary text review
 
 Use a separate synthetic database and Redis instance with the restricted runtime grants. Seed two fictional Owners and a Staff member as required by the [probe](../../PlugentBrain/script/plugent_p203_probe.rb). Run from the repository root with `$runner` set to your isolated Rails container name. Use a scratch directory outside the repository, with provider credentials cleared.

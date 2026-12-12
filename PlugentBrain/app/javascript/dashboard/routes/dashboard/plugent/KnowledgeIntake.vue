@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
 import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { usePlugentLocale } from './usePlugentLocale';
@@ -7,6 +7,7 @@ import { workspaceFieldClass } from './workspaceStyles';
 import {
   catalogueConflict,
   highlightKnowledge,
+  knowledgeKinds,
   proposeKnowledge,
   reviewFlags,
 } from './knowledgeIntake';
@@ -22,58 +23,146 @@ const proposals = ref([]);
 const catalogue = ref({});
 const suggesting = ref(false);
 const usedManualFallback = ref(false);
+const suggestionError = ref('');
+const decisions = {
+  publish: 'PLUGENT_SETUP.reviewPublish',
+  private: 'PLUGENT_SETUP.reviewSavePrivate',
+  inactive: 'PLUGENT_SETUP.reviewSaveInactive',
+};
+let generation = 0;
+
+function resetReview() {
+  generation += 1;
+  pasted.value = '';
+  proposals.value = [];
+  catalogue.value = {};
+  suggesting.value = false;
+  usedManualFallback.value = false;
+  suggestionError.value = '';
+}
+
+watch(() => props.accountId, resetReview, { flush: 'sync' });
+onBeforeUnmount(() => {
+  generation += 1;
+});
+
 async function checkCatalogue(id) {
   if (!id) return;
+  const request = generation;
   try {
     const { data } = await getWorkspace(props.accountId, `catalogue/${id}`);
-    catalogue.value[id] = data.data;
+    if (request === generation) catalogue.value[id] = data.data;
   } catch {
-    catalogue.value[id] = null;
+    if (request === generation) catalogue.value[id] = null;
   }
 }
+
+function populate(rows) {
+  catalogue.value = {};
+  proposals.value = rows.map((row, index) => ({
+    ...row,
+    index,
+    kind: row.kind || 'other',
+    aliases: (row.aliases || []).join(', '),
+    decision: '',
+    reviewed: false,
+  }));
+  proposals.value.forEach(row => checkCatalogue(row.catalogue_item_id));
+}
+
 async function suggest(manual = false) {
   const source = pasted.value;
+  if (props.working || suggesting.value || !source.trim()) return;
+
+  generation += 1;
+  const request = generation;
+  const current = () => request === generation && source === pasted.value;
   suggesting.value = true;
   usedManualFallback.value = false;
+  suggestionError.value = '';
   try {
     const { data } = await createWorkspaceRecord(
       props.accountId,
       'knowledge/suggestions',
       manual ? { body: source, manual: true } : { body: source }
     );
-    if (source !== pasted.value) return;
+    if (!current()) return;
     usedManualFallback.value = data.meta.manual_fallback;
-    proposals.value = data.data.map((row, index) => ({
-      ...row,
-      index,
-      reviewed: false,
-    }));
-    proposals.value.forEach(row => checkCatalogue(row.catalogue_item_id));
-  } catch {
-    if (source !== pasted.value) return;
-    proposals.value = proposeKnowledge(source);
+    populate(data.data);
+  } catch (error) {
+    if (!current()) return;
+    const status = error.response?.status;
+    if (status >= 400 && status < 500) {
+      suggestionError.value =
+        error.response?.data?.error?.message ||
+        t('PLUGENT_SETUP.requestFailed');
+      return;
+    }
+    populate(proposeKnowledge(source));
     usedManualFallback.value = true;
   } finally {
-    suggesting.value = false;
+    if (request === generation) suggesting.value = false;
   }
 }
+
 const remove = index => {
   proposals.value = proposals.value.filter(row => row.index !== index);
 };
 
-function publish(row) {
-  const {
-    index,
-    original,
-    review_flags: flags,
-    scope_hint: scope,
-    reviewed,
-    ...entry
-  } = row;
-  if (flags?.length && !reviewed) return;
-  emit('publish', { kind: 'other', ...entry, active: true }, () =>
-    remove(index)
+const draftFlags = row => reviewFlags(`${row.title}\n${row.body}`);
+
+function requiresReview(row) {
+  if (row.review_flags?.length) return true;
+  const flags = draftFlags(row);
+  return (
+    flags.catalogueClaim ||
+    (row.decision === 'publish' && (row.private_entry || flags.likelyPrivate))
   );
+}
+
+const canSave = row =>
+  !props.working &&
+  !suggesting.value &&
+  row.decision &&
+  (!requiresReview(row) || row.reviewed);
+
+function publicationEffect(row) {
+  if (row.decision === 'private')
+    return t('PLUGENT_SETUP.knowledgeSavedPrivate');
+  if (row.decision === 'inactive')
+    return t('PLUGENT_SETUP.knowledgeSavedInactive');
+  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now())
+    return t('PLUGENT_SETUP.knowledgeExpired');
+  return t('PLUGENT_SETUP.reviewPublishEffect');
+}
+
+function saveReviewed(row) {
+  if (!canSave(row)) return;
+  const request = generation;
+  const {
+    kind,
+    title,
+    body,
+    expires_at,
+    timed_offer,
+    category,
+    catalogue_item_id,
+    aliases,
+  } = row;
+  const entry = {
+    kind,
+    title,
+    body,
+    expires_at,
+    timed_offer,
+    category,
+    catalogue_item_id,
+    aliases,
+    review_decision: row.decision,
+  };
+  emit('publish', entry, () => {
+    if (request === generation) remove(row.index);
+  });
 }
 </script>
 
@@ -104,6 +193,7 @@ function publish(row) {
         :label="t('PLUGENT_SETUP.suggestDrafts')"
         @click="suggest()"
       />
+      <p v-if="suggestionError" role="alert">{{ suggestionError }}</p>
       <p v-if="usedManualFallback" role="status">
         {{ t('PLUGENT_SETUP.suggestionFallback') }}
       </p>
@@ -112,7 +202,12 @@ function publish(row) {
       v-for="row in proposals"
       :key="row.index"
       class="grid gap-3 rounded-lg border border-n-weak p-3 md:grid-cols-2"
-      @submit.prevent="publish(row)"
+      @submit.prevent="saveReviewed(row)"
+      @input="
+        event => {
+          if (event.target.name !== 'review-acknowledged') row.reviewed = false;
+        }
+      "
     >
       <div class="space-y-2 break-words">
         <h4 class="font-medium">{{ t('PLUGENT_SETUP.originalLine') }}</h4>
@@ -141,7 +236,7 @@ function publish(row) {
           </li>
         </ul>
         <p
-          v-if="row.private_entry || reviewFlags(row.body).likelyPrivate"
+          v-if="row.private_entry || draftFlags(row).likelyPrivate"
           class="text-sm text-n-slate-11"
         >
           {{ t('PLUGENT_SETUP.privateWarning') }}
@@ -153,13 +248,21 @@ function publish(row) {
           {{ t('PLUGENT_SETUP.catalogueMismatch') }}
         </p>
         <p
-          v-else-if="reviewFlags(row.body).catalogueClaim"
+          v-else-if="draftFlags(row).catalogueClaim"
           class="text-sm text-n-slate-11"
         >
           {{ t('PLUGENT_SETUP.catalogueWarning') }}
         </p>
       </div>
       <div class="grid gap-2">
+        <label class="grid gap-2 text-sm font-medium text-n-slate-11">
+          {{ t('PLUGENT_SETUP.entryKind') }}
+          <select v-model="row.kind" :class="workspaceFieldClass">
+            <option v-for="kind in knowledgeKinds" :key="kind" :value="kind">
+              {{ t(`PLUGENT_SETUP.${kind === 'other' ? 'otherEntry' : kind}`) }}
+            </option>
+          </select>
+        </label>
         <label class="grid gap-2 text-sm font-medium text-n-slate-11">
           {{ t('PLUGENT_SETUP.entryTitle') }}
           <input
@@ -177,14 +280,6 @@ function publish(row) {
             maxlength="8000"
             required
           />
-        </label>
-        <label class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12">
-          <input
-            v-model="row.private_entry"
-            type="checkbox"
-            class="h-4 w-4 shrink-0 accent-n-brand"
-          />
-          {{ t('PLUGENT_SETUP.privateEntry') }}
         </label>
         <label class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12">
           <input
@@ -220,12 +315,44 @@ function publish(row) {
             @change="checkCatalogue(row.catalogue_item_id)"
           />
         </label>
+        <label class="grid gap-2 text-sm font-medium text-n-slate-11">
+          {{ t('PLUGENT_SETUP.knowledgeAliases') }}
+          <input
+            v-model="row.aliases"
+            :class="workspaceFieldClass"
+            maxlength="640"
+          />
+        </label>
+        <label class="grid gap-2 text-sm font-medium text-n-slate-11">
+          {{ t('PLUGENT_SETUP.reviewDecision') }}
+          <select
+            v-model="row.decision"
+            :aria-label="t('PLUGENT_SETUP.reviewDecision')"
+            :class="workspaceFieldClass"
+            required
+          >
+            <option value="" disabled>
+              {{ t('PLUGENT_SETUP.chooseReviewDecision') }}
+            </option>
+            <option
+              v-for="(label, decision) in decisions"
+              :key="decision"
+              :value="decision"
+            >
+              {{ t(label) }}
+            </option>
+          </select>
+        </label>
+        <p v-if="row.decision" class="text-sm text-n-slate-11">
+          {{ publicationEffect(row) }}
+        </p>
         <label
-          v-if="row.review_flags?.length"
+          v-if="requiresReview(row)"
           class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12"
         >
           <input
             v-model="row.reviewed"
+            name="review-acknowledged"
             type="checkbox"
             class="h-4 w-4 shrink-0 accent-n-brand"
             required
@@ -235,10 +362,8 @@ function publish(row) {
         <div class="flex flex-wrap gap-2">
           <Button
             type="submit"
-            :disabled="
-              working || (row.review_flags?.length > 0 && !row.reviewed)
-            "
-            :label="t('PLUGENT_SETUP.approvePublish')"
+            :disabled="!canSave(row)"
+            :label="t(decisions[row.decision] || 'PLUGENT_SETUP.saveEntry')"
           />
           <Button
             type="button"
