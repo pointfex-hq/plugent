@@ -16,6 +16,30 @@ docker compose @c ps
 docker compose @c logs --tail 80 rails sidekiq
 ```
 
+## Phase 2.1 Agentic Test Chat & verification
+
+Configure the LLM provider server-side (never expose keys to the browser or commit `.env`):
+
+- **Groq (initial free-tier prototype):** `PLUGENT_LLM_PROVIDER=groq`, `GROQ_API_KEY=...`, `PLUGENT_GROQ_MODEL=openai/gpt-oss-20b` (optional `PLUGENT_GROQ_BASE_URL`).
+- **Gemini:** `PLUGENT_LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...`, `PLUGENT_GEMINI_MODEL=gemini-2.5-flash`.
+- **Optional local OpenAI-compatible endpoint (e.g., Ollama):** `PLUGENT_LLM_PROVIDER=openai_compatible`, `PLUGENT_OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:11434/v1`, `PLUGENT_OPENAI_COMPATIBLE_MODEL=qwen3:8b`.
+- **Optional fallback & bounds:** `PLUGENT_LLM_FALLBACK_PROVIDER`, `PLUGENT_LLM_TIMEOUT_SECONDS`, `PLUGENT_LLM_MAX_OUTPUT_TOKENS`, `PLUGENT_AGENT_MAX_ROUNDS`, `PLUGENT_AGENT_MAX_TOOL_CALLS`, `PLUGENT_AGENT_TURN_TIMEOUT_SECONDS`.
+
+For non-superuser PostgreSQL runtime setup outside Gate 1 Compose, initialize the restricted role with `PlugentBrain/docker/postgres/init-plugent-runtime.sh`, run `bundle exec rails db:migrate` as the migrator role, and apply `PlugentBrain/db/plugent/runtime_grants.sql` (`psql -v ON_ERROR_STOP=1 -v runtime_role=plugent_runtime -U plugent_migrator -d <db> -f PlugentBrain/db/plugent/runtime_grants.sql`).
+
+Run Phase 2.1 verification suites from `PlugentBrain`:
+
+```sh
+bundle exec rspec spec/db/plugent_schema_foundation_spec.rb spec/services/plugent spec/jobs/plugent/preview_turn_job_spec.rb
+pnpm exec vitest run app/javascript/dashboard/routes/dashboard/plugent/TestChat.spec.js app/javascript/dashboard/routes/dashboard/plugent/Catalogue.spec.js app/javascript/dashboard/routes/dashboard/plugent/knowledgeIntake.spec.js app/javascript/dashboard/routes/dashboard/plugent/previewPolling.spec.js
+```
+
+Opt-in live Groq smoke test (never required for normal CI; requires private `GROQ_API_KEY` and `PLUGENT_GROQ_MODEL`):
+
+```sh
+PLUGENT_RUN_LIVE_GROQ_SMOKE=true PLUGENT_LLM_PROVIDER=groq bundle exec rspec spec/services/plugent/assistant/live_groq_smoke_spec.rb
+```
+
 ## Ordinary text review
 
 Use a separate synthetic database and Redis instance with the restricted runtime grants. Seed two fictional Owners and a Staff member as required by the [probe](../../PlugentBrain/script/plugent_p203_probe.rb). Run from the repository root with `$runner` set to your isolated Rails container name. Use a scratch directory outside the repository, with provider credentials cleared.
