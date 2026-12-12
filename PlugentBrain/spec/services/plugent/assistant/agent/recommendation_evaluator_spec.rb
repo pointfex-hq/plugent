@@ -100,16 +100,19 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
     expect(Plugent::Assistant::Agent::SessionContext.resolve_language('বাংলায় বলুন', nil, { 'language' => 'en' })).to eq('bn')
   end
 
-  it 'enforces the same hard budget for plain, comma-formatted, and Bengali-digit limits', :aggregate_failures do
+  it 'enforces the same hard budget for plain, comma-formatted, Bengali-digit, and k-shorthand limits', :aggregate_failures do
     over_item = { id: 40, revision: 1, name: 'Classic Panjabi', price_mode: 'fixed', price_bdt: '1800.00',
                   stock_state: 'in_stock', custom_fields: { 'material' => 'Cotton' }, variants: [] }
     fit_item = { id: 41, revision: 1, name: 'Budget Panjabi', price_mode: 'fixed', price_bdt: '1400.00',
                  stock_state: 'in_stock', custom_fields: { 'material' => 'Cotton' }, variants: [] }
 
     ['Recommend a panjabi under 1500', 'Recommend a panjabi under 1,500', 'Recommend a panjabi under ১,৫০০',
-     '১,৫০০ টাকার মধ্যে ভালো পাঞ্জাবি সাজেস্ট করুন', '1,500 er moddhe panjabi suggest korun'].each do |prompt|
+     'Recommend a panjabi under 1.5k BDT', 'Recommend a panjabi under 1.5k', 'Recommend a panjabi under ১.৫k',
+     '১,৫০০ টাকার মধ্যে ভালো পাঞ্জাবি সাজেস্ট করুন', '১.৫k টাকার মধ্যে পাঞ্জাবি সাজেস্ট করুন',
+     '1,500 er moddhe panjabi suggest korun', '1.5k er moddhe panjabi suggest korun'].each do |prompt|
       evaluator = described_class.new(prompt, language: 'en')
       expect(evaluator.budget_bdt).to eq(BigDecimal(1500))
+      expect(evaluator).not_to be_budget_unclear
 
       turn = build_turn(prompt, language: 'en')
       over_claims = turn.evidence.attach('get_product_details', details_for(over_item), account_id: 17, byte_limit: 4096).fetch(:claims, [])
@@ -120,5 +123,69 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
       expect(rec).not_to be_nil
       expect(render_raw(turn, "GROUNDED: #{rec['ref']}")[:reply_text]).to include('Budget Panjabi', '৳1400.00', 'within your ৳1500 budget')
     end
+  end
+
+  it 'never turns an unparseable or ambiguous budget into unlimited and asks for budget confirmation', :aggregate_failures do
+    fit_item = { id: 41, revision: 1, name: 'Budget Panjabi', price_mode: 'fixed', price_bdt: '1400.00',
+                 stock_state: 'in_stock', custom_fields: { 'material' => 'Cotton' }, variants: [] }
+
+    ['Recommend a panjabi under 1.5k-2k BDT', 'Recommend a panjabi under 1.5kish BDT',
+     'Recommend a panjabi under 1,50 BDT', 'Recommend a panjabi under 1.5m BDT',
+     'Recommend a panjabi under fifteen hundred', 'Recommend a panjabi under der hajar taka',
+     'Recommend something within my budget'].each do |prompt|
+      evaluator = described_class.new(prompt, language: 'en')
+      expect(evaluator.budget_bdt).to be_nil
+      expect(evaluator).to be_budget_unclear
+      expect(evaluator.eligible_fit?(fit_item, fit_item)).to be(false)
+
+      turn = build_turn(prompt, language: 'en')
+      enriched = turn.evidence.attach('get_product_details', details_for(fit_item), account_id: 17, byte_limit: 4096)
+      expect(enriched[:budget_clarification_required]).to be(true)
+      expect(enriched.fetch(:claims, []).pluck('kind')).not_to include('recommendation')
+      expect(render_raw(turn, 'CLARIFY: budget')).to include(outcome: 'clarify', reason_code: 'clarify_budget', sources: [])
+      expect(render_raw(turn, 'UNAVAILABLE')).to include(outcome: 'clarify', reason_code: 'clarify_budget', sources: [])
+    end
+  end
+
+  it 'uses variant-specific prices and hard size/availability constraints for budget recommendations', :aggregate_failures do
+    turn = build_turn('Recommend a Black L panjabi under 1.5k BDT', language: 'en')
+    over_variant_item = {
+      id: 50, revision: 1, name: 'Studio Panjabi', price_mode: 'fixed', price_bdt: '1400.00',
+      stock_state: 'in_stock', custom_fields: { 'material' => 'Cotton' },
+      variants: [
+        { id: 501, catalogue_item_id: 50, revision: 1, options: { 'colour' => 'Black', 'size' => 'L' },
+          price_bdt: '1800.00', effective_price_bdt: '1800.00', stock_state: 'in_stock' },
+        { id: 502, catalogue_item_id: 50, revision: 1, options: { 'colour' => 'White', 'size' => 'L' },
+          price_bdt: '1350.00', effective_price_bdt: '1350.00', stock_state: 'in_stock' }
+      ]
+    }
+    fit_variant_item = {
+      id: 51, revision: 1, name: 'Daily Panjabi', price_mode: 'fixed', price_bdt: '1800.00',
+      stock_state: 'in_stock', custom_fields: { 'material' => 'Cotton' },
+      variants: [
+        { id: 511, catalogue_item_id: 51, revision: 1, options: { 'colour' => 'Black', 'size' => 'L' },
+          price_bdt: '1400.00', effective_price_bdt: '1400.00', stock_state: 'in_stock' },
+        { id: 512, catalogue_item_id: 51, revision: 1, options: { 'colour' => 'Black', 'size' => 'M' },
+          price_bdt: '1300.00', effective_price_bdt: '1300.00', stock_state: 'in_stock' }
+      ]
+    }
+    oos_variant_item = {
+      id: 52, revision: 1, name: 'Out Panjabi', price_mode: 'fixed', price_bdt: '1400.00',
+      stock_state: 'in_stock', custom_fields: {},
+      variants: [
+        { id: 521, catalogue_item_id: 52, revision: 1, options: { 'colour' => 'Black', 'size' => 'L' },
+          price_bdt: '1400.00', effective_price_bdt: '1400.00', stock_state: 'out_of_stock' }
+      ]
+    }
+
+    over_claims = turn.evidence.attach('get_product_details', details_for(over_variant_item), account_id: 17, byte_limit: 4096).fetch(:claims, [])
+    fit_claims = turn.evidence.attach('get_product_details', details_for(fit_variant_item), account_id: 17, byte_limit: 4096).fetch(:claims, [])
+    oos_claims = turn.evidence.attach('get_product_details', details_for(oos_variant_item), account_id: 17, byte_limit: 4096).fetch(:claims, [])
+
+    expect(over_claims.pluck('kind')).not_to include('recommendation')
+    expect(oos_claims.pluck('kind')).not_to include('recommendation')
+    rec = fit_claims.find { |claim| claim['kind'] == 'recommendation' }
+    expect(rec).to include('id' => 511, 'item_id' => 51)
+    expect(render_raw(turn, "GROUNDED: #{rec['ref']}")[:reply_text]).to include('Daily Panjabi Black L size', '৳1400.00', 'within your ৳1500 budget')
   end
 end

@@ -26,6 +26,8 @@ class Plugent::Assistant::Agent::TurnEvidence
 
   def observed_records = @observed.transform_values(&:dup)
 
+  def budget_unclear? = @recommender.budget_unclear?
+
   def attach(tool, payload, account_id:, byte_limit:)
     return payload unless authorized_payload?(payload, account_id)
 
@@ -48,6 +50,7 @@ class Plugent::Assistant::Agent::TurnEvidence
 
   def store_candidates(payload, candidates, byte_limit)
     enriched = payload.merge(claims: candidates.map(&:claim))
+    enriched = enriched.merge(budget_clarification_required: true) if @recommender.budget_unclear?
     return { ok: false, error: 'tool_result_too_large' } if JSON.generate(enriched).bytesize > byte_limit
 
     candidates.each { |fact| remember(fact) }
@@ -67,12 +70,8 @@ class Plugent::Assistant::Agent::TurnEvidence
   def current_read?(fact) = fact.sources.all? { |record| @revisions[record.values_at(:kind, :id)] == record[:revision] }
 
   def candidates_for(tool, payload)
-    case tool
-    when 'get_product_details' then product_facts(payload)
-    when 'get_delivery_fee' then fee_facts(payload)
-    when 'search_shop_knowledge' then policy_facts(payload)
-    else []
-    end
+    { 'get_product_details' => -> { product_facts(payload) }, 'get_delivery_fee' => -> { fee_facts(payload) },
+      'search_shop_knowledge' => -> { policy_facts(payload) } }.fetch(tool, -> { [] }).call
   end
 
   def source(record, kind, label, field)
@@ -160,9 +159,9 @@ class Plugent::Assistant::Agent::TurnEvidence
   def recommendation_fact(item, record, label, kind)
     return unless @recommender.eligible_fit?(item, record)
 
-    sources = (kind == 'variant' ? [parent_price_source(item, record)] : []) +
-              [source(record, kind, label, 'price_bdt'), source(record, kind, label, 'stock_state')]
+    sources = kind == 'variant' ? [parent_price_source(item, record)] : []
     sources << source(item, 'catalogue_item', item[:name], 'material') if item.dig(:custom_fields, 'material').present?
+    sources.push(source(record, kind, label, 'price_bdt'), source(record, kind, label, 'stock_state'))
     fact('recommendation', @recommender.fit_text(item, record, label), sources)
   end
 
@@ -191,9 +190,7 @@ class Plugent::Assistant::Agent::TurnEvidence
     source(item, 'catalogue_item', item[:name], variant[:price_bdt].present? ? 'name' : fallback)
   end
 
-  def matching_source(payload, record, kind)
-    Array(payload[:sources]).find { |s| s[:kind] == kind && s[:id] == record[:id] && s[:revision] == record[:revision] }
-  end
+  def matching_source(read, rec, kind) = Array(read[:sources]).find { |s| s.values_at(:kind, :id, :revision) == [kind, rec[:id], rec[:revision]] }
 
   def fee_facts(payload)
     data = payload.fetch(:data)
@@ -206,14 +203,11 @@ class Plugent::Assistant::Agent::TurnEvidence
           [source(setting, 'business_setting', 'Delivery settings', field)])].compact
   end
 
-  def resolved_zone?(data)
-    data[:mode] == 'flat' ? data[:zone].nil? : (data[:mode] == 'zoned' && %w[inside_dhaka outside_dhaka].include?(data[:zone]))
-  end
+  def resolved_zone?(data) = data[:mode] == 'flat' ? data[:zone].nil? : %w[inside_dhaka outside_dhaka].include?(data[:zone]) && data[:mode] == 'zoned'
 
   def policy_facts(payload)
-    data = payload.fetch(:data)
-    @policies << :ambiguous if data[:ambiguous]
-    Array(data[:entries]).filter_map { |entry| build_policy_fact(payload, entry) }
+    @policies << :ambiguous if payload.dig(:data, :ambiguous)
+    Array(payload.dig(:data, :entries)).filter_map { |entry| build_policy_fact(payload, entry) }
   end
 
   def build_policy_fact(payload, entry)
