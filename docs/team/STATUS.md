@@ -47,22 +47,20 @@ The owner approved the phase allocation in the [architecture roadmap](ARCHITECTU
 
 | Capability | Implementation and evidence |
 |---|---|
-| #16 seller claims | Implemented on [PR #20](https://github.com/pointfex-hq/plugent/pull/20), updated with review fixes and awaiting review. Scripted tests verified multilingual direct chat (`কেমন আছেন?`, `"How do bees make honey?"`, greetings), normalized `color`/`colour` variant filtering, an exact ৳1900.00 variant price plus ৳60 fee under RLS, used sources and rejection of unsupported commitments. |
-| Live Groq completion | Verified on `openai/gpt-oss-20b` via the opt-in Owner Test Chat smoke (`1/1` passed) and full Plugent RSpec run with live smoke enabled (`179/179` passed, 0 failed, 0 skipped). Switching the terminal prompt to plain-text directives resolved the Harmony JSON-channel empty-content failure without changing provider, model or admission checks. |
-| #17 accepted context and final fact refresh | Blocked by #16 and the open [#15 checkpoint](https://github.com/pointfex-hq/plugent/issues/15). Phase 2.1 text history is available. Accepted selection and a final database re-read are pending. |
-| #18 multilingual recommendations | Planned, blocked by #16 and #17. #16 supplies a narrow single-material match. Multi-candidate fit, corrections and language continuity await implementation. |
-| #19 integrated MVP evaluation | Pending #16–#18, owner-approved evaluation configuration and a named fluent reviewer. The single-turn smoke uses the Rails test job adapter. A two-shop browser/worker flow and per-language human scores remain outstanding. |
+| #16 seller claims | Implemented and verified on [PR #20](https://github.com/pointfex-hq/plugent/pull/20) (`scoobydoosifat/phase-2-2-01` at `a17d3ec`). All 3 review findings fixed: normalized `color`/`colour` variant filtering, multilingual direct chat (`কেমন আছেন?`, `"How do bees make honey?"`), and plain-text terminal directives fixing live Groq `openai/gpt-oss-20b`. |
+| #17 accepted context and final fact refresh | Implemented on Draft [PR #21](https://github.com/pointfex-hq/plugent/pull/21) (`scoobydoosifat/phase-2-2-02` at `792dae3`). Adds `SessionContext`, `EvidenceRechecker` (mid-turn DB/expiry revalidation), versioned `ConversationMemory`, and atomic Redis `COMPLETE_AND_COMMIT` seam. **Pending #15 checkpoint sign-off and Member C review before merge.** |
+| #18 multilingual recommendations | Implemented on Draft [PR #22](https://github.com/pointfex-hq/plugent/pull/22) (`scoobydoosifat/phase-2-2-03` at `c74bcbe`). Adds `RecommendationEvaluator` (hard budget/stock/fixed-price constraints, <=3 candidate comparisons, price-difference honesty), `CLARIFY: preference`, mixed-script SKUs (`PNJ-204-এর blak L`), terse Banglish continuity, and explicit English/Bangla switches. |
+| #19 integrated MVP evaluation | Automated two-shop authenticated Owner Test Chat integration spec and fresh unseen fixture (`docs/P2_2_AGENT_FRESH_EVAL.json`, separate from `P2_1_AGENT_FRESH_EVAL.json`) implemented on `scoobydoosifat/phase-2-2-04`. **Human fluent-reviewer naturalness gate (`>=80%` scoring `>=4/5` across `en`/`bn`/`banglish`/`mixed`) remains `pending` until a named reviewer records scores.** |
+| Live Groq completion | Verified on `openai/gpt-oss-20b`: standalone `live_groq_smoke_spec.rb` passed `1/1`, and the integrated 30-file Plugent RSpec suite with `PLUGENT_RUN_LIVE_GROQ_SMOKE=true` passed **191/191** (0 failed, 0 skipped). |
 
-#### Verification on the #16 branch
+#### Verification on the integrated Phase 2.2 candidate
 
-All runs used synthetic shops. After addressing the three PR #20 review findings (normalized `color`/`colour` variant filtering, multilingual general-conversation admission without hardcoded topic/vocabulary whitelists, and plain-text terminal directives to prevent Groq `openai/gpt-oss-20b` from routing JSON into its hidden Harmony commentary channel):
+All runs used synthetic shops on PostgreSQL 16 + pgvector and isolated Redis (Ruby 3.4.13):
 
-- Focused Plugent agent specs (4 files): **41 passed, 0 failed, 0 skipped**.
-- Ordinary full Plugent RSpec suite (28 files): **178 passed, 0 failed, 1 opt-in live smoke skipped** (`179 examples, 0 failures, 1 pending`).
-- Full Plugent RSpec suite with `PLUGENT_RUN_LIVE_GROQ_SMOKE=true` on `openai/gpt-oss-20b` (28 files): **179 passed, 0 failed, 0 skipped** (including the Owner Test Chat price `1750` and material `100% Cotton` smoke and usage reservation check).
-- Changed-file RuboCop (11 Ruby files): **0 offenses**.
+- Integrated full Plugent RSpec suite with `PLUGENT_RUN_LIVE_GROQ_SMOKE=true` on `openai/gpt-oss-20b` (30 files): **191 passed, 0 failed, 0 skipped** (11.1s).
 - Frontend Vitest (4 files): **17 passed, 0 failed, 0 skipped**.
-- Rails eager loading (`zeitwerk:check`) and `db:abort_if_pending_migrations`: **passed**. [Commands, configuration and test scope](HOW_TO_RUN.md#verify-the-phase-22-evidence-path)
+- Changed-file RuboCop across Phase 2.2 Ruby files: **0 offenses**.
+- Rails eager loading (`zeitwerk:check`), `db:abort_if_pending_migrations`, and `git diff origin/dev...HEAD --check`: **passed**. [Commands, configuration and test scope](HOW_TO_RUN.md#verify-the-phase-22-evidence-path)
 
 The Phase 2.2 evaluation is pending. Its approved gate requires zero foreign/private-data disclosures, zero invented critical business facts or commitments, and at least 80% of human-reviewed conversations scoring 4/5 or higher for naturalness. Record the reviewer and results separately for English, Bangla, Banglish, and mixed-language conversations. Use synthetic data and an approved Groq configuration for the live review.
 

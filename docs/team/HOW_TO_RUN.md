@@ -53,10 +53,9 @@ From a Git checkout, run the following in `PlugentBrain`. Use a disposable Postg
 bundle exec rails db:schema:load
 bundle exec rails db:abort_if_pending_migrations
 bundle exec rails zeitwerk:check
-bundle exec rspec spec/services/plugent/assistant/{agent/terminal_plan,agent/orchestrator,agent_runtime,agent_e2e}_spec.rb
-# RUN_DIR is a scratch directory shared with the test runner
-git ls-files 'spec/*plugent*_spec.rb' > "$RUN_DIR/specs"
-PLUGENT_RUN_LIVE_GROQ_SMOKE=true bundle exec rspec $(cat "$RUN_DIR/specs") --format documentation
+bundle exec rspec spec/services/plugent/assistant/{agent/terminal_plan,agent/orchestrator,agent/recommendation_evaluator,agent_runtime,agent_e2e,conversation_memory}_spec.rb spec/jobs/plugent/preview_turn_job_spec.rb spec/requests/api/v1/accounts/plugent/test_chat_phase22_integration_spec.rb
+# Full Plugent suite (30 files) including opt-in live Groq smoke
+PLUGENT_RUN_LIVE_GROQ_SMOKE=true bundle exec rspec $(find spec -path '*plugent*_spec.rb' | sort)
 ```
 
 Lint and frontend checks from the same checkout:

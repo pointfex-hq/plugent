@@ -24,7 +24,7 @@ Booking, service-price and staff-request follow-up passed six newly worded regre
 
 ## Next tickets in dependency order
 
-PR #14 merged the [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) into `dev`. Issues #16–#19 are assigned to scoobydoosifat. PR #20 targets #16. #17 requires the #15 accepted-history and policy-race decision and #16. #18 follows #17, and #19 requires the completed capabilities and a named reviewer. [Current verification status](STATUS.md#phase-22-implementation) Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
+PR #14 merged the [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) into `dev`. Issues #16–#19 are implemented on stacked branches (`scoobydoosifat/phase-2-2-01` through `04`) targeting `dev`: PR #20 (#16, ready for review), Draft PR #21 (#17, awaiting #15 checkpoint sign-off and Member C review of the `PreviewTurnJob`/`PreviewTurns` seam), Draft PR #22 (#18), and the #19 integrated verification + Phase 2.3 handoff draft PR (human fluent-reviewer gate remains `pending` until a named reviewer scores `docs/P2_2_AGENT_FRESH_EVAL.json`). [Current verification status](STATUS.md#phase-22-implementation) Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
 
 ### Phase 2 answer-quality tickets
 
