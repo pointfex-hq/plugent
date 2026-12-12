@@ -118,6 +118,19 @@ class Plugent::Assistant::Agent::DirectReplyBoundary
   /ix
 
   COMMITMENT_AND_CONTACT = %r{
+    # Ambiguous references can still promise a pickup, availability or a service.
+    \byou(?:'ll|\s+(?:can|may|will|could))\s+(?:come\s+(?:and\s+)?)?
+      (?:collect|pick\s+up)\s+(?:it|this|that|them|one)\b|
+    \b(?:pick|collect)\s+(?:it|this|that|them|one)\s+(?:up|from)\b|
+    \b(?:it|this|that|they)(?:'ll|\s+(?:will|should))\s+
+      (?:be\s+(?:there|ready\s+for\s+you|waiting\s+for\s+you)|show\s+up)\b|
+    \b(?:i|we)(?:'ll|\s+(?:can|will|could))\s+
+      (?:get\s+(?:it|this|that|one|them)\s+ready|put\s+(?:it|this|that|one|them)\s+(?:away|aside)|
+         save\s+(?:it|this|that|one|them)\s+for\s+you)\b|
+    \b(?:it|this|that|they)\s+(?:comes?\s+with|includes?)\s+(?:\w+\s+){0,3}(?:replacement|coverage|repair)\b|
+    \b(?:the|our|this)\s+(?:counter|desk|outlet|stand)\s+(?:opens?|closes?)\b|
+    (?:এসে|থেকে)\s+(?:নিয়ে|নিয়ে)\s+যেতে\s+পার(?:বেন|েন)|
+    \b(?:eshe|ese|asha|theke)\s+(?:niye|nie)\s+jete\s+parben\b|
     https?://|www\.|@|\b01\d{9}\b|\b\d{7,}\b|
     \b(?:bkash|nagad|rocket|
          shop\s+(?:now|today|with\s+us)|
