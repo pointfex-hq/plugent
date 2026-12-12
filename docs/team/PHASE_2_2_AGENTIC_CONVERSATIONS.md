@@ -1,6 +1,6 @@
 # Phase 2.2 · Grounded agentic selling conversations
 
-**Status** · The owner approved the phase allocation and the product and evaluation decisions below. PR #14 merged the specification into `dev` at `a9be291`. Issues #16–#19 track implementation. Issue #15 records the pending shared runtime decision. See [team status](STATUS.md) for verification.
+**Status** · The owner approved the phase allocation and the product and evaluation decisions below. PR #14 merged the specification into `dev` at `a9be291`. Issues #16–#19 are implemented across stacked PRs #20–#23 targeting `dev`; PR #20 (#16) is open for owner review, while PRs #21–#23 remain in Draft pending Issue #15 shared checkpoint sign-off (Member C + owner) and fluent human evaluation of `docs/P2_2_AGENT_FRESH_EVAL.json`. See [team status](STATUS.md#phase-22-implementation) for current SHAs, verification results, and open gates.
 
 **Starting point** · `dev` at `9b5045f`, with PR #12 merged as `bcaea11` and PR #13 merged as `9b5045f`. Use the latest approved `origin/dev` when starting each issue. The [architecture](ARCHITECTURE_OVERVIEW.md) describes the merged system, the [status page](STATUS.md) records evidence, and the [runbook](HOW_TO_RUN.md) provides local commands.
 

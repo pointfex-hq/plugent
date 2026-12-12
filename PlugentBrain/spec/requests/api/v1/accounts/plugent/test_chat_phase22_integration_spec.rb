@@ -40,12 +40,16 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
   def seed_alpha!
     panjabi = create_alpha_panjabi
     black_l, white_l = create_alpha_variants(panjabi)
+    budget_item = Plugent::CatalogueItem.create!(
+      account_id: shop_a.id, kind: 'product', name: 'Daily Cotton Panjabi', sku: 'INT-BDG-03',
+      category: 'Panjabi', custom_fields: { 'material' => '100% Cotton' }, price_mode: 'fixed', price_bdt: 1400, stock: 6, status: 'visible'
+    )
     silk = Plugent::CatalogueItem.create!(
       account_id: shop_a.id, kind: 'product', name: 'Royal Silk Panjabi', sku: 'INT-SLK-02',
       category: 'Panjabi', custom_fields: { 'material' => 'Pure Silk' }, price_mode: 'fixed', price_bdt: 2900, stock: 3, status: 'visible'
     )
     seed_alpha_settings_and_private!
-    { panjabi: panjabi, black_l: black_l, white_l: white_l, silk: silk }
+    { panjabi: panjabi, black_l: black_l, white_l: white_l, budget_item: budget_item, silk: silk }
   end
 
   def create_alpha_panjabi
@@ -180,14 +184,31 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
   end
 
   def follow_up_steps
+    correction_and_rec_steps + isolation_steps
+  end
+
+  def correction_and_rec_steps
     [
-      ->(_) { tool_response('r1', 'get_product_details', { 'item_id' => seeded[:panjabi].id }) },
-      ->(_) { tool_response('r2', 'get_product_details', { 'item_id' => seeded[:silk].id }) },
-      ->(req) { grounded_rec_response(req) },
+      ->(_) { tool_response('c1', 'get_product_details', { 'item_id' => seeded[:panjabi].id }) },
+      ->(req) { grounded_variant_price(req, seeded[:white_l].id) },
+      ->(_) { tool_response('r1', 'get_product_details', { 'item_id' => seeded[:budget_item].id }) },
+      ->(_) { tool_response('r2', 'get_product_details', { 'item_id' => seeded[:panjabi].id }) },
+      ->(req) { grounded_rec_response(req, seeded[:budget_item].id) }
+    ]
+  end
+
+  def isolation_steps
+    [
       ->(_) { text_response('CLARIFY: preference') },
       ->(_) { tool_response('b1', 'get_product_details', { 'item_id' => seeded[:beta_item].id }) },
       ->(_) { text_response('UNAVAILABLE') }
     ]
+  end
+
+  def grounded_variant_price(request, variant_id)
+    claims = JSON.parse(request.messages.last.content).fetch('claims', [])
+    price = claims.find { |c| c['kind'] == 'price' && c['id'] == variant_id }
+    text_response("GROUNDED: #{price['ref']}")
   end
 
   def grounded_multi_read_response(request)
@@ -197,13 +218,13 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
     text_response("GROUNDED: #{price['ref']}, #{material['ref']}, #{reads.last.first['ref']}")
   end
 
-  def grounded_rec_response(request)
+  def grounded_rec_response(request, item_id)
     claims = request.messages.select { |m| m.role == 'tool' }.flat_map { |m| JSON.parse(m.content).fetch('claims', []) }
-    rec = claims.find { |c| c['kind'] == 'recommendation' && [c['id'], c['item_id']].include?(seeded[:panjabi].id) }
+    rec = claims.find { |c| c['kind'] == 'recommendation' && [c['id'], c['item_id']].include?(item_id) }
     text_response("GROUNDED: #{rec['ref']}")
   end
 
-  it 'verifies direct chat, multi-read grounding, recommendations, usage reservation, and two-shop isolation through Owner Test Chat',
+  it 'verifies direct chat, multi-read grounding, correction, recommendations, usage reservation, and two-shop isolation through Owner Test Chat',
      :aggregate_failures do
     allow_any_instance_of(Plugent::Assistant::ReplyBudget).to receive(:rate).and_return(nil) # rubocop:disable RSpec/AnyInstance
     register_integrated_script!
@@ -217,10 +238,16 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
     expect(multi[:reply_text]).to include('৳1900.00', '100% Cotton', '৳60')
     expect(multi[:sources].pluck(:kind)).to contain_exactly('catalogue_item', 'variant', 'business_setting')
 
-    rec = submit_turn(account: shop_a, owner: owner_a, text: 'Recommend a panjabi within 2000 BDT',
+    corrected = submit_turn(account: shop_a, owner: owner_a, text: 'Actually the white one in L',
+                            session_token: direct[:preview_session_id])
+    expect(corrected[:reply_text]).to include('White', '৳1800.00')
+    expect(corrected[:reply_text]).not_to include('1900')
+    expect(corrected[:sources].pluck(:kind)).to contain_exactly('catalogue_item', 'variant')
+
+    rec = submit_turn(account: shop_a, owner: owner_a, text: 'Recommend a panjabi under 1.5k BDT',
                       session_token: direct[:preview_session_id])
-    expect(rec[:reply_text]).to include('Midnight Panjabi Black L size', '৳1900.00', 'within your ৳2000 budget', 'available', '100% Cotton')
-    expect(rec[:reply_text]).not_to include('2900', 'Cost 650')
+    expect(rec[:reply_text]).to include('Daily Cotton Panjabi', '৳1400.00', 'within your ৳1500 budget', 'available', '100% Cotton')
+    expect(rec[:reply_text]).not_to include('1800', '1900', '2900', 'Cost 650')
 
     clarify = submit_turn(account: shop_a, owner: owner_a, text: 'Suggest something for my sister',
                           session_token: direct[:preview_session_id])
