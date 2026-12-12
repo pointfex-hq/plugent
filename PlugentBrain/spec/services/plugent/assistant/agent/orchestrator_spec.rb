@@ -119,6 +119,28 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(result.dig(:trace, :tool_calls)).to eq(2)
   end
 
+  it 'renders grounded plain-text directive replies from current turn evidence' do
+    provider = fake_provider(responses: [
+                               tool_response([build_call(id: 'c1', name: 'get_product_details', arguments: { 'item_id' => 101 })]),
+                               lambda { |request|
+                                 claims = JSON.parse(request.messages.last.content).fetch('claims').index_by { |c| c.fetch('kind') }
+                                 text_response("GROUNDED: #{claims.fetch('material').fetch('ref')}, #{claims.fetch('price').fetch('ref')}")
+                               }
+                             ])
+    orchestrator = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+
+    result = orchestrator.call(context: context, message: 'What is the price and material of cotton panjabi?')
+
+    expect(result).to include(
+      outcome: 'answer',
+      reason_code: 'agent_answer',
+      reply_text: "Black Cotton Panjabi — 100% Cotton\nBlack Cotton Panjabi — ৳1850.00",
+      sources: [include(kind: 'catalogue_item', id: 101, revision: 2, fields_used: %w[material price_bdt])]
+    )
+    expect(result.dig(:trace, :rounds)).to eq(2)
+    expect(result.dig(:trace, :tool_calls)).to eq(1)
+  end
+
   it 'returns uncertainty without citations when the final completion is empty after a successful read' do
     read = build_call(id: 'details', name: 'get_product_details', arguments: { 'item_id' => 101 })
     provider = fake_provider(responses: [tool_response([read]), text_response('')])

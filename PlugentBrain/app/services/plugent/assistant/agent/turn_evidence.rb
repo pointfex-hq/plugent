@@ -16,8 +16,7 @@ class Plugent::Assistant::Agent::TurnEvidence
     @language = language
     @question = question.unicode_normalize(:nfkc).downcase
     @requested_skus = @question.scan(Plugent::Assistant::Router::SKU)
-    @requested_sizes = @question.gsub(Plugent::Assistant::Router::SKU, '').scan(/(?<![\p{Alnum}'’])(xs|s|m|l|xl|xxl)\b/).flatten.uniq
-    @requested_colour = Plugent::Assistant::PhotoColourHint.from_caption(@question)
+    @variant_matcher = Plugent::Assistant::Agent::VariantMatcher.new(@question)
     @facts = {}
     @revisions = {}
     @policies = Set.new
@@ -39,12 +38,15 @@ class Plugent::Assistant::Agent::TurnEvidence
   def resolve(claim)
     return unless claim.is_a?(Hash)
 
-    fact = @facts[claim['ref']]
-    return unless fact && fact.claim.eql?(claim)
-    return unless current_read?(fact)
-    return if claim['kind'] == 'policy' && @policies.size != 1
+    fact = resolve_ref(claim['ref'])
+    fact if fact&.claim.eql?(claim)
+  end
 
-    fact
+  def resolve_ref(ref)
+    fact = @facts[ref] if ref.is_a?(String)
+    return unless fact && current_read?(fact)
+
+    fact unless fact.claim['kind'] == 'policy' && @policies.size != 1
   end
 
   private
@@ -77,12 +79,19 @@ class Plugent::Assistant::Agent::TurnEvidence
     return if sources.any?(&:nil?)
 
     record = sources.last
-    descriptor = { 'kind' => kind, 'id' => record[:id], 'revision' => record[:revision], 'ref' => SecureRandom.hex(8) }
+    descriptor = { 'kind' => kind, 'id' => record[:id], 'revision' => record[:revision], 'ref' => build_ref(kind, sources) }
     if record[:kind] == 'variant'
       descriptor['item_id'] = sources.first[:id]
       descriptor['item_revision'] = sources.first[:revision]
     end
     Fact.new(descriptor, text, sources)
+  end
+
+  def build_ref(kind, sources)
+    record = sources.last
+    parts = [kind, record[:kind], record[:id], "r#{record[:revision]}"]
+    parts.push("item#{sources.first[:id]}", "r#{sources.first[:revision]}") if record[:kind] == 'variant'
+    (parts << SecureRandom.hex(6)).join(':')
   end
 
   def product_facts(payload)
@@ -91,10 +100,9 @@ class Plugent::Assistant::Agent::TurnEvidence
 
     label = Templates.name(item.stringify_keys, @language)
     variants = Array(item[:variants])
-    colour_option = @requested_colour && variants.any? { |variant| variant[:options].key?('color') }
     facts = material_facts(item, label)
-    facts.concat(item_values(item, item, label)) if @requested_sizes.empty? && !colour_option
-    facts.concat(variant_facts(item, variants, colour_option))
+    facts.concat(item_values(item, item, label)) if @variant_matcher.allow_item_values?(item, variants)
+    facts.concat(variant_facts(item, variants))
     facts.compact
   end
 
@@ -104,13 +112,12 @@ class Plugent::Assistant::Agent::TurnEvidence
     @requested_skus.empty? || @requested_skus.include?(item[:sku].to_s.downcase)
   end
 
-  def variant_facts(item, variants, colour_option)
+  def variant_facts(item, variants)
     variants.flat_map do |variant|
-      options = variant[:options]
-      next [] unless @requested_sizes.empty? || @requested_sizes.include?(options['size'].to_s.downcase)
-      next [] if colour_option && Plugent::Assistant::PhotoColourHint.from_catalogue(options['color']) != @requested_colour
+      next [] unless @variant_matcher.match_variant?(variant, item, variants)
 
-      label = Templates.item_label(item.stringify_keys, options, @language)
+      display = @variant_matcher.display_options(variant[:options])
+      label = Templates.item_label(item.stringify_keys, display, @language)
       item_values(item, variant, label)
     end
   end

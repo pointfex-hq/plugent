@@ -239,6 +239,38 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
     end
   end
 
+  it 'filters UK colour variants under RLS so Black L cannot receive White L pricing' do
+    white_only = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      item = Plugent::CatalogueItem.create!(
+        account_id: shop_a.id, kind: 'product', name: 'Festive Panjabi', sku: 'PNJ-FEST-01',
+        category: 'Panjabi', price_mode: 'fixed', price_bdt: 1700, stock: 5, status: 'visible'
+      )
+      Plugent::CatalogueVariant.create!(
+        account_id: shop_a.id, catalogue_item_id: item.id,
+        options: { 'colour' => 'White', 'size' => 'L' }, option_signature: 'white-l', price_bdt: 1800, stock: 3
+      )
+      item
+    end
+    observed_claims = []
+    provider = make_provider do |request|
+      if request.messages.last.role == 'tool'
+        observed_claims = JSON.parse(request.messages.last.content).fetch('claims', [])
+        text_reply('UNAVAILABLE')
+      else
+        tool_reply('d1', 'get_product_details', { 'item_id' => white_only.id })
+      end
+    end
+
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+      result = runtime.call(context: context, session_key: session_key, message: 'Price of PNJ-FEST-01 in Black L?', language: 'en')
+      expect(observed_claims.pluck('kind')).not_to include('price', 'availability')
+      expect(result).to include(outcome: 'safe_fallback', sources: [])
+      expect(result[:reply_text]).not_to include('1800', '1700')
+    end
+  end
+
   it 'keeps a second matching policy visible to admission even when the model requests one result' do
     Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
       Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'delivery', title: 'Free delivery policy',
