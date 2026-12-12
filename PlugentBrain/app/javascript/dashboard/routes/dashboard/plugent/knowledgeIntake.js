@@ -48,6 +48,7 @@ export function proposeKnowledge(text) {
 export function knowledgeFields(entry) {
   const payload = { ...entry };
   delete payload.publication_status;
+  delete payload.assistant_eligible;
   const aliases =
     typeof entry.aliases === 'string'
       ? entry.aliases

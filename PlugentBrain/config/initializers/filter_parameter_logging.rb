@@ -1,5 +1,13 @@
 # Be sure to restart your server when you modify this file.
 
+# Generated or edited knowledge titles can contain the seller's private source text.
+Rails.application.config.filter_parameters << proc do |key, value, params|
+  next unless key == 'title' && value.is_a?(String)
+  next unless params&.[]('controller') == 'api/v1/accounts/plugent/knowledge'
+
+  value.replace('[FILTERED]')
+end
+
 # Configure sensitive parameters which will be filtered from the log file.
 Rails.application.config.filter_parameters += [
   :password, :secret, :_key, :auth, :crypt, :salt, :certificate, :otp, :access, :private, :protected, :ssn,

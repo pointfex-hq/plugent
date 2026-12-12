@@ -18,6 +18,8 @@ class Plugent::CatalogueItem < ApplicationRecord
   validates :price_bdt, absence: true, if: -> { price_mode == 'quote' }
   validates :stock, numericality: { only_integer: true, in: 0..2_147_483_647 }, allow_nil: true
 
+  scope :visible_to_assistant, ->(account_id) { where(account_id: account_id, status: 'visible') }
+
   private
 
   def normalize_sku

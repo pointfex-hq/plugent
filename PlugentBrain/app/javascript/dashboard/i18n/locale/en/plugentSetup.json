@@ -93,6 +93,7 @@
     "reviewSaveInactive": "Save as inactive",
     "reviewPublishEffect": "The assistant can use this entry where its scope applies, until any specified expiry.",
     "knowledgePublished": "Eligible for assistant replies",
+    "knowledgePublishedUnavailable": "Published · linked product unavailable to the assistant",
     "knowledgeSavedPrivate": "Private · excluded from assistant replies",
     "knowledgeSavedInactive": "Inactive · excluded from assistant replies",
     "knowledgeExpired": "Expired · excluded from assistant replies",

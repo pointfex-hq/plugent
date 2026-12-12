@@ -1,12 +1,24 @@
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import KnowledgeIntake from './KnowledgeIntake.vue';
-import { createWorkspaceRecord } from './workspaceApi';
+import Setup from './Setup.vue';
+import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
 
 vi.mock('./workspaceApi', () => ({
   createWorkspaceRecord: vi.fn(),
   getWorkspace: vi.fn(),
 }));
+
+vi.mock('dashboard/composables/useAccount', async () => {
+  const { ref } = await import('vue');
+
+  return {
+    useAccount: () => ({
+      accountId: ref(1),
+      accountScopedRoute: vi.fn(),
+    }),
+  };
+});
 
 vi.mock('./usePlugentLocale', () => ({
   usePlugentLocale: () => ({ t: key => key }),
@@ -189,11 +201,56 @@ describe('knowledge intake', () => {
     expect(wrapper.emitted('publish')).toBeUndefined();
   });
 
+  it('distinguishes a published note with a hidden product in Setup', async () => {
+    const rows = {
+      setup: { step: 3 },
+      templates: [],
+      settings: {},
+      knowledge: [
+        {
+          id: 1,
+          title: 'Visible product policy',
+          publication_status: 'published',
+          assistant_eligible: true,
+        },
+        {
+          id: 2,
+          title: 'Hidden product policy',
+          publication_status: 'published',
+          assistant_eligible: false,
+        },
+      ],
+    };
+    getWorkspace.mockImplementation((_account, path) =>
+      Promise.resolve({
+        data: { data: rows[path], meta: { next_cursor: null } },
+      })
+    );
+    const wrapper = shallowMount(Setup, {
+      global: { stubs: { RouterLink: true } },
+    });
+
+    try {
+      await flushPromises();
+      const badges = wrapper
+        .findAll('li > div > p:nth-child(2)')
+        .map(node => node.text());
+      expect(badges).toEqual([
+        'PLUGENT_SETUP.knowledgePublished',
+        'PLUGENT_SETUP.knowledgePublishedUnavailable',
+      ]);
+    } finally {
+      wrapper.unmount();
+      getWorkspace.mockReset();
+    }
+  });
+
   it('normalizes optional publishing fields without a provider', () => {
     expect(
       knowledgeFields({
         category: ' shirts ',
         publication_status: 'published',
+        assistant_eligible: false,
         catalogue_item_id: '',
         expires_at: '',
       })

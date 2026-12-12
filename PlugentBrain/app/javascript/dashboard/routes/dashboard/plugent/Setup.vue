@@ -46,11 +46,19 @@ const publicationLabels = {
   inactive: 'PLUGENT_SETUP.knowledgeSavedInactive',
   expired: 'PLUGENT_SETUP.knowledgeExpired',
 };
-const publicationLabel = item =>
-  t(
+function publicationLabel(item) {
+  if (
+    item.publication_status === 'published' &&
+    item.assistant_eligible === false
+  ) {
+    return t('PLUGENT_SETUP.knowledgePublishedUnavailable');
+  }
+
+  return t(
     publicationLabels[item.publication_status] ||
       (item.active ? 'PLUGENT_SETUP.active' : 'PLUGENT_SETUP.inactive')
   );
+}
 const selectedTemplate = key =>
   templates.value.find(template => template.key === key);
 

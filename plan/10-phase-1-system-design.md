@@ -90,7 +90,9 @@ Prefix `/api/v1/accounts/:account_id/plugent`. JSON envelope `data` for success,
 | `inactive` | Inactive. Existing server privacy screening still applies. |
 | Discard in the review screen | No record is written. |
 
-A reviewed request supplies one recognized decision and omits the `active` and `private_entry` overrides. Rails derives the flags, checks owner membership, validates expiry and product scope, and persists the entry. Create, update and list responses include the read-only `publication_status` field (`published`, `private`, `inactive`, or `expired`). The field reflects eligibility at response time. Account scope, actual tool applicability, and current evidence checks still apply.
+A reviewed request supplies one recognized decision and omits the `active` and `private_entry` overrides. Rails derives the flags, checks owner membership, validates expiry and product scope, and persists the entry. Create, update and list responses include the read-only `publication_status` field (`published`, `private`, `inactive`, or `expired`) and `assistant_eligible` boolean. A published entry with a hidden or archived linked product stays published but is ineligible until the product is visible. The owner API and assistant search use the same account-scoped eligibility rule. A search still needs to match the entry and its shop-wide, category, or linked-product scope.
+
+Rails filters knowledge titles and source bodies from request logs and suppresses SQL debug output for the knowledge write. Request action, decision, outcome, and unrelated SQL remain available for diagnostics.
 
 Drafts, original excerpts, and warning acknowledgements live in the review screen for this workflow. The saved entry retains its final content, scope, aliases, flags, expiry, stable ID and revision. The existing RLS rules and `search_shop_knowledge` contract continue to govern assistant reads.
 
