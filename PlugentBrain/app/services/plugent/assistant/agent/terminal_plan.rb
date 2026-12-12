@@ -1,0 +1,132 @@
+# frozen_string_literal: true
+
+class Plugent::Assistant::Agent::TerminalPlan
+  PROMPT = <<~TEXT
+    When ready to answer without calling another tool, reply in plain text using exactly one of these formats:
+    - Ordinary greeting, chat, or general knowledge (no shop tools needed): start with "DIRECT:" followed by your concise answer. Never mention shop delivery, returns, stock, prices, or offers in a DIRECT reply.
+    - Verified seller facts (after calling get_product_details, get_delivery_fee, or search_shop_knowledge; search_catalogue only finds candidates): start with "GROUNDED:" followed by 1 to 6 comma-separated exact ref values from tool results' claims arrays, in order. Never add other text, prices, or explanations. For a recorded material preference, pick the material_match ref when offered.
+    - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", or "CLARIFY: location".
+    - Fact unavailable or uncertain: reply with exactly "UNAVAILABLE".
+  TEXT
+  DIRECT_PATTERN = /\ADIRECT:[ \t]*(.+)\z/m
+  GROUNDED_PATTERN = /\AGROUNDED:[ \t]*([A-Za-z0-9:_-]+(?:[ \t]*,[ \t]*[A-Za-z0-9:_-]+){0,5})\z/
+  CLARIFY_PATTERN = /\ACLARIFY:[ \t]*(item|variant|location)\z/
+  UNAVAILABLE_PATTERN = /\AUNAVAILABLE\z/
+  QUESTIONS = {
+    'item' => ['Which product do you mean?', 'Kon product-er kotha bolchen?', 'কোন পণ্যটির কথা বলছেন?'],
+    'variant' => ['Which size or colour do you mean?', 'Kon size ba color-er kotha bolchen?', 'কোন সাইজ বা রঙটির কথা বলছেন?'],
+    'location' => ['Which area is delivery to?', 'Kon area-te delivery hobe?', 'কোন এলাকায় ডেলিভারি হবে?']
+  }.freeze
+  attr_reader :evidence
+
+  def initialize(context:, language:, messages:, limits:)
+    @evidence = Plugent::Assistant::Agent::TurnEvidence.new(account_id: context.account_id, language: language, question: messages.last.content)
+    @question = messages.last.content
+    @history = messages[1...-1]
+    @language = language
+    @limit = limits.max_output_chars
+  end
+
+  def render(response, tool_calls:)
+    raw = response.content
+    return unless response.finish_reason == 'stop'
+    return unless bounded_output?(raw)
+
+    plan = parse_plan(raw)
+    return unless plan.is_a?(Hash)
+
+    result = admit(plan, tool_calls)
+    result if result && result[:reply_text].size <= @limit
+  rescue JSON::ParserError
+    nil
+  end
+
+  private
+
+  def bounded_output?(raw)
+    raw.is_a?(String) && raw.bytesize <= @limit * 6
+  end
+
+  def parse_plan(raw)
+    text = raw.strip
+    return if text.empty?
+    return JSON.parse(text, max_nesting: 5, allow_duplicate_key: false) if text.start_with?('{')
+
+    parse_directive(text)
+  end
+
+  def parse_directive(text)
+    if (match = DIRECT_PATTERN.match(text))
+      { 'mode' => 'direct', 'text' => match[1].strip }
+    elsif (match = GROUNDED_PATTERN.match(text))
+      { 'mode' => 'grounded', 'refs' => match[1].split(',').map(&:strip) }
+    elsif (match = CLARIFY_PATTERN.match(text))
+      { 'mode' => 'clarify', 'question' => match[1] }
+    elsif UNAVAILABLE_PATTERN.match?(text)
+      { 'mode' => 'unavailable' }
+    end
+  end
+
+  def admit(plan, tool_calls)
+    case plan['mode']
+    when 'direct' then direct(plan, tool_calls)
+    when 'grounded' then grounded(plan)
+    when 'clarify' then clarify(plan)
+    when 'unavailable' then unavailable if plan.keys == ['mode']
+    end
+  end
+
+  def direct(plan, tool_calls)
+    text = plan['text']
+    return unless tool_calls.zero? && plan.size == 2 && text.is_a?(String) && text.present?
+    return unless Plugent::Assistant::Agent::GeneralAnswer.admit?(@question, @history, text)
+
+    payload('answer', 'agent_answer', text)
+  end
+
+  def grounded(plan)
+    return unless plan.size == 2
+
+    facts = resolve_grounded_facts(plan)
+    return if facts.blank?
+
+    payload('answer', 'agent_answer', facts.map(&:text).uniq.join("\n")).merge(sources: used_sources(facts))
+  end
+
+  def resolve_grounded_facts(plan)
+    if plan.key?('claims')
+      resolve_all(plan['claims']) { |claim| evidence.resolve(claim) }
+    elsif plan.key?('refs')
+      resolve_all(plan['refs']) { |ref| evidence.resolve_ref(ref) }
+    end
+  end
+
+  def resolve_all(entries, &)
+    return unless entries.is_a?(Array) && entries.size.between?(1, 6)
+
+    facts = entries.filter_map(&)
+    facts if facts.size == entries.size
+  end
+
+  def used_sources(facts)
+    groups = facts.flat_map(&:sources).group_by { |source| source.values_at(:kind, :id, :revision) }
+    groups.values.map do |group|
+      group.first.merge(fields_used: group.pluck(:fields_used).flatten.uniq)
+    end
+  end
+
+  def clarify(plan)
+    options = QUESTIONS[plan['question']]
+    return unless plan.size == 2 && options
+
+    payload('clarify', "clarify_#{plan['question']}", options.fetch({ 'en' => 0, 'banglish' => 1 }.fetch(@language, 2)))
+  end
+
+  def unavailable
+    payload('safe_fallback', 'evidence_unavailable', Plugent::Assistant::Agent::SafetyPolicy.fallback_reply(@language))
+  end
+
+  def payload(outcome, reason, text)
+    { outcome: outcome, reason_code: reason, reply_text: text, language: @language, sources: [] }
+  end
+end

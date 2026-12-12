@@ -1,5 +1,13 @@
 # P2-01 Test Chat contract
 
+## Current Owner Test Chat text contract
+
+The Phase 2.1 text path uses the bounded agent loop. With #16, Rails validates the terminal plan and serializes the existing `outcome`, `reply_text`, `reason_code`, `language`, `sources` and owner trace. Grounded sources include only the records used in the displayed facts. Source objects carry `kind`, `id`, `revision`, `label` and `fields_used`. Current text tool kinds are `catalogue_item`, `variant`, `business_setting` and `faq`. A variant price can cite its parent for the label or an inherited price. Direct, clarification and unavailable replies have empty shop sources. The safety-reference path retains its own source shape. Tool evidence handles stay inside the model loop.
+
+POST, GET and DELETE of preview turns and GET of usage keep their existing account scope and payloads. A completed answer reflects the data read in that turn. The final fact refresh and accepted-history checkpoint belong to #17. [Current architecture](team/ARCHITECTURE_OVERVIEW.md#text-reply-boundary-implemented-for-16)
+
+## Historical Phase 2 text slice
+
 Review checkpoint · 9 December 2026 · Phase 2 text slice
 
 Status: review requested. P2-02 is pending APPROVED P2-01. Independent Gate 1 is deferred.

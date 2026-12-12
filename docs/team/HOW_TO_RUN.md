@@ -44,6 +44,32 @@ Opt-in live Groq smoke test (never required for normal CI; requires private `GRO
 PLUGENT_RUN_LIVE_GROQ_SMOKE=true PLUGENT_LLM_PROVIDER=groq PLUGENT_GROQ_MODEL=openai/gpt-oss-20b bundle exec rspec spec/services/plugent/assistant/live_groq_smoke_spec.rb
 ```
 
+### Verify the Phase 2.2 evidence path
+
+From a Git checkout, run the following in `PlugentBrain`. Use a disposable PostgreSQL 16 database with pgvector, an isolated Redis instance, Ruby 3.4.13 and the locked dependencies. Configure `RAILS_ENV=test`, `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD` and `REDIS_URL` for the test runner. The RLS specs create and drop a restricted role in the test cluster. Keep the live provider settings in the local Git-ignored `PlugentBrain/.env` with owner-only permissions. The opt-in flag is needed only for a live run.
+
+```sh
+# On a fresh, disposable test database only
+bundle exec rails db:schema:load
+bundle exec rails db:abort_if_pending_migrations
+bundle exec rails zeitwerk:check
+bundle exec rspec spec/services/plugent/assistant/{agent/terminal_plan,agent/orchestrator,agent_runtime,agent_e2e}_spec.rb
+# RUN_DIR is a scratch directory shared with the test runner
+git ls-files 'spec/*plugent*_spec.rb' > "$RUN_DIR/specs"
+PLUGENT_RUN_LIVE_GROQ_SMOKE=true bundle exec rspec $(cat "$RUN_DIR/specs") --format documentation
+```
+
+Lint and frontend checks from the same checkout:
+
+```sh
+bundle exec rubocop $(git diff origin/dev --name-only --relative -- '*.rb') --format simple
+npx pnpm@10.2.0 exec vitest run app/javascript/dashboard/routes/dashboard/plugent --minWorkers=1 --maxWorkers=2
+npx pnpm@10.2.0 run build:sdk
+PLUGENT_ASSET_SOURCE_MAPS=false NODE_OPTIONS=--max-old-space-size=4096 npx pnpm@10.2.0 exec vite build --mode production
+```
+
+When using Docker, generate the spec list in the host checkout and mount it into the Rails runner. Run the schema and RSpec commands inside that runner with PostgreSQL and Redis reachable by service name. The smoke authenticates a synthetic owner, sends a Test Chat request, executes its enqueued job using the test adapter, reads the result and checks the usage reservation. It exercises the authenticated API. A browser and an independently running Sidekiq worker are separate #19 checks. Inspect both the terminal outcome and the tool events when a live run fails. [Verification history](STATUS.md#phase-22-implementation)
+
 ### Manual verification of prepared unseen evaluation cases (`docs/P2_1_AGENT_FRESH_EVAL.json`)
 
 `docs/P2_1_AGENT_FRESH_EVAL.json` contains 12 prepared unseen fictional scenarios (`P21-E01` – `P21-E12`). They are **not** scored automatically by CI (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`). To produce a real live evaluation score and Bangla naturalness review:
