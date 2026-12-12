@@ -26,7 +26,7 @@ class Plugent::Assistant::ConversationMemory
     if ARGV[1] ~= '' and cur ~= tonumber(ARGV[1]) then return 0 end
     local next_state = cjson.decode(ARGV[4])
     local next_policy = type(next_state) == 'table' and next_state.policy_revision or nil
-    if prev_policy ~= nil and next_policy ~= nil and prev_policy ~= next_policy then
+    if next_policy ~= nil and prev_policy ~= next_policy then
       redis.call('DEL', KEYS[1])
     end
     if ARGV[2] ~= '' and ARGV[3] ~= '' then
@@ -59,9 +59,7 @@ class Plugent::Assistant::ConversationMemory
     return { version: 0, history: [], state: {} } unless valid_scope?(account_id, session_key)
 
     version, state = read_context_record(account_id, session_key)
-    if policy_revision.is_a?(Integer) && state['policy_revision'].is_a?(Integer) && state['policy_revision'] != policy_revision
-      return { version: version, history: [], state: {} }
-    end
+    return { version: version, history: [], state: {} } if policy_revision.is_a?(Integer) && state['policy_revision'] != policy_revision
 
     { version: version, history: read(account_id: account_id, session_key: session_key, policy_revision: policy_revision), state: state }
   end
@@ -149,6 +147,6 @@ class Plugent::Assistant::ConversationMemory
   end
 
   def mismatched_entry_policy?(parsed, policy_revision)
-    policy_revision.is_a?(Integer) && parsed['policy_revision'].is_a?(Integer) && parsed['policy_revision'] != policy_revision
+    policy_revision.is_a?(Integer) && parsed['policy_revision'] != policy_revision
   end
 end

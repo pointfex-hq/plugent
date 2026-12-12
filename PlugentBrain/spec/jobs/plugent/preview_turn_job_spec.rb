@@ -204,5 +204,41 @@ RSpec.describe Plugent::PreviewTurnJob do
       real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
       [t1, t2, t3].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
     end
+
+    it 'transitions legacy untagged Redis sessions cleanly and enforces account/session isolation and rejected-turn safety', :aggregate_failures do
+      redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+      real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
+      real_store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id, redis: redis)
+      sid = SecureRandom.uuid
+      other_sid = SecureRandom.uuid
+      token = Rails.application.message_verifier('plugent_test_chat').generate([account_id, actor.id, sid], expires_in: 60)
+      t1, t2 = Array.new(2) { SecureRandom.uuid }
+
+      real_memory.append(account_id: account_id, session_key: "preview:#{sid}", user_message: 'legacy q', assistant_message: 'legacy a')
+      expect(real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 2)[:history]).to be_empty
+
+      real_store.create(request_id: t1, preview_session_id: token, text: 'rev2 q1', policy_revision: 2)
+      c1 = real_store.claim(t1)
+      prop1 = { expected_version: 0, user_message: 'rev2 q1', assistant_message: 'rev2 a1', state: { 'policy_revision' => 2 } }
+      expect(real_store.complete_with_memory(t1, c1, { outcome: 'answer', reply_text: 'rev2 a1' },
+                                             memory: real_memory, memory_proposal: prop1)).to be(true)
+
+      expect(real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 2)[:history].pluck(:content))
+        .to eq(['rev2 q1', 'rev2 a1'])
+      expect(real_memory.read(account_id: account_id, session_key: "preview:#{sid}").pluck(:content)).to eq(['rev2 q1', 'rev2 a1'])
+      expect(real_memory.read_snapshot(account_id: account_id + 1, session_key: "preview:#{sid}", policy_revision: 2)[:history]).to be_empty
+      expect(real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{other_sid}", policy_revision: 2)[:history]).to be_empty
+
+      real_store.create(request_id: t2, preview_session_id: token, text: 'unclaimed q', policy_revision: 2)
+      rejected = { expected_version: 1, user_message: 'unclaimed q', assistant_message: 'should not commit', state: { 'policy_revision' => 2 } }
+      expect(real_store.complete_with_memory(t2, { turn_id: t2, session_key: sid }, { outcome: 'answer', reply_text: 'should not commit' },
+                                             memory: real_memory, memory_proposal: rejected)).to be(false)
+      expect(real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 2)[:history].pluck(:content))
+        .to eq(['rev2 q1', 'rev2 a1'])
+    ensure
+      real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
+      real_memory&.clear(account_id: account_id, session_key: "preview:#{other_sid}")
+      [t1, t2].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
+    end
   end
 end

@@ -100,4 +100,31 @@ RSpec.describe Plugent::Assistant::ConversationMemory do
     expect(after_second_rev2[:history].pluck(:content)).to eq(['rev2 turn 1', 'rev2 reply 1', 'rev2 turn 2', 'rev2 reply 2'])
     expect(memory.read(account_id: 101, session_key: session_a).pluck(:content)).not_to include('rev1 secret prompt', 'rev1 old reply')
   end
+
+  it 'excludes untagged legacy history from revision-aware reads and purges it on first revision-tagged commit', :aggregate_failures do
+    memory.append(account_id: 101, session_key: session_a, user_message: 'legacy user', assistant_message: 'legacy reply')
+
+    expect(memory.read(account_id: 101, session_key: session_a).pluck(:content)).to eq(['legacy user', 'legacy reply'])
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a)[:history].pluck(:content)).to eq(['legacy user', 'legacy reply'])
+    expect(memory.read(account_id: 101, session_key: session_a, policy_revision: 2)).to be_empty
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 2)).to eq(version: 0, history: [], state: {})
+
+    commit = memory.commit_proposal(
+      account_id: 101, session_key: session_a, expected_version: 0,
+      proposal: { user_message: 'rev2 first', assistant_message: 'rev2 reply', state: { 'policy_revision' => 2 } }
+    )
+    expect(commit).to eq(committed: true, version: 1)
+
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 2)[:history].pluck(:content))
+      .to eq(['rev2 first', 'rev2 reply'])
+    expect(memory.read(account_id: 101, session_key: session_a).pluck(:content)).to eq(['rev2 first', 'rev2 reply'])
+
+    memory.commit_proposal(
+      account_id: 101, session_key: session_a, expected_version: 1,
+      proposal: { user_message: 'rev3 first', assistant_message: 'rev3 reply', state: { 'policy_revision' => 3 } }
+    )
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 3)[:history].pluck(:content))
+      .to eq(['rev3 first', 'rev3 reply'])
+    expect(memory.read(account_id: 101, session_key: session_a).pluck(:content)).to eq(['rev3 first', 'rev3 reply'])
+  end
 end
