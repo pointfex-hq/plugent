@@ -10,12 +10,14 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_12_123547) do
+  create_schema "plugent"
+
   # These extensions should be enabled to support this database
+  enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
   enable_extension "pgcrypto"
-  enable_extension "plpgsql"
   enable_extension "vector"
 
   create_table "access_tokens", force: :cascade do |t|
@@ -523,8 +525,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
     t.integer "status", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["account_id"], name: "index_captain_faq_suggestions_on_account_id"
     t.index ["account_id", "assistant_id", "status", "language"], name: "idx_cap_faq_suggestions_on_account_assistant_status_language"
+    t.index ["account_id"], name: "index_captain_faq_suggestions_on_account_id"
     t.index ["assistant_id"], name: "index_captain_faq_suggestions_on_assistant_id"
     t.index ["embedding"], name: "vector_idx_captain_faq_suggestions_embedding", opclass: :vector_cosine_ops, using: :ivfflat
   end
@@ -807,8 +809,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
     t.jsonb "phone_number_health", default: {}, null: false
     t.datetime "phone_number_health_checked_at"
     t.string "phone_number_health_error", limit: 500
-    t.index ["phone_number_health_checked_at"], name: "index_channel_whatsapp_on_phone_number_health_checked_at"
     t.index ["phone_number"], name: "index_channel_whatsapp_on_phone_number", unique: true
+    t.index ["phone_number_health_checked_at"], name: "index_channel_whatsapp_on_phone_number_health_checked_at"
   end
 
   create_table "companies", force: :cascade do |t|
@@ -845,8 +847,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
     t.datetime "updated_at", null: false
     t.boolean "hmac_verified", default: false
     t.string "pubsub_token"
-    t.index ["contact_id"], name: "index_contact_inboxes_on_contact_id"
     t.index ["contact_id", "inbox_id"], name: "index_contact_inboxes_on_contact_id_and_inbox_id"
+    t.index ["contact_id"], name: "index_contact_inboxes_on_contact_id"
     t.index ["inbox_id", "source_id"], name: "index_contact_inboxes_on_inbox_id_and_source_id", unique: true
     t.index ["inbox_id"], name: "index_contact_inboxes_on_inbox_id"
     t.index ["pubsub_token"], name: "index_contact_inboxes_on_pubsub_token", unique: true
@@ -1161,7 +1163,7 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
     t.index ["copilot_tool_call_id"], name: "index_copilot_runs_on_copilot_tool_call_id", unique: true
     t.index ["source_run_id"], name: "index_copilot_runs_on_source_run_id"
     t.index ["status"], name: "index_copilot_runs_awaiting_approval", where: "((status)::text = 'awaiting_approval'::text)"
-    t.index ["status"], name: "index_copilot_runs_claimable", where: "((status)::text = ANY ((ARRAY['queued'::character varying, 'running'::character varying])::text[]))"
+    t.index ["status"], name: "index_copilot_runs_claimable", where: "((status)::text = ANY (ARRAY[('queued'::character varying)::text, ('running'::character varying)::text]))"
     t.index ["user_id"], name: "index_copilot_runs_on_user_id"
   end
 
@@ -1314,8 +1316,8 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
     t.jsonb "metadata", default: {}, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["data_import_id", "id"], name: "index_pending_data_import_items", where: "(status = 0)"
     t.index ["chatwoot_record_type", "chatwoot_record_id"], name: "idx_data_import_items_on_record"
+    t.index ["data_import_id", "id"], name: "index_pending_data_import_items", where: "(status = 0)"
     t.index ["data_import_id", "source_object_type", "source_object_id"], name: "idx_data_import_items_on_import_and_source", unique: true
     t.index ["data_import_id"], name: "index_data_import_items_on_data_import_id"
     t.index ["source_provider", "source_object_type", "source_object_id"], name: "idx_data_import_items_on_source"
@@ -1373,10 +1375,10 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "inbox_id"
-    t.index ["account_id", "name", "template_type", "locale"], name: "index_email_templates_on_account_scope", unique: true, where: "(account_id IS NOT NULL) AND (inbox_id IS NULL)"
+    t.index ["account_id", "name", "template_type", "locale"], name: "index_email_templates_on_account_scope", unique: true, where: "((account_id IS NOT NULL) AND (inbox_id IS NULL))"
     t.index ["inbox_id", "name", "template_type", "locale"], name: "index_email_templates_on_inbox_scope", unique: true, where: "(inbox_id IS NOT NULL)"
     t.index ["inbox_id"], name: "index_email_templates_on_inbox_id"
-    t.index ["name", "template_type", "locale"], name: "index_email_templates_on_installation_scope", unique: true, where: "(account_id IS NULL) AND (inbox_id IS NULL)"
+    t.index ["name", "template_type", "locale"], name: "index_email_templates_on_installation_scope", unique: true, where: "((account_id IS NULL) AND (inbox_id IS NULL))"
   end
 
   create_table "folders", force: :cascade do |t|
@@ -1919,6 +1921,26 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
   add_foreign_key "inboxes", "portals"
   add_foreign_key "shopify_custom_apps", "accounts"
   add_foreign_key "user_sessions", "users"
+  require_relative 'plugent/catalogue_schema_v1'
+  PlugentCatalogueSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/setup_schema_v1'
+  PlugentSetupSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/import_schema_v1'
+  PlugentImportSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/catalogue_details_schema_v1'
+  PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/import_retention_v1'
+  PlugentImportRetentionV1.install(connection)
+  require_relative 'plugent/catalogue_photo_schema_v1'
+  PlugentCataloguePhotoSchemaV1.install(connection)
+  require_relative 'plugent/knowledge_publication_schema_v1'
+  PlugentKnowledgePublicationSchemaV1.install(connection)
+  require_relative 'plugent/assistant_preferences_schema_v1'
+  PlugentAssistantPreferencesSchemaV1.install(connection)
+  require_relative 'plugent/knowledge_aliases_schema_v1'
+  PlugentKnowledgeAliasesSchemaV1.install(connection)
+  require_relative 'plugent/assistant_runtime_schema_v1'
+  PlugentAssistantRuntimeSchemaV1.install(connection)
   create_trigger("accounts_after_insert_row_tr", :generated => true, :compatibility => 1).
       on("accounts").
       after(:insert).
@@ -1948,22 +1970,4 @@ ActiveRecord::Schema[7.1].define(version: 2026_12_10_134021) do
     "NEW.display_id := nextval('camp_dpid_seq_' || NEW.account_id);"
   end
 
-  require_relative 'plugent/catalogue_schema_v1'
-  PlugentCatalogueSchemaV1.install(connection, force: :cascade)
-  require_relative 'plugent/setup_schema_v1'
-  PlugentSetupSchemaV1.install(connection, force: :cascade)
-  require_relative 'plugent/import_schema_v1'
-  PlugentImportSchemaV1.install(connection, force: :cascade)
-  require_relative 'plugent/catalogue_details_schema_v1'
-  require_relative 'plugent/import_retention_v1'
-  require_relative 'plugent/catalogue_photo_schema_v1'
-  PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)
-  PlugentImportRetentionV1.install(connection)
-  PlugentCataloguePhotoSchemaV1.install(connection)
-  require_relative 'plugent/knowledge_publication_schema_v1'
-  PlugentKnowledgePublicationSchemaV1.install(connection)
-  require_relative 'plugent/assistant_preferences_schema_v1'
-  PlugentAssistantPreferencesSchemaV1.install(connection)
-  require_relative 'plugent/knowledge_aliases_schema_v1'
-  PlugentKnowledgeAliasesSchemaV1.install(connection)
 end

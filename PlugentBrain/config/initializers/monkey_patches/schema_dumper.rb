@@ -46,6 +46,9 @@ module ActiveRecord
           ].each do |table, column, file, constant|
             emit_plugent_helper(stream, file, constant) if plugent_column?(table, column)
           end
+          return unless plugent_policy_exists?('catalogue_items', 'assistant_read')
+
+          emit_plugent_helper(stream, 'assistant_runtime_schema_v1', 'PlugentAssistantRuntimeSchemaV1')
         end
 
         def emit_plugent_helper(stream, file, constant, force: false)
@@ -63,6 +66,16 @@ module ActiveRecord
             SELECT 1 FROM pg_proc proc
             JOIN pg_namespace ns ON ns.oid = proc.pronamespace
             WHERE ns.nspname = 'plugent' AND proc.proname = #{@connection.quote(name)}
+          SQL
+          @connection.select_value(sql).present?
+        end
+
+        def plugent_policy_exists?(table, policy)
+          sql = <<~SQL.squish
+            SELECT 1 FROM pg_policies
+            WHERE schemaname = 'plugent'
+              AND tablename = #{@connection.quote(table)}
+              AND policyname = #{@connection.quote(policy)}
           SQL
           @connection.select_value(sql).present?
         end

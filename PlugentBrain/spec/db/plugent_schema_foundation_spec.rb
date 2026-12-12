@@ -49,7 +49,8 @@ RSpec.describe 'Plugent database foundation (P2.1-01)', type: :model do
         'PlugentCataloguePhotoSchemaV1.install(connection)',
         'PlugentKnowledgePublicationSchemaV1.install(connection)',
         'PlugentAssistantPreferencesSchemaV1.install(connection)',
-        'PlugentKnowledgeAliasesSchemaV1.install(connection)'
+        'PlugentKnowledgeAliasesSchemaV1.install(connection)',
+        'PlugentAssistantRuntimeSchemaV1.install(connection)'
       ]
 
       positions = expected_helpers.map { |helper| dumped.index(helper) }
