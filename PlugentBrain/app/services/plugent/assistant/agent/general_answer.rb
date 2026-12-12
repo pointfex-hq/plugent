@@ -61,57 +61,6 @@ class Plugent::Assistant::Agent::GeneralAnswer
     \b(?:ei|oi|apnader|dekhao|dekhaw|lagbe|chai|ta|ti)\b|
     (?<![\p{L}\p{M}])(?:এই|ওই|আপনাদের|দেখান|লাগবে|চাই)(?![\p{L}\p{M}])|(?:টা|টি)(?![\p{L}\p{M}])
   /ix
-  SELLER_REPLY = %r{
-    [৳$€£@]|https?://|www\.|\b01\d{9}\b|\b\d{7,}\b|\d+\s*%|
-    \b(?:
-      we\s+(?:still\s+)?(?:have|carry|sell|offer|deliver|ship|stock|provide|accept|
-        can\s+(?:reserve|hold|book|deliver|ship|offer|send|discount|give))|
-      we(?:'ve|\s+have)\s+got|
-      our\s+(?:shop|store|showroom|stock|price\w*|delivery|shipping|policy|policies|items?|
-        products?|panjabis?|catalogue|catalog|team|staff|offer\w*|discount\w*)|
-      i(?:'ll|'m\s+going\s+to|\s+will|\s+can)\s+(?:reserve|hold|book|set\s+aside|ship|deliver|
-        send|discount|guarantee|promise|notify|confirm\s+(?:stock|price|availability|order|delivery))|
-      reserve\w*|set\s+aside|hold\s+(?:it|this|that|one|your|the\s+item)|guarantee\w*|promise\w*|
-      (?:in|out\s+of|limited|low|fresh|new|plenty\s+of|back\s+in)\s+stock|left\s+in\s+stock|
-      stock\s+(?:is\s+)?(?:available|limited|low|running\s+out|left|remaining|ready|ache|ase|nei|nai|shesh|kom)|
-      restock\w*|sold\s+out|sells?\s+out|selling\s+fast|
-      (?:still|currently|now)\s+available|
-      available\s+(?:now|today|right\s+now|in\s+all\s+sizes|for\s+(?:order|delivery|purchase|pickup|shipping))|
-      only\s+(?:a\s+few|\d+|one|two|three|four|five)\s+(?:left|remaining|available)|
-      \d+\s+(?:left|available|remaining|in\s+stock|pieces?|pcs|units?|items?)|
-      prices?|priced|pricing|costs?\s*(?:৳|\$|€|£|\d|tk|bdt|taka)|
-      free\s+(?:delivery|shipping|gift|return\w*|exchange\w*|sample|today)|
-      (?:same|next|fast|express|overnight|zero|24[-\s]?hour|\d+[-\s]?day)[-\s]?(?:day\s+)?(?:delivery|shipping)|
-      deliver(?:s|ed|ing)?\s+(?:within|in|to|today|tomorrow|nationwide|worldwide|across|right\s+to|at\s+your)|
-      ships?\s+(?:within|in|today|tomorrow|nationwide|worldwide|across|from)|
-      delivery\s+(?:fee|charge|cost|is|to|inside|outside|within|takes?|available|guaranteed|across|nationwide)|
-      shipping\s+(?:fee|charge|cost|is|to|within|policy|available|guaranteed|nationwide)|
-      (?:easy|hassle[-\s]?free|instant|\d+[-\s]?day)\s+(?:returns?|exchanges?)|
-      returns?\s+(?:within|accepted|available|guaranteed|policy|window|kora\s+jabe|hobe|are\s+(?:free|easy|accepted|allowed))|
-      (?:return|exchange|refund)\s+(?:policy|window|within|available|accepted|guaranteed)|
-      money[-\s]?back|full\s+refund|
-      discounts?|promos?|coupons?|vouchers?|clearance|
-      (?:flash|mega|eid|winter|summer|holiday|today'?s?)\s+sale|sale\s+(?:ends?|starts?|today|now|live)|
-      (?:special|limited|exclusive|today'?s?)\s+offers?|buy\s+\d+\s+get\s+\d+|
-      shop\s+(?:now|today|with\s+us|our)|
-      refunds?|warranty|
-      bkash|nagad|cash\s+on\s+delivery|\bcod\b|
-      showroom|catalogue|catalog|sku|
-      (?:place|confirm|cancel|track|your)\s+orders?|order\s+(?:now|today|online|here|it|this|that|korun)|
-      book\s+korun|
-      (?:buy|purchase)\s+(?:it|this|that|from\s+us|here|now|today|for)|
-      visit\s+(?:us|our\s+(?:shop|store|showroom|website))|call\s+(?:us|our|now|\+?\d)|
-      taka|bdt|\btk\b|daam|(?:er|ta|ti)\s+dam|dam\s*(?:koto|holo|hobe|\d|৳|tk|taka|bdt)|
-      paben|rakhbo|rakhi|dokan\w*|
-      amader\s+(?:kache|dokan|product|item|stock|price|dam|delivery|offer|discount|showroom)
-    )\b|
-    (?<![\p{L}\p{M}])(?:
-      (?:দাম|স্টক|টাকা|ডেলিভারি|চার্জ|ছাড়|ছাড়|অফার|ডিসকাউন্ট|অর্ডার|রিজার্ভ|
-         রিফান্ড|রিটার্ন|এক্সচেঞ্জ|বিকাশ|নগদ|শোরুম|দোকান)(?:টা|টি|গুলো|ের|র|ে)?|
-      রাখব|পাবেন|মানি\s+ব্যাক|বুক\s+করুন|আমাদের\s+(?:কাছে|দোকানে|পণ্যের|স্টকে|দাম|ডেলিভারি|অফার|শোরুম)
-    )(?![\p{L}\p{M}])
-  }ix
-
   def self.admit?(message, history, reply)
     question = normalize(message)
     text = normalize(reply)
@@ -157,8 +106,7 @@ class Plugent::Assistant::Agent::GeneralAnswer
   end
 
   def self.seller_reply?(text)
-    normalized = text.tr('’', "'")
-    SELLER_REPLY.match?(normalized) || Plugent::Assistant::Router::SKU.match?(normalized)
+    Plugent::Assistant::Agent::DirectReplyBoundary.seller_claim?(text)
   end
 
   private_class_method :normalize, :safe_pair?, :social_request?, :resolve_continuation,

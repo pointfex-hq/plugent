@@ -5,12 +5,12 @@ class Plugent::Assistant::Agent::TerminalPlan
     When ready to answer without calling another tool, reply in plain text using exactly one of these formats:
     - Ordinary greeting, chat, or general knowledge (no shop tools needed): start with "DIRECT:" followed by your concise answer. Never mention shop delivery, returns, stock, prices, or offers in a DIRECT reply.
     - Verified seller facts, recommendations, or comparisons (after calling get_product_details, get_delivery_fee, or search_shop_knowledge; search_catalogue only finds candidates): start with "GROUNDED:" followed by 1 to 6 comma-separated exact ref values from tool results' claims arrays, in order. Never add other text, prices, or explanations. For a recorded material preference, pick material_match when offered. For a verified budget/need recommendation, pick recommendation when offered; for a multi-product comparison, pick price_comparison when offered.
-    - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", "CLARIFY: location", or "CLARIFY: preference".
+    - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", "CLARIFY: location", "CLARIFY: preference", or "CLARIFY: budget" (use "CLARIFY: budget" when a stated budget cap is unclear or ambiguous).
     - Fact unavailable or uncertain: reply with exactly "UNAVAILABLE".
   TEXT
   DIRECT_PATTERN = /\ADIRECT:[ \t]*(.+)\z/m
   GROUNDED_PATTERN = /\AGROUNDED:[ \t]*([A-Za-z0-9:_-]+(?:[ \t]*,[ \t]*[A-Za-z0-9:_-]+){0,5})\z/
-  CLARIFY_PATTERN = /\ACLARIFY:[ \t]*(item|variant|location|preference)\z/
+  CLARIFY_PATTERN = /\ACLARIFY:[ \t]*(item|variant|location|preference|budget)\z/
   UNAVAILABLE_PATTERN = /\AUNAVAILABLE\z/
   MAX_GROUNDED_ITEMS = 3
   QUESTIONS = {
@@ -21,6 +21,11 @@ class Plugent::Assistant::Agent::TerminalPlan
       'What style, colour, size, or budget would you prefer?',
       'Apni kon style, color, size ba budget-er moddhe khujchen?',
       'আপনি কোন ধরন, রং, সাইজ বা বাজেটের মধ্যে খুঁজছেন?'
+    ],
+    'budget' => [
+      'Could you confirm your maximum budget in BDT (for example, 1500 BDT) before I recommend?',
+      'Recommend korar age apnar maximum budget-ta BDT-te (jemon 1500 taka) confirm korben?',
+      'সাজেস্ট করার আগে আপনার সর্বোচ্চ বাজেটটা টাকায় (যেমন ১,৫০০ টাকা) নিশ্চিত করবেন?'
     ]
   }.freeze
   attr_reader :evidence
@@ -134,6 +139,8 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def unavailable
+    return clarify({ 'mode' => 'clarify', 'question' => 'budget' }) if evidence.budget_unclear?
+
     payload('safe_fallback', 'evidence_unavailable', Plugent::Assistant::Agent::SafetyPolicy.fallback_reply(@language))
   end
 

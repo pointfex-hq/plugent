@@ -30,7 +30,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
     return store.complete(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED) unless policy_allows?(policy, expected_revision, row)
 
     payload, proposal = execute_turn(
-      account_id: account_id, actor: actor, row: row,
+      account_id: account_id, actor: actor, row: row.merge(policy_revision: expected_revision),
       photo: photo, conversation: conversation
     )
     final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)

@@ -37,7 +37,7 @@ module Plugent::Assistant
       if ARGV[2] ~= '' and cur ~= tonumber(ARGV[2]) then return 'stale_context' end
       local next_state = cjson.decode(ARGV[5])
       local next_policy = type(next_state) == 'table' and next_state.policy_revision or nil
-      if prev_policy ~= nil and next_policy ~= nil and prev_policy ~= next_policy then
+      if next_policy ~= nil and prev_policy ~= next_policy then
         redis.call('DEL', KEYS[2])
       end
       if ARGV[3] ~= '' and ARGV[4] ~= '' then
