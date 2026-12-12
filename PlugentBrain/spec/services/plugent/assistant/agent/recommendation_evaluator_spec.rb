@@ -99,4 +99,26 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
     expect(Plugent::Assistant::Agent::SessionContext.resolve_language('Reply in English please', nil, { 'language' => 'bn' })).to eq('en')
     expect(Plugent::Assistant::Agent::SessionContext.resolve_language('বাংলায় বলুন', nil, { 'language' => 'en' })).to eq('bn')
   end
+
+  it 'enforces the same hard budget for plain, comma-formatted, and Bengali-digit limits', :aggregate_failures do
+    over_item = { id: 40, revision: 1, name: 'Classic Panjabi', price_mode: 'fixed', price_bdt: '1800.00',
+                  stock_state: 'in_stock', custom_fields: { 'material' => 'Cotton' }, variants: [] }
+    fit_item = { id: 41, revision: 1, name: 'Budget Panjabi', price_mode: 'fixed', price_bdt: '1400.00',
+                 stock_state: 'in_stock', custom_fields: { 'material' => 'Cotton' }, variants: [] }
+
+    ['Recommend a panjabi under 1500', 'Recommend a panjabi under 1,500', 'Recommend a panjabi under ১,৫০০',
+     '১,৫০০ টাকার মধ্যে ভালো পাঞ্জাবি সাজেস্ট করুন', '1,500 er moddhe panjabi suggest korun'].each do |prompt|
+      evaluator = described_class.new(prompt, language: 'en')
+      expect(evaluator.budget_bdt).to eq(BigDecimal(1500))
+
+      turn = build_turn(prompt, language: 'en')
+      over_claims = turn.evidence.attach('get_product_details', details_for(over_item), account_id: 17, byte_limit: 4096).fetch(:claims, [])
+      fit_claims = turn.evidence.attach('get_product_details', details_for(fit_item), account_id: 17, byte_limit: 4096).fetch(:claims, [])
+
+      expect(over_claims.pluck('kind')).not_to include('recommendation')
+      rec = fit_claims.find { |claim| claim['kind'] == 'recommendation' }
+      expect(rec).not_to be_nil
+      expect(render_raw(turn, "GROUNDED: #{rec['ref']}")[:reply_text]).to include('Budget Panjabi', '৳1400.00', 'within your ৳1500 budget')
+    end
+  end
 end

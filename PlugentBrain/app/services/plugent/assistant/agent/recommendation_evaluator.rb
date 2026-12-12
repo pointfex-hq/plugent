@@ -3,10 +3,11 @@
 class Plugent::Assistant::Agent::RecommendationEvaluator
   BANGLA_DIGITS = '০১২৩৪৫৬৭৮৯'
   ASCII_DIGITS = '0123456789'
+  AMOUNT = '((?:\d{1,3}(?:,\d{2,3})+|\d{2,7})(?:\.\d{1,2})?)'
   BUDGET_PATTERN = /
-    (?:under|below|within|up\s+to|max|budget(?:\s+of)?|less\s+than)\s*(?:bdt|tk\.?|taka|৳)?\s*(\d{2,7}) |
-    (?:৳|bdt|tk\.?)\s*(\d{2,7})\s*(?:er\s+(?:moddhe|bhitore|vitore|niche)|budget|max|or\s+less|এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে)) |
-    (\d{2,7})\s*(?:taka|tk\.?|bdt|টাকা(?:র)?)?\s*(?:er\s+(?:moddhe|bhitore|vitore|niche)|এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে)|টাকার\s+মধ্যে)
+    (?:under|below|within|up\s+to|max|budget(?:\s+of)?|less\s+than)\s*(?:bdt|tk\.?|taka|৳)?\s*#{AMOUNT} |
+    (?:৳|bdt|tk\.?)\s*#{AMOUNT}\s*(?:er\s+(?:moddhe|bhitore|vitore|niche)|budget|max|or\s+less|এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে)) |
+    #{AMOUNT}\s*(?:taka|tk\.?|bdt|টাকা(?:র)?)?\s*(?:er\s+(?:moddhe|bhitore|vitore|niche)|এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে)|টাকার\s+মধ্যে)
   /ix
   RECOMMEND_INTENT = /
     \b(?:recommend|suggest|which\s+one|better\s+(?:option|choice|within|for)|best\s+(?:option|choice|within|for)|
@@ -95,8 +96,8 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
     match = BUDGET_PATTERN.match(text)
     return unless match
 
-    digits = match.captures.compact.first
-    BigDecimal(digits) if digits.present?
+    raw = match.captures.compact.first&.delete(',')
+    BigDecimal(raw) if raw.present?
   end
 
   def fit_reasons(item)
