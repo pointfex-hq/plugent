@@ -1,6 +1,6 @@
 # Team status
 
-Read the [architecture](ARCHITECTURE_OVERVIEW.md), [agent entry instructions](../../PlugentBrain/AGENTS.md#plugent-task-entry), [run guide](HOW_TO_RUN.md), and [next tickets](OPEN_ISSUES.md#next-tickets-in-dependency-order). The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) sets acceptance and the [team workflow](../../plan/team-workflow.md) describes review.
+Read the [architecture](ARCHITECTURE_OVERVIEW.md), [agent entry instructions](../../PlugentBrain/AGENTS.md#plugent-task-entry), [run guide](HOW_TO_RUN.md), and [next tickets](OPEN_ISSUES.md#next-tickets-in-dependency-order). The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) is the draft product reference. The [team workflow](../../plan/team-workflow.md) describes review.
 
 **Gate 1 Go was recorded on 10 December 2026** at `cbdff1f` on `pramit/plugent-gate1-phase1-handoff`. The independent Linux Mint run passed at `f498779a8875ef313f4e00194b41b5f83b067090`. The tester’s name was absent from the supplied report. Gate 1 closes the independent foundation boot check. Phase 1 contract sign-offs, acceptance, and integration into `dev` remain separate. [Decision and image evidence](../../plan/gate-1/GO-NO-GO.md) · [Phase 1 sign-off](../../plan/gate-1/API-DB-SIGNOFF.md)
 
@@ -32,14 +32,18 @@ Application candidate `92187e0` on `pramit/phase2-photo-acceptance`. Local evalu
 
 ## Phase 2.1 agentic foundation (`P2.1-01` – `P2.1-08`)
 
-Implemented on `pramit/phase-2-1-issues-1-4` ([#12](https://github.com/pointfex-hq/plugent/pull/12)) and `pramit/phase-2-1-issues-5-8` (awaiting owner review before merge to `dev`):
+Integrated into `dev` at `9b5045f`. [PR #12](https://github.com/pointfex-hq/plugent/pull/12) merged as `bcaea11`, followed by [PR #13](https://github.com/pointfex-hq/plugent/pull/13) as `9b5045f`. The verified integration tree ran 151 RSpec examples with zero failures and one opt-in skip, and 17 Vitest tests passed. RuboCop and Plugent ESLint passed in the integration review. The standalone foundation migration and combined candidate migration/dump/load were verified on isolated PostgreSQL databases.
 
 - **Database & RLS (`P2.1-01`, `P2.1-02`):** Fresh `db:migrate` passes without duplicate delivery-fee column failures; `SchemaDumper` preserves all 10 Plugent schema helpers on `db:schema:dump` / `db:schema:load`; `plan/gate-1/phase1-runtime.sql` and `PlugentBrain/db/plugent/runtime_grants.sql` grant least-privilege column-level `UPDATE` on `plugent.catalogue_images` embedding columns; `PlugentAssistantRuntimeSchemaV1` and `Plugent::AssistantContext` (restricted strictly to verified `for_owner_preview` construction until Phase 3 channel identity resolution) enforce read-only tenant-scoped assistant reads under real `NOSUPERUSER NOBYPASSRLS` PostgreSQL roles; Compose configs (`docker-compose*.yaml`) use non-superuser runtime roles via `init-plugent-runtime.sh`.
 - **Normalized provider, spend protection & bounded agent loop (`P2.1-03`, `P2.1-04`):** Provider adapters use model-specific rates and reserve estimated spend through the atomic Redis counter before each outbound attempt, including fallback attempts. `GET test_chat/usage` reports those reservations. The tool registry validates nested objects and arrays, rejects unknown keys and tenant identifiers, and limits dispatch to read-only tools. The agent bounds rounds, tool calls, and time and retains an owner-only trace.
 - **Read-only tools, memory, persona & Test Chat (`P2.1-05` – `P2.1-07`):** Catalogue search and details limit customer-visible custom fields to `Plugent::Templates::DEFINITIONS` and variant options to public fields, including the supported `color` spelling. The knowledge controller honors explicit publication flags and retains defaults for omitted flags. Owner Test Chat uses bounded Redis conversation memory and a persisted assistant toggle. Photo matching retains its separate path.
 - **Evaluation & limitations (`P2.1-08`):**
-  - *Executed live Groq smoke:* On December 12, 2026, authenticated Owner Test Chat returned the synthetic catalogue price `1,750` and material `100% Cotton` via `get_product_details` on `openai/gpt-oss-20b`. The owner usage endpoint matched the exact Redis reservation for that turn.
+  - *Executed live Groq smoke:* On December 12, 2026, authenticated Owner Test Chat returned the synthetic catalogue price `1,750` and material `100% Cotton` via `get_product_details` on `openai/gpt-oss-20b`. The owner usage endpoint matched the exact Redis reservation for that turn. This was a separate opt-in run.
   - *Prepared evaluation fixture:* `docs/P2_1_AGENT_FRESH_EVAL.json` contains 12 fictional cases. The 12-case run and Bangla/Banglish naturalness review remain pending, and `live_eval_score` is `null`. [Manual procedure](HOW_TO_RUN.md#manual-verification-of-prepared-unseen-evaluation-cases-docsp2_1_agent_fresh_evaljson)
+
+## Phase 2.2 planning
+
+The [proposed specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) prioritizes grounded conversation over broader ingestion. The [architecture roadmap](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration) defines the 2.3 and 2.4 boundaries. Owner approval and merge of the canonical specification into `dev` are required before implementation starts.
 
 ## Evidence and what remains
 
