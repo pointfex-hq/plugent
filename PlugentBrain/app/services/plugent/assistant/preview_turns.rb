@@ -21,6 +21,26 @@ module Plugent::Assistant
       if not raw or cjson.decode(raw).status ~= 'running' then return false end
       return redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
     LUA
+    COMPLETE_AND_COMMIT = <<~LUA
+      local raw = redis.call('GET', KEYS[1])
+      if not raw or cjson.decode(raw).status ~= 'running' then return 'rejected' end
+      local cur = 0
+      local ctx_raw = redis.call('GET', KEYS[3])
+      if ctx_raw then
+        local ok, decoded = pcall(cjson.decode, ctx_raw)
+        if ok and type(decoded) == 'table' and type(decoded.version) == 'number' then cur = decoded.version end
+      end
+      if ARGV[2] ~= '' and cur ~= tonumber(ARGV[2]) then return 'stale_context' end
+      if ARGV[3] ~= '' and ARGV[4] ~= '' then
+        redis.call('RPUSH', KEYS[2], ARGV[3], ARGV[4])
+        redis.call('LTRIM', KEYS[2], -tonumber(ARGV[6]), -1)
+        redis.call('EXPIRE', KEYS[2], tonumber(ARGV[7]))
+      end
+      local next_ctx = cjson.encode({ version = cur + 1, state = cjson.decode(ARGV[5]) })
+      redis.call('SET', KEYS[3], next_ctx, 'EX', tonumber(ARGV[7]))
+      redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
+      return 'committed'
+    LUA
     CANCEL = <<~LUA.freeze
       local raw = redis.call('GET', KEYS[1])
       redis.call('SET', KEYS[1], '{"status":"cancelled"}', 'EX', ARGV[1])
@@ -78,6 +98,19 @@ module Plugent::Assistant
       @redis.eval(COMPLETE, keys: [key(id)], argv: [JSON.generate(payload)])
     end
 
+    def complete_with_memory(id, row, result, memory:, memory_proposal:)
+      return complete(id, row, result) unless memory_proposal.is_a?(Hash)
+
+      session_key = "preview:#{row.fetch(:session_key)}"
+      payload = row.except(:text, :photo).merge(result, status: 'completed')
+      argv = [JSON.generate(payload)] + memory.commit_argv(memory_proposal, expected_version: memory_proposal[:expected_version])
+      keys = [key(id), memory.history_key(@account_id, session_key), memory.context_key(@account_id, session_key)]
+      outcome = @redis.eval(COMPLETE_AND_COMMIT, keys: keys, argv: argv)
+      return complete(id, row, stale_turn_payload(result)) if outcome == 'stale_context'
+
+      outcome == 'committed'
+    end
+
     def cancel(id)
       raw = @redis.eval(CANCEL, keys: [key(valid_id(id, 'turn_id'))], argv: [PHOTO_TTL.to_i])
       return unless raw
@@ -96,6 +129,13 @@ module Plugent::Assistant
 
     def public_data(row)
       row.except(:text, :photo, :digest, :session_key, :policy_revision)
+    end
+
+    def stale_turn_payload(result)
+      Plugent::Assistant::PreviewPolicy::SUPPRESSED.merge(
+        reason_code: 'stale_context',
+        language: result[:language] || 'en'
+      )
     end
 
     def read(id)

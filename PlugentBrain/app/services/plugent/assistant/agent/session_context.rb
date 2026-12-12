@@ -1,0 +1,203 @@
+# frozen_string_literal: true
+
+class Plugent::Assistant::Agent::SessionContext
+  MAX_CANDIDATES = 3
+  CLARIFY_REASONS = {
+    'clarify_item' => 'item',
+    'clarify_variant' => 'variant',
+    'clarify_location' => 'location'
+  }.freeze
+
+  def self.sanitize(raw)
+    return {} unless raw.is_a?(Hash)
+
+    data = raw.deep_stringify_keys
+    {
+      'selected_item' => sanitize_item(data['selected_item']),
+      'selected_variant' => sanitize_variant(data['selected_variant']),
+      'candidate_items' => sanitize_candidates(data['candidate_items']),
+      'pending_clarification' => sanitize_clarification(data['pending_clarification']),
+      'language' => sanitize_language(data['language']),
+      'policy_revision' => data['policy_revision'].is_a?(Integer) ? data['policy_revision'] : nil
+    }.compact
+  end
+
+  def self.prompt_section(state)
+    clean = sanitize(state)
+    lines = build_prompt_lines(clean)
+    return if lines.empty?
+
+    (['Accepted session context (references only; always call read tools for current prices, stock, and fees):'] + lines).join("\n")
+  end
+
+  def self.next_state(previous:, message:, result:, observed:, policy_revision: nil)
+    prev = sanitize(previous)
+    state = base_state(prev, result[:language], policy_revision)
+    return state unless %w[answer clarify].include?(result[:outcome])
+
+    apply_observed_context(state, prev, message, result, observed || {})
+    state.compact
+  end
+
+  def self.resolve_language(message, requested, session_state = nil)
+    return requested if Plugent::Assistant::Interpreter::LANGUAGES.include?(requested)
+
+    saved = extract_saved_language(session_state)
+    return saved if saved && terse_follow_up?(message)
+
+    Plugent::Assistant::Interpreter.language_for(message) || saved || 'en'
+  end
+
+  def self.extract_saved_language(session_state)
+    return unless session_state.is_a?(Hash)
+
+    sanitize_language(session_state['language'] || session_state[:language])
+  end
+
+  def self.terse_follow_up?(message)
+    text = message.to_s.unicode_normalize(:nfkc).strip
+    !text.match?(/[\u0980-\u09ff]/) && text.scan(/[a-zA-Z]+/).size <= 1 && !text.match?(/\A(?:hi|hey|hello|thanks|thank|yes|no)\b/i)
+  end
+
+  def self.build_prompt_lines(clean)
+    [
+      selected_item_line(clean['selected_item']),
+      selected_variant_line(clean['selected_variant']),
+      candidates_line(clean),
+      clean['pending_clarification'] ? "- Pending clarification: #{clean['pending_clarification']}" : nil,
+      clean['language'] ? "- Recent customer language: #{clean['language']}" : nil
+    ].compact
+  end
+
+  def self.selected_item_line(item)
+    return unless item
+
+    sku = item['sku'].present? ? ", sku=#{item['sku']}" : ''
+    "- Selected product: item_id=#{item['id']}, name=#{item['name']}#{sku}"
+  end
+
+  def self.selected_variant_line(variant)
+    return unless variant
+
+    "- Selected variant: variant_id=#{variant['id']}, item_id=#{variant['item_id']}, options=#{variant['options'].to_json}"
+  end
+
+  def self.candidates_line(clean)
+    return unless clean['candidate_items'].present? && clean['selected_item'].nil?
+
+    "- Recent candidates: #{clean['candidate_items'].map { |c| "#{c['id']}:#{c['name']}" }.join(', ')}"
+  end
+
+  def self.base_state(prev, language, policy_revision)
+    {
+      'selected_item' => prev['selected_item'],
+      'selected_variant' => prev['selected_variant'],
+      'candidate_items' => prev['candidate_items'],
+      'pending_clarification' => prev['pending_clarification'],
+      'language' => sanitize_language(language) || prev['language'],
+      'policy_revision' => policy_revision.is_a?(Integer) ? policy_revision : prev['policy_revision']
+    }
+  end
+
+  def self.apply_observed_context(state, prev, message, result, observed)
+    if result[:outcome] == 'clarify'
+      apply_clarification(state, observed, result[:reason_code])
+      return
+    end
+
+    apply_grounded_selection(state, prev, message, result[:sources], observed)
+  end
+
+  def self.apply_clarification(state, observed, reason_code)
+    candidates = sanitize_candidates(observed[:candidates])
+    state['candidate_items'] = candidates if candidates.present?
+    state['pending_clarification'] = CLARIFY_REASONS[reason_code]
+    state['selected_variant'] = nil if state['pending_clarification'] == 'variant'
+    state['selected_item'] = nil if state['pending_clarification'] == 'item' && candidates.size > 1
+  end
+
+  def self.apply_grounded_selection(state, prev, message, sources, observed)
+    used = Array(sources)
+    return if used.empty?
+
+    state['pending_clarification'] = nil
+    update_selected_item(state, prev, used, observed)
+    update_selected_variant(state, prev, message, used, observed)
+  end
+
+  def self.update_selected_item(state, prev, used, observed)
+    item_ids = used.select { |s| s[:kind] == 'catalogue_item' }.pluck(:id).uniq
+    return unless item_ids.one?
+
+    item = observed.fetch(:items, {})[item_ids.first]
+    return unless item
+
+    state['selected_item'] = sanitize_item(item)
+    state['candidate_items'] = nil
+    state['selected_variant'] = nil if prev.dig('selected_item', 'id') != item[:id]
+  end
+
+  def self.update_selected_variant(state, prev, message, used, observed)
+    variant_ids = used.select { |s| s[:kind] == 'variant' }.pluck(:id).uniq
+    if variant_ids.one?
+      variant = observed.fetch(:variants, {})[variant_ids.first]
+      state['selected_variant'] = sanitize_variant(variant) if variant
+      return
+    end
+
+    return unless variant_ids.many? || colour_or_size_changed?(prev['selected_variant'], message)
+
+    state['selected_variant'] = nil
+  end
+
+  def self.colour_or_size_changed?(prev_variant, message)
+    return false unless prev_variant
+
+    matcher = Plugent::Assistant::Agent::VariantMatcher.new(message.to_s)
+    !matcher.matches_saved_options?(prev_variant['options'])
+  end
+
+  def self.sanitize_item(item)
+    return unless item.is_a?(Hash)
+
+    data = item.stringify_keys
+    id = data['id']
+    name = data['name'].to_s.strip
+    return unless id.is_a?(Integer) && id.positive? && name.present?
+
+    { 'id' => id, 'name' => name.slice(0, 120), 'sku' => data['sku'].to_s.strip.slice(0, 60).presence }.compact
+  end
+
+  def self.sanitize_variant(variant)
+    return unless variant.is_a?(Hash)
+
+    data = variant.stringify_keys
+    options = data['options'].is_a?(Hash) ? data['options'].stringify_keys.slice('size', 'color', 'colour') : {}
+    return unless positive_int?(data['id']) && positive_int?(data['item_id']) && options.any?
+
+    { 'id' => data['id'], 'item_id' => data['item_id'], 'options' => options }
+  end
+
+  def self.positive_int?(value)
+    value.is_a?(Integer) && value.positive?
+  end
+
+  def self.sanitize_candidates(list)
+    items = Array(list).filter_map { |entry| sanitize_item(entry) }.uniq { |entry| entry['id'] }.first(MAX_CANDIDATES)
+    items.presence
+  end
+
+  def self.sanitize_clarification(value)
+    value if %w[item variant location].include?(value)
+  end
+
+  def self.sanitize_language(value)
+    value if Plugent::Assistant::Interpreter::LANGUAGES.include?(value)
+  end
+
+  private_class_method :extract_saved_language, :terse_follow_up?, :build_prompt_lines, :selected_item_line, :selected_variant_line, :candidates_line,
+                       :base_state, :apply_observed_context, :apply_clarification,
+                       :apply_grounded_selection, :update_selected_item, :update_selected_variant,
+                       :colour_or_size_changed?, :sanitize_item, :sanitize_variant, :positive_int?, :sanitize_candidates,
+                       :sanitize_clarification, :sanitize_language
+end

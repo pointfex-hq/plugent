@@ -19,8 +19,10 @@ class Plugent::Assistant::Agent::TerminalPlan
   }.freeze
   attr_reader :evidence
 
-  def initialize(context:, language:, messages:, limits:)
-    @evidence = Plugent::Assistant::Agent::TurnEvidence.new(account_id: context.account_id, language: language, question: messages.last.content)
+  def initialize(context:, language:, messages:, limits:, session_state: nil)
+    @evidence = Plugent::Assistant::Agent::TurnEvidence.new(
+      account_id: context.account_id, language: language, question: messages.last.content, session_state: session_state
+    )
     @question = messages.last.content
     @history = messages[1...-1]
     @language = language

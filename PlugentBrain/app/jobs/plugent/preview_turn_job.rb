@@ -29,8 +29,24 @@ class Plugent::PreviewTurnJob < ApplicationJob
     expected_revision = row[:policy_revision] || policy.revision
     return store.complete(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED) unless policy_allows?(policy, expected_revision, row)
 
-    payload = execute_turn(account_id: account_id, actor: actor, row: row, photo: photo, conversation: conversation)
-    store.complete(turn_id, row, eligible_result(payload, account_id, actor, conversation, expected_revision))
+    payload, proposal = execute_turn(
+      account_id: account_id, actor: actor, row: row,
+      photo: photo, conversation: conversation
+    )
+    final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)
+    complete_turn(store, turn_id, row, final_payload, proposal)
+  end
+
+  def complete_turn(store, turn_id, row, payload, proposal)
+    if proposal && payload[:outcome] != 'suppressed'
+      store.complete_with_memory(
+        turn_id, row, payload,
+        memory: Plugent::Assistant::ConversationMemory.new,
+        memory_proposal: proposal
+      )
+    else
+      store.complete(turn_id, row, payload)
+    end
   end
 
   def policy_allows?(policy, expected_revision, row)
@@ -38,24 +54,30 @@ class Plugent::PreviewTurnJob < ApplicationJob
   end
 
   def execute_turn(account_id:, actor:, row:, photo:, conversation:)
-    return run_photo_turn(account_id: account_id, actor: actor, photo: photo, conversation: conversation) if row[:photo]
+    return [run_photo_turn(account_id: account_id, actor: actor, photo: photo, conversation: conversation), nil] if row[:photo]
 
-    run_agent_turn(account_id: account_id, actor: actor, text: row.fetch(:text), conversation: conversation)
+    run_agent_turn(
+      account_id: account_id, actor: actor, text: row.fetch(:text),
+      conversation: conversation, expected_revision: row[:policy_revision]
+    )
   end
 
-  def run_agent_turn(account_id:, actor:, text:, conversation:)
+  def run_agent_turn(account_id:, actor:, text:, conversation:, expected_revision:)
     state = Plugent::Assistant::ConversationState.new
     waiting_reason = state.waiting_reason(account_id, conversation)
-    return waiting_payload(waiting_reason) if waiting_reason
+    return [waiting_payload(waiting_reason), nil] if waiting_reason
 
     budget = Plugent::Assistant::ReplyBudget.new
     rate_limit = budget.rate(account_id, "preview-owner:#{actor.id}")
-    return rate_limited_payload(rate_limit, text) if rate_limit
+    return [rate_limited_payload(rate_limit, text), nil] if rate_limit
 
     context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
-    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(context: context, session_key: conversation, message: text)
+    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(
+      context: context, session_key: conversation, message: text,
+      persist: false, policy_revision: expected_revision
+    )
     state.apply(account_id, conversation, result[:reason_code]) if result[:outcome] == 'would_handoff'
-    format_agent_payload(result)
+    [format_agent_payload(result), result[:memory_proposal]]
   end
 
   def format_agent_payload(result)

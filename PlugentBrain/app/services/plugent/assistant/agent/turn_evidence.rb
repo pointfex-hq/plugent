@@ -11,23 +11,41 @@ class Plugent::Assistant::Agent::TurnEvidence
     'unknown' => ['availability unknown', 'stock confirm kora jayni', 'স্টক নিশ্চিত নয়']
   }.freeze
 
-  def initialize(account_id:, language:, question:)
+  def initialize(account_id:, language:, question:, session_state: nil)
     @account_id = account_id
     @language = language
     @question = question.unicode_normalize(:nfkc).downcase
     @requested_skus = @question.scan(Plugent::Assistant::Router::SKU)
-    @variant_matcher = Plugent::Assistant::Agent::VariantMatcher.new(@question)
+    @variant_matcher = Plugent::Assistant::Agent::VariantMatcher.new(@question, session_state: session_state)
     @facts = {}
     @revisions = {}
     @policies = Set.new
+    @observed = { items: {}, variants: {}, candidates: [] }
   end
+
+  def observed_records = @observed.transform_values(&:dup)
 
   def attach(tool, payload, account_id:, byte_limit:)
     return payload unless account_id == @account_id && payload[:ok] == true
 
+    record_search_candidates(tool, payload)
     candidates = candidates_for(tool, payload)
-    return payload if candidates.empty?
+    candidates.empty? ? payload : store_candidates(payload, candidates, byte_limit)
+  end
 
+  def resolve(claim)
+    fact = resolve_ref(claim['ref']) if claim.is_a?(Hash)
+    fact if fact&.claim.eql?(claim)
+  end
+
+  def resolve_ref(ref)
+    fact = @facts[ref] if ref.is_a?(String)
+    fact if fact && current_read?(fact) && !(fact.claim['kind'] == 'policy' && @policies.size != 1)
+  end
+
+  private
+
+  def store_candidates(payload, candidates, byte_limit)
     enriched = payload.merge(claims: candidates.map(&:claim))
     return { ok: false, error: 'tool_result_too_large' } if JSON.generate(enriched).bytesize > byte_limit
 
@@ -35,30 +53,12 @@ class Plugent::Assistant::Agent::TurnEvidence
     enriched
   end
 
-  def resolve(claim)
-    return unless claim.is_a?(Hash)
-
-    fact = resolve_ref(claim['ref'])
-    fact if fact&.claim.eql?(claim)
-  end
-
-  def resolve_ref(ref)
-    fact = @facts[ref] if ref.is_a?(String)
-    return unless fact && current_read?(fact)
-
-    fact unless fact.claim['kind'] == 'policy' && @policies.size != 1
-  end
-
-  private
-
   def remember(fact)
     @facts[fact.claim.fetch('ref')] = fact
     fact.sources.each { |record| @revisions[record.values_at(:kind, :id)] = record[:revision] }
   end
 
-  def current_read?(fact)
-    fact.sources.all? { |record| @revisions[record.values_at(:kind, :id)] == record[:revision] }
-  end
+  def current_read?(fact) = fact.sources.all? { |record| @revisions[record.values_at(:kind, :id)] == record[:revision] }
 
   def candidates_for(tool, payload)
     case tool
@@ -98,18 +98,27 @@ class Plugent::Assistant::Agent::TurnEvidence
     item = payload.dig(:data, :item)
     return [] unless eligible_product?(payload, item)
 
+    @observed[:items][item[:id]] = { id: item[:id], name: item[:name], sku: item[:sku] }
     label = Templates.name(item.stringify_keys, @language)
     variants = Array(item[:variants])
     facts = material_facts(item, label)
     facts.concat(item_values(item, item, label)) if @variant_matcher.allow_item_values?(item, variants)
-    facts.concat(variant_facts(item, variants))
-    facts.compact
+    facts.concat(variant_facts(item, variants)).compact
+  end
+
+  def record_search_candidates(tool, payload)
+    return unless tool == 'search_catalogue'
+
+    data = payload[:data]
+    rows = data.is_a?(Hash) ? data[:items] : data
+    Array(rows).first(3).each do |entry|
+      @observed[:candidates] << entry.slice(:id, :name, :sku) if entry.is_a?(Hash) && entry[:id].is_a?(Integer) && entry[:name].present?
+    end
   end
 
   def eligible_product?(payload, item)
-    return false unless payload.dig(:data, :found) && item && matching_source(payload, item, 'catalogue_item')
-
-    @requested_skus.empty? || @requested_skus.include?(item[:sku].to_s.downcase)
+    payload.dig(:data, :found) && item && matching_source(payload, item, 'catalogue_item') &&
+      (@requested_skus.empty? || @requested_skus.include?(item[:sku].to_s.downcase))
   end
 
   def variant_facts(item, variants)
@@ -117,8 +126,8 @@ class Plugent::Assistant::Agent::TurnEvidence
       next [] unless @variant_matcher.match_variant?(variant, item, variants)
 
       display = @variant_matcher.display_options(variant[:options])
-      label = Templates.item_label(item.stringify_keys, display, @language)
-      item_values(item, variant, label)
+      @observed[:variants][variant[:id]] = { id: variant[:id], item_id: item[:id], options: display }
+      item_values(item, variant, Templates.item_label(item.stringify_keys, display, @language))
     end
   end
 
@@ -165,13 +174,8 @@ class Plugent::Assistant::Agent::TurnEvidence
   end
 
   def parent_price_source(item, variant)
-    field = if variant[:price_bdt].present?
-              'name'
-            elsif item[:price_mode] == 'quote'
-              'price_mode'
-            else
-              'price_bdt'
-            end
+    field = 'name' if variant[:price_bdt].present?
+    field ||= item[:price_mode] == 'quote' ? 'price_mode' : 'price_bdt'
     source(item, 'catalogue_item', item[:name], field)
   end
 
@@ -182,38 +186,31 @@ class Plugent::Assistant::Agent::TurnEvidence
   def fee_facts(payload)
     data = payload.fetch(:data)
     setting = Array(payload[:sources]).find { |s| s[:kind] == 'business_setting' }
-    return [] unless setting && data[:configured] && Plugent::Money.valid?(data[:fee_bdt])
+    return [] unless setting && data[:configured] && Plugent::Money.valid?(data[:fee_bdt]) && resolved_zone?(data)
 
-    return [] unless resolved_zone?(data)
-
-    field = {
-      'inside_dhaka' => 'delivery_fee_inside_dhaka_bdt', 'outside_dhaka' => 'delivery_fee_outside_dhaka_bdt'
-    }.fetch(data[:zone], 'delivery_fee_bdt')
+    field = { 'inside_dhaka' => 'delivery_fee_inside_dhaka_bdt', 'outside_dhaka' => 'delivery_fee_outside_dhaka_bdt' }
+            .fetch(data[:zone], 'delivery_fee_bdt')
     text = Templates.delivery(data[:fee_bdt], data[:zone].to_s.tr('_', ' '), @language)
     [fact('fee', text, [source(setting, 'business_setting', 'Delivery settings', field)])].compact
   end
 
   def resolved_zone?(data)
-    return data[:zone].nil? if data[:mode] == 'flat'
-
-    data[:mode] == 'zoned' && %w[inside_dhaka outside_dhaka].include?(data[:zone])
+    data[:mode] == 'flat' ? data[:zone].nil? : (data[:mode] == 'zoned' && %w[inside_dhaka outside_dhaka].include?(data[:zone]))
   end
 
   def policy_facts(payload)
     data = payload.fetch(:data)
     @policies << :ambiguous if data[:ambiguous]
-    Array(data[:entries]).filter_map do |entry|
-      @policies << [entry[:id], entry[:revision]]
-      next unless matching_source(payload, entry, 'faq') && complete_body?(entry)
-
-      text = [entry[:scope_label], entry[:title], entry[:body]].compact.join(' — ')
-      text += " (#{entry[:expires_at]})" if entry[:expires_at]
-      fact('policy', text, [source(entry, 'faq', entry[:title], 'body')])
-    end
+    Array(data[:entries]).filter_map { |entry| build_policy_fact(payload, entry) }
   end
 
-  def complete_body?(entry)
-    entry[:body_complete] == true && entry[:body].is_a?(String) && entry[:body].present?
+  def build_policy_fact(payload, entry)
+    @policies << [entry[:id], entry[:revision]]
+    return unless matching_source(payload, entry, 'faq') && entry[:body_complete] == true && entry[:body].is_a?(String) && entry[:body].present?
+
+    text = [entry[:scope_label], entry[:title], entry[:body]].compact.join(' — ')
+    text += " (#{entry[:expires_at]})" if entry[:expires_at]
+    fact('policy', text, [source(entry, 'faq', entry[:title], 'body')])
   end
 
   def localized(values)

@@ -12,6 +12,27 @@ class Plugent::Assistant::ConversationMemory
     return redis.call('LLEN', KEYS[1])
   LUA
 
+  COMMIT_LUA = <<~LUA
+    local cur = 0
+    local ctx_raw = redis.call('GET', KEYS[2])
+    if ctx_raw then
+      local ok, decoded = pcall(cjson.decode, ctx_raw)
+      if ok and type(decoded) == 'table' and type(decoded.version) == 'number' then cur = decoded.version end
+    end
+    if ARGV[1] ~= '' and cur ~= tonumber(ARGV[1]) then return 0 end
+    if ARGV[2] ~= '' and ARGV[3] ~= '' then
+      redis.call('RPUSH', KEYS[1], ARGV[2], ARGV[3])
+      redis.call('LTRIM', KEYS[1], -tonumber(ARGV[5]), -1)
+      redis.call('EXPIRE', KEYS[1], tonumber(ARGV[6]))
+    end
+    local next_ver = cur + 1
+    local payload = cjson.encode({ version = next_ver, state = cjson.decode(ARGV[4]) })
+    redis.call('SET', KEYS[2], payload, 'EX', tonumber(ARGV[6]))
+    return next_ver
+  LUA
+
+  attr_reader :ttl, :max_messages
+
   def initialize(redis: default_redis, ttl: TTL, max_messages: MAX_MESSAGES)
     @redis = redis
     @ttl = ttl.to_i
@@ -21,8 +42,19 @@ class Plugent::Assistant::ConversationMemory
   def read(account_id:, session_key:)
     return [] unless valid_scope?(account_id, session_key)
 
-    raw_entries = @redis.lrange(redis_key(account_id, session_key), -@max_messages, -1)
+    raw_entries = @redis.lrange(history_key(account_id, session_key), -@max_messages, -1)
     Array(raw_entries).filter_map { |raw| parse_entry(raw) }
+  end
+
+  def read_snapshot(account_id:, session_key:, policy_revision: nil)
+    return { version: 0, history: [], state: {} } unless valid_scope?(account_id, session_key)
+
+    version, state = read_context_record(account_id, session_key)
+    if policy_revision.is_a?(Integer) && state['policy_revision'].is_a?(Integer) && state['policy_revision'] != policy_revision
+      return { version: version, history: [], state: {} }
+    end
+
+    { version: version, history: read(account_id: account_id, session_key: session_key), state: state }
   end
 
   def append(account_id:, session_key:, user_message:, assistant_message:)
@@ -32,13 +64,37 @@ class Plugent::Assistant::ConversationMemory
     assistant_json = encode_entry('assistant', assistant_message)
     return 0 unless user_json && assistant_json
 
-    @redis.eval(APPEND_LUA, keys: [redis_key(account_id, session_key)], argv: [user_json, assistant_json, @max_messages, @ttl])
+    @redis.eval(APPEND_LUA, keys: [history_key(account_id, session_key)], argv: [user_json, assistant_json, @max_messages, @ttl])
+  end
+
+  def commit_proposal(account_id:, session_key:, proposal:, expected_version: nil)
+    return { committed: false, version: nil } unless valid_scope?(account_id, session_key) && proposal.is_a?(Hash)
+
+    argv = commit_argv(proposal, expected_version: expected_version)
+    ver = @redis.eval(COMMIT_LUA, keys: [history_key(account_id, session_key), context_key(account_id, session_key)], argv: argv)
+    ver.to_i.positive? ? { committed: true, version: ver.to_i } : { committed: false, version: nil }
+  end
+
+  def commit_argv(proposal, expected_version: nil)
+    user_json = encode_entry('user', proposal[:user_message]) || ''
+    assistant_json = encode_entry('assistant', proposal[:assistant_message]) || ''
+    state_json = JSON.generate(Plugent::Assistant::Agent::SessionContext.sanitize(proposal[:state]))
+    expected = expected_version.nil? ? '' : expected_version.to_i.to_s
+    [expected, user_json, assistant_json, state_json, @max_messages.to_s, @ttl.to_s]
   end
 
   def clear(account_id:, session_key:)
     return unless valid_scope?(account_id, session_key)
 
-    @redis.del(redis_key(account_id, session_key))
+    @redis.del(history_key(account_id, session_key), context_key(account_id, session_key))
+  end
+
+  def history_key(account_id, session_key)
+    "plugent:assistant:memory:#{account_id}:#{Digest::SHA256.hexdigest(session_key)}"
+  end
+
+  def context_key(account_id, session_key)
+    "plugent:assistant:context:#{account_id}:#{Digest::SHA256.hexdigest(session_key)}"
   end
 
   private
@@ -49,6 +105,18 @@ class Plugent::Assistant::ConversationMemory
 
   def valid_scope?(account_id, session_key)
     account_id.is_a?(Integer) && account_id.positive? && session_key.is_a?(String) && session_key.bytesize.between?(1, 200)
+  end
+
+  def read_context_record(account_id, session_key)
+    raw = @redis.get(context_key(account_id, session_key))
+    return [0, {}] unless raw.is_a?(String)
+
+    parsed = JSON.parse(raw)
+    return [0, {}] unless parsed.is_a?(Hash) && parsed['version'].is_a?(Integer)
+
+    [parsed['version'], Plugent::Assistant::Agent::SessionContext.sanitize(parsed['state'])]
+  rescue JSON::ParserError
+    [0, {}]
   end
 
   def encode_entry(role, content)
@@ -65,9 +133,5 @@ class Plugent::Assistant::ConversationMemory
     { role: parsed['role'], content: parsed['content'].slice(0, MAX_ENTRY_CHARS) }
   rescue JSON::ParserError
     nil
-  end
-
-  def redis_key(account_id, session_key)
-    "plugent:assistant:memory:#{account_id}:#{Digest::SHA256.hexdigest(session_key)}"
   end
 end

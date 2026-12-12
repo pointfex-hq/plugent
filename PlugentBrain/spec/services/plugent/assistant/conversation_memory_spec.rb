@@ -40,4 +40,38 @@ RSpec.describe Plugent::Assistant::ConversationMemory do
     memory.clear(account_id: 101, session_key: session_a)
     expect(memory.read(account_id: 101, session_key: session_a)).to be_empty
   end
+
+  it 'commits versioned context atomically, rejects stale versions, and filters prior policy revisions', :aggregate_failures do
+    snap0 = memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 1)
+    expect(snap0).to eq(version: 0, history: [], state: {})
+
+    first = memory.commit_proposal(
+      account_id: 101, session_key: session_a, expected_version: 0,
+      proposal: {
+        user_message: 'black ta?', assistant_message: 'Midnight Panjabi Black L — available',
+        state: {
+          'selected_item' => { 'id' => 9, 'name' => 'Midnight Panjabi', 'sku' => 'PNJ-01' },
+          'selected_variant' => { 'id' => 4, 'item_id' => 9, 'options' => { 'color' => 'Black', 'size' => 'L' } },
+          'language' => 'banglish',
+          'policy_revision' => 1
+        }
+      }
+    )
+    expect(first).to eq(committed: true, version: 1)
+
+    stale = memory.commit_proposal(
+      account_id: 101, session_key: session_a, expected_version: 0,
+      proposal: { user_message: 'stale', assistant_message: 'stale reply', state: { 'language' => 'en' } }
+    )
+    expect(stale).to eq(committed: false, version: nil)
+
+    snap1 = memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 1)
+    expect(snap1[:version]).to eq(1)
+    expect(snap1[:history].size).to eq(2)
+    expect(snap1[:state].dig('selected_variant', 'id')).to eq(4)
+
+    next_policy = memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 2)
+    expect(next_policy).to eq(version: 1, history: [], state: {})
+    expect(memory.read_snapshot(account_id: 202, session_key: session_a, policy_revision: 1)[:state]).to be_empty
+  end
 end
