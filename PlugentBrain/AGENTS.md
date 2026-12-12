@@ -120,8 +120,8 @@ Start at the assigned SHA. Read [team status](../docs/team/STATUS.md), the [arch
 ## Commits and Pull Requests
 
 - Prefer Conventional Commits: `type(scope): subject` (scope optional). Do not reference Claude in commit messages.
-- When a PR addresses a GitHub issue, verify the issue exists and link it in the PR.
-- For medium or large features, link the design, PRD, or implementation artifact in the PR and the associated GitHub issue when there is one. Keep the links aligned with the final scope.
-- Start the PR description with a short, user-facing explanation of the change. Add a `Closes` section for GitHub issues the PR resolves.
+- Every PR must link a verified, existing GitHub issue. Verify that the issue exists before opening the PR. If there is no tracking issue, create one first. Do not invent issue references.
+- For medium or large changes (for example, a new workflow or a change spanning several layers), link the design, PRD, or implementation artifact in both the PR and the tracking issue. Keep those links and the PR description aligned with the final scope.
+- Start the PR description with a short, user-facing explanation of the change. Add a `Closes` section for issues the PR resolves, using `Closes #<number>` or `Closes <issue URL>`. For work that does not resolve the issue, link it with `Relates to #<number>` or `Relates to <issue URL>`.
 - Follow applicable repository-template sections. For features, include product/UX `How to test` steps; for bug fixes, include `How to reproduce` when useful. Add `What changed` only when it helps review.
 - Do not add a `How this was tested` section listing specs/commands; report automated validation in the task handoff instead.
