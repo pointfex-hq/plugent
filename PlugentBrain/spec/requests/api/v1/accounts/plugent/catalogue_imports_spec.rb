@@ -141,6 +141,41 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     end
   end
 
+  it 'keeps staged seller values out of SQL debug logs without losing them on confirmation', :aggregate_failures do
+    marker = 'SyntheticSatinQ7319'
+    sku = "CSV-#{marker}"
+    csv = <<~CSV
+      Product,Code,Mode,Amount,Units,Fabric,Unused
+      #{marker},#{sku},fixed,1250.50,4,#{marker},unused
+      Fictional sample,CSV-02,quote,,,Linen,unused
+    CSV
+    log = StringIO.new
+    logger = ActiveRecord::Base.logger
+    ActiveRecord::Base.logger = ActiveSupport::Logger.new(log, level: Logger::DEBUG)
+
+    begin
+      data = preview(csv).fetch('data')
+    ensure
+      ActiveRecord::Base.logger = logger
+    end
+
+    expect(log.string).to include(
+      'INSERT INTO "plugent"."import_previews"', 'file_digest', '["rows", "[FILTERED]"]', '["accepted", "[FILTERED]"]'
+    )
+    expect(log.string).to include('["normalized_sku", "[FILTERED]"]')
+    expect(log.string).not_to include(marker, marker.downcase)
+    staged = Plugent::ImportPreview.find(data.fetch('preview_id'))
+    expect(staged.rows.first).to include('name' => marker, 'sku' => sku, 'custom_fields' => { 'material' => marker })
+    expect(staged.accepted.first.fetch('values')).to include('name' => marker, 'sku' => sku)
+    expect(data.fetch('accepted')).to eq(staged.accepted)
+
+    result = confirm(staged.id).fetch('data')
+    expect(response).to have_http_status(:ok)
+    expect(Plugent::CatalogueItem.find(result.fetch('item_ids').first)).to have_attributes(
+      name: marker, normalized_sku: sku.downcase, price_bdt: BigDecimal('1250.50'), stock: 4, custom_fields: { 'material' => marker }
+    )
+  end
+
   it 'keeps legacy template download, preview and confirmation compatible' do
     headers = owner.create_new_auth_token
     as_runtime { get path('template'), headers: headers }

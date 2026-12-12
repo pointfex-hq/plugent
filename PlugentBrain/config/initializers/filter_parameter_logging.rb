@@ -17,3 +17,8 @@ filter_regex = /\A(?!.*\bwebsite_token\b).*token/i
 
 # Apply the regex for filtering
 Rails.application.config.filter_parameters += [filter_regex]
+
+# ActiveRecord filters binds on Base. Cover staged CSV payloads and the SKU conflict lookup.
+ActiveSupport.on_load(:active_record) do
+  self.filter_attributes += [/\A(?:rows|accepted|normalized_sku)\z/]
+end
