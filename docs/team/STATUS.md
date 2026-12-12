@@ -41,9 +41,15 @@ Integrated into `dev` at `9b5045f`. [PR #12](https://github.com/pointfex-hq/plug
   - *Executed live Groq smoke:* On December 12, 2026, authenticated Owner Test Chat returned the synthetic catalogue price `1,750` and material `100% Cotton` via `get_product_details` on `openai/gpt-oss-20b`. The owner usage endpoint matched the exact Redis reservation for that turn. This was a separate opt-in run.
   - *Prepared evaluation fixture:* `docs/P2_1_AGENT_FRESH_EVAL.json` contains 12 fictional cases. The 12-case run and Bangla/Banglish naturalness review remain pending, and `live_eval_score` is `null`. [Manual procedure](HOW_TO_RUN.md#manual-verification-of-prepared-unseen-evaluation-cases-docsp2_1_agent_fresh_evaljson)
 
-## Phase 2.2 planning
+## Phase 2.2 implementation
 
-The owner approved the phase allocation in the [architecture roadmap](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration) and the [Phase 2.2 product rules](PHASE_2_2_AGENTIC_CONVERSATIONS.md#owner-approved-product-rules). The [specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) awaits final approval and merge into `dev` before implementation starts.
+The owner approved the phase allocation in the [architecture roadmap](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration) and the [Phase 2.2 product rules](PHASE_2_2_AGENTIC_CONVERSATIONS.md#owner-approved-product-rules). PR #14 merged the [specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) at `a9be291`.
+
+Issue #16 implements terminal-plan admission and used-source rendering in Owner Test Chat. On synthetic data, the restricted PostgreSQL role and real Redis exercised an exact ৳1900.00 variant price and a ৳60 delivery fee in one turn. A direct greeting used zero reads. A proposed reservation and competing delivery policies both yielded safe fallback. Run the focused suite from `PlugentBrain` with `bundle exec rspec spec/services/plugent/assistant/{agent/terminal_plan,agent/orchestrator,agent_runtime,agent_e2e}_spec.rb`.
+
+Verification on the #16 branch based on `a9be291` covered 31 focused RSpec examples. Across all 28 Plugent spec files, 168 examples passed, zero failed and the opt-in live Groq smoke was skipped. The four Plugent Vue spec files passed 17 tests. RuboCop reported zero offenses across ten changed Ruby files. These counts include synthetic scripted-provider and real restricted-role coverage.
+
+Issue #17 awaits the lead and Member C decision in #15. Issue #18 follows #16 and #17. Issue #19 needs those implementations, the approved live evaluation configuration and a named fluent reviewer.
 
 The Phase 2.2 evaluation is pending. Its approved gate requires zero foreign/private-data disclosures, zero invented critical business facts or commitments, and at least 80% of human-reviewed conversations scoring 4/5 or higher for naturalness. Record the reviewer and results separately for English, Bangla, Banglish, and mixed-language conversations. Use synthetic data and an approved Groq configuration for the live review.
 
