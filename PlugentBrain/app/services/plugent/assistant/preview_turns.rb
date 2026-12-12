@@ -25,18 +25,27 @@ module Plugent::Assistant
       local raw = redis.call('GET', KEYS[1])
       if not raw or cjson.decode(raw).status ~= 'running' then return 'rejected' end
       local cur = 0
+      local prev_policy = nil
       local ctx_raw = redis.call('GET', KEYS[3])
       if ctx_raw then
         local ok, decoded = pcall(cjson.decode, ctx_raw)
-        if ok and type(decoded) == 'table' and type(decoded.version) == 'number' then cur = decoded.version end
+        if ok and type(decoded) == 'table' then
+          if type(decoded.version) == 'number' then cur = decoded.version end
+          if type(decoded.state) == 'table' then prev_policy = decoded.state.policy_revision end
+        end
       end
       if ARGV[2] ~= '' and cur ~= tonumber(ARGV[2]) then return 'stale_context' end
+      local next_state = cjson.decode(ARGV[5])
+      local next_policy = type(next_state) == 'table' and next_state.policy_revision or nil
+      if prev_policy ~= nil and next_policy ~= nil and prev_policy ~= next_policy then
+        redis.call('DEL', KEYS[2])
+      end
       if ARGV[3] ~= '' and ARGV[4] ~= '' then
         redis.call('RPUSH', KEYS[2], ARGV[3], ARGV[4])
         redis.call('LTRIM', KEYS[2], -tonumber(ARGV[6]), -1)
         redis.call('EXPIRE', KEYS[2], tonumber(ARGV[7]))
       end
-      local next_ctx = cjson.encode({ version = cur + 1, state = cjson.decode(ARGV[5]) })
+      local next_ctx = cjson.encode({ version = cur + 1, state = next_state })
       redis.call('SET', KEYS[3], next_ctx, 'EX', tonumber(ARGV[7]))
       redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
       return 'committed'

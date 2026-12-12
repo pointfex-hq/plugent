@@ -175,5 +175,34 @@ RSpec.describe Plugent::PreviewTurnJob do
       real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
       [t1, t2, t3].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
     end
+
+    it 'never restores revision 1 messages after consecutive accepted turns under policy revision 2', :aggregate_failures do
+      redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+      real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
+      real_store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id, redis: redis)
+      sid = SecureRandom.uuid
+      token = Rails.application.message_verifier('plugent_test_chat').generate([account_id, actor.id, sid], expires_in: 60)
+      t1, t2, t3 = Array.new(3) { SecureRandom.uuid }
+
+      [
+        [t1, 1, 0, 'rev1 msg', 'rev1 ans'],
+        [t2, 2, 1, 'rev2 first', 'rev2 ans1'],
+        [t3, 2, 2, 'rev2 second', 'rev2 ans2']
+      ].each do |tid, rev, ver, user_msg, ans_msg|
+        real_store.create(request_id: tid, preview_session_id: token, text: user_msg, policy_revision: rev)
+        claimed = real_store.claim(tid)
+        prop = { expected_version: ver, user_message: user_msg, assistant_message: ans_msg, state: { 'policy_revision' => rev } }
+        expect(real_store.complete_with_memory(tid, claimed, { outcome: 'answer', reply_text: ans_msg },
+                                               memory: real_memory, memory_proposal: prop)).to be(true)
+      end
+
+      snap = real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 2)
+      expect(snap[:version]).to eq(3)
+      expect(snap[:history].pluck(:content)).to eq(['rev2 first', 'rev2 ans1', 'rev2 second', 'rev2 ans2'])
+      expect(real_memory.read(account_id: account_id, session_key: "preview:#{sid}").pluck(:content)).not_to include('rev1 msg', 'rev1 ans')
+    ensure
+      real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
+      [t1, t2, t3].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
+    end
   end
 end

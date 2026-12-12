@@ -74,4 +74,30 @@ RSpec.describe Plugent::Assistant::ConversationMemory do
     expect(next_policy).to eq(version: 1, history: [], state: {})
     expect(memory.read_snapshot(account_id: 202, session_key: session_a, policy_revision: 1)[:state]).to be_empty
   end
+
+  it 'purges revision 1 messages atomically and never restores them across consecutive revision 2 turns', :aggregate_failures do
+    memory.commit_proposal(
+      account_id: 101, session_key: session_a, expected_version: 0,
+      proposal: { user_message: 'rev1 secret prompt', assistant_message: 'rev1 old reply', state: { 'policy_revision' => 1 } }
+    )
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 2)[:history]).to be_empty
+
+    memory.commit_proposal(
+      account_id: 101, session_key: session_a, expected_version: 1,
+      proposal: { user_message: 'rev2 turn 1', assistant_message: 'rev2 reply 1', state: { 'policy_revision' => 2 } }
+    )
+    after_first_rev2 = memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 2)
+    expect(after_first_rev2[:history]).to eq([
+                                               { role: 'user', content: 'rev2 turn 1' },
+                                               { role: 'assistant', content: 'rev2 reply 1' }
+                                             ])
+
+    memory.commit_proposal(
+      account_id: 101, session_key: session_a, expected_version: 2,
+      proposal: { user_message: 'rev2 turn 2', assistant_message: 'rev2 reply 2', state: { 'policy_revision' => 2 } }
+    )
+    after_second_rev2 = memory.read_snapshot(account_id: 101, session_key: session_a, policy_revision: 2)
+    expect(after_second_rev2[:history].pluck(:content)).to eq(['rev2 turn 1', 'rev2 reply 1', 'rev2 turn 2', 'rev2 reply 2'])
+    expect(memory.read(account_id: 101, session_key: session_a).pluck(:content)).not_to include('rev1 secret prompt', 'rev1 old reply')
+  end
 end

@@ -14,19 +14,28 @@ class Plugent::Assistant::ConversationMemory
 
   COMMIT_LUA = <<~LUA
     local cur = 0
+    local prev_policy = nil
     local ctx_raw = redis.call('GET', KEYS[2])
     if ctx_raw then
       local ok, decoded = pcall(cjson.decode, ctx_raw)
-      if ok and type(decoded) == 'table' and type(decoded.version) == 'number' then cur = decoded.version end
+      if ok and type(decoded) == 'table' then
+        if type(decoded.version) == 'number' then cur = decoded.version end
+        if type(decoded.state) == 'table' then prev_policy = decoded.state.policy_revision end
+      end
     end
     if ARGV[1] ~= '' and cur ~= tonumber(ARGV[1]) then return 0 end
+    local next_state = cjson.decode(ARGV[4])
+    local next_policy = type(next_state) == 'table' and next_state.policy_revision or nil
+    if prev_policy ~= nil and next_policy ~= nil and prev_policy ~= next_policy then
+      redis.call('DEL', KEYS[1])
+    end
     if ARGV[2] ~= '' and ARGV[3] ~= '' then
       redis.call('RPUSH', KEYS[1], ARGV[2], ARGV[3])
       redis.call('LTRIM', KEYS[1], -tonumber(ARGV[5]), -1)
       redis.call('EXPIRE', KEYS[1], tonumber(ARGV[6]))
     end
     local next_ver = cur + 1
-    local payload = cjson.encode({ version = next_ver, state = cjson.decode(ARGV[4]) })
+    local payload = cjson.encode({ version = next_ver, state = next_state })
     redis.call('SET', KEYS[2], payload, 'EX', tonumber(ARGV[6]))
     return next_ver
   LUA
@@ -39,11 +48,11 @@ class Plugent::Assistant::ConversationMemory
     @max_messages = max_messages.to_i.clamp(2, 30)
   end
 
-  def read(account_id:, session_key:)
+  def read(account_id:, session_key:, policy_revision: nil)
     return [] unless valid_scope?(account_id, session_key)
 
     raw_entries = @redis.lrange(history_key(account_id, session_key), -@max_messages, -1)
-    Array(raw_entries).filter_map { |raw| parse_entry(raw) }
+    Array(raw_entries).filter_map { |raw| parse_entry(raw, policy_revision: policy_revision) }
   end
 
   def read_snapshot(account_id:, session_key:, policy_revision: nil)
@@ -54,7 +63,7 @@ class Plugent::Assistant::ConversationMemory
       return { version: version, history: [], state: {} }
     end
 
-    { version: version, history: read(account_id: account_id, session_key: session_key), state: state }
+    { version: version, history: read(account_id: account_id, session_key: session_key, policy_revision: policy_revision), state: state }
   end
 
   def append(account_id:, session_key:, user_message:, assistant_message:)
@@ -76,11 +85,12 @@ class Plugent::Assistant::ConversationMemory
   end
 
   def commit_argv(proposal, expected_version: nil)
-    user_json = encode_entry('user', proposal[:user_message]) || ''
-    assistant_json = encode_entry('assistant', proposal[:assistant_message]) || ''
-    state_json = JSON.generate(Plugent::Assistant::Agent::SessionContext.sanitize(proposal[:state]))
+    clean_state = Plugent::Assistant::Agent::SessionContext.sanitize(proposal[:state])
+    policy_rev = clean_state['policy_revision']
+    user_json = encode_entry('user', proposal[:user_message], policy_revision: policy_rev) || ''
+    assistant_json = encode_entry('assistant', proposal[:assistant_message], policy_revision: policy_rev) || ''
     expected = expected_version.nil? ? '' : expected_version.to_i.to_s
-    [expected, user_json, assistant_json, state_json, @max_messages.to_s, @ttl.to_s]
+    [expected, user_json, assistant_json, JSON.generate(clean_state), @max_messages.to_s, @ttl.to_s]
   end
 
   def clear(account_id:, session_key:)
@@ -119,19 +129,26 @@ class Plugent::Assistant::ConversationMemory
     [0, {}]
   end
 
-  def encode_entry(role, content)
+  def encode_entry(role, content, policy_revision: nil)
     text = content.to_s.strip
     return if text.empty?
 
-    JSON.generate(role: role, content: text.slice(0, MAX_ENTRY_CHARS))
+    payload = { role: role, content: text.slice(0, MAX_ENTRY_CHARS) }
+    payload[:policy_revision] = policy_revision if policy_revision.is_a?(Integer)
+    JSON.generate(payload)
   end
 
-  def parse_entry(raw)
+  def parse_entry(raw, policy_revision: nil)
     parsed = JSON.parse(raw)
     return unless parsed.is_a?(Hash) && %w[user assistant].include?(parsed['role']) && parsed['content'].is_a?(String)
+    return if mismatched_entry_policy?(parsed, policy_revision)
 
     { role: parsed['role'], content: parsed['content'].slice(0, MAX_ENTRY_CHARS) }
   rescue JSON::ParserError
     nil
+  end
+
+  def mismatched_entry_policy?(parsed, policy_revision)
+    policy_revision.is_a?(Integer) && parsed['policy_revision'].is_a?(Integer) && parsed['policy_revision'] != policy_revision
   end
 end
