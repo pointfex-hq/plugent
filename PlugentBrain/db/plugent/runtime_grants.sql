@@ -1,0 +1,20 @@
+-- Least-privilege plugent schema grants for a NOSUPERUSER NOBYPASSRLS runtime role.
+-- Run as the migration/owner role after `rails db:migrate` or `rails db:schema:load`:
+--   psql -v ON_ERROR_STOP=1 -v runtime_role=plugent_runtime -U plugent_migrator -d <db> -f db/plugent/runtime_grants.sql
+\set ON_ERROR_STOP on
+\if :{?runtime_role}
+\else
+\set runtime_role plugent_runtime
+\endif
+
+SELECT format('GRANT USAGE ON SCHEMA plugent TO %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE ON TABLE plugent.catalogue_items TO %I', :'runtime_role') \gexec
+SELECT format('GRANT USAGE ON SEQUENCE plugent.catalogue_items_id_seq TO %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.setup_profiles, plugent.business_settings, plugent.knowledge_entries TO %I', :'runtime_role') \gexec
+SELECT format('GRANT USAGE ON SEQUENCE plugent.setup_profiles_id_seq, plugent.business_settings_id_seq, plugent.knowledge_entries_id_seq TO %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.import_previews TO %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON plugent.catalogue_variants TO %I', :'runtime_role') \gexec
+SELECT format('GRANT USAGE ON SEQUENCE plugent.catalogue_variants_id_seq TO %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT, INSERT, DELETE ON plugent.catalogue_images TO %I', :'runtime_role') \gexec
+SELECT format('GRANT UPDATE (photo_embedding, photo_embedding_version, photo_embedding_digest, updated_at) ON plugent.catalogue_images TO %I', :'runtime_role') \gexec
+SELECT format('GRANT EXECUTE ON FUNCTION plugent.trim_expired_imports() TO %I', :'runtime_role') \gexec

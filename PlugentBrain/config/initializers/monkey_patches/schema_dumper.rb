@@ -14,25 +14,70 @@ module ActiveRecord
         private
 
         def trailer(stream)
-          if @connection.data_source_exists?('plugent.catalogue_items')
-            stream.puts "  require_relative 'plugent/catalogue_schema_v1'"
-            stream.puts '  PlugentCatalogueSchemaV1.install(connection, force: :cascade)'
-          end
-          if @connection.data_source_exists?('plugent.setup_profiles')
-            stream.puts "  require_relative 'plugent/setup_schema_v1'"
-            stream.puts '  PlugentSetupSchemaV1.install(connection, force: :cascade)'
-          end
-          if @connection.data_source_exists?('plugent.import_previews')
-            stream.puts "  require_relative 'plugent/import_schema_v1'"
-            stream.puts '  PlugentImportSchemaV1.install(connection, force: :cascade)'
-          end
-          if @connection.data_source_exists?('plugent.catalogue_images')
-            stream.puts "  require_relative 'plugent/catalogue_details_schema_v1'"
-            stream.puts "  require_relative 'plugent/import_retention_v1'"
-            stream.puts '  PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)'
-            stream.puts '  PlugentImportRetentionV1.install(connection)'
-          end
+          plugent_schema_trailer(stream)
           super
+        end
+
+        def plugent_schema_trailer(stream)
+          emit_plugent_table_helpers(stream)
+          emit_plugent_extension_helpers(stream)
+        end
+
+        def emit_plugent_table_helpers(stream)
+          [
+            ['plugent.catalogue_items', 'catalogue_schema_v1', 'PlugentCatalogueSchemaV1'],
+            ['plugent.setup_profiles', 'setup_schema_v1', 'PlugentSetupSchemaV1'],
+            ['plugent.import_previews', 'import_schema_v1', 'PlugentImportSchemaV1'],
+            ['plugent.catalogue_images', 'catalogue_details_schema_v1', 'PlugentCatalogueDetailsSchemaV1']
+          ].each do |table, file, constant|
+            emit_plugent_helper(stream, file, constant, force: true) if @connection.data_source_exists?(table)
+          end
+        end
+
+        def emit_plugent_extension_helpers(stream)
+          if @connection.data_source_exists?('plugent.import_previews') && plugent_function_exists?('trim_expired_imports')
+            emit_plugent_helper(stream, 'import_retention_v1', 'PlugentImportRetentionV1')
+          end
+          [
+            ['plugent.catalogue_images', :photo_embedding, 'catalogue_photo_schema_v1', 'PlugentCataloguePhotoSchemaV1'],
+            ['plugent.knowledge_entries', :private_entry, 'knowledge_publication_schema_v1', 'PlugentKnowledgePublicationSchemaV1'],
+            ['plugent.business_settings', :assistant_enabled, 'assistant_preferences_schema_v1', 'PlugentAssistantPreferencesSchemaV1'],
+            ['plugent.knowledge_entries', :aliases, 'knowledge_aliases_schema_v1', 'PlugentKnowledgeAliasesSchemaV1']
+          ].each do |table, column, file, constant|
+            emit_plugent_helper(stream, file, constant) if plugent_column?(table, column)
+          end
+          return unless plugent_policy_exists?('catalogue_items', 'assistant_read')
+
+          emit_plugent_helper(stream, 'assistant_runtime_schema_v1', 'PlugentAssistantRuntimeSchemaV1')
+        end
+
+        def emit_plugent_helper(stream, file, constant, force: false)
+          stream.puts "  require_relative 'plugent/#{file}'"
+          args = force ? 'connection, force: :cascade' : 'connection'
+          stream.puts "  #{constant}.install(#{args})"
+        end
+
+        def plugent_column?(table, column)
+          @connection.data_source_exists?(table) && @connection.column_exists?(table, column)
+        end
+
+        def plugent_function_exists?(name)
+          sql = <<~SQL.squish
+            SELECT 1 FROM pg_proc proc
+            JOIN pg_namespace ns ON ns.oid = proc.pronamespace
+            WHERE ns.nspname = 'plugent' AND proc.proname = #{@connection.quote(name)}
+          SQL
+          @connection.select_value(sql).present?
+        end
+
+        def plugent_policy_exists?(table, policy)
+          sql = <<~SQL.squish
+            SELECT 1 FROM pg_policies
+            WHERE schemaname = 'plugent'
+              AND tablename = #{@connection.quote(table)}
+              AND policyname = #{@connection.quote(policy)}
+          SQL
+          @connection.select_value(sql).present?
         end
 
         def extensions(stream)
