@@ -53,10 +53,10 @@ From a Git checkout, run the following in `PlugentBrain`. Use a disposable Postg
 bundle exec rails db:schema:load
 bundle exec rails db:abort_if_pending_migrations
 bundle exec rails zeitwerk:check
-bundle exec rspec spec/services/plugent/assistant/{agent/terminal_plan,agent/orchestrator,agent_runtime,agent_e2e}_spec.rb
-# RUN_DIR is a scratch directory shared with the test runner
-git ls-files 'spec/*plugent*_spec.rb' > "$RUN_DIR/specs"
-PLUGENT_RUN_LIVE_GROQ_SMOKE=true bundle exec rspec $(cat "$RUN_DIR/specs") --format documentation
+bundle exec rails runner 'Rails.application.eager_load!'
+bundle exec rspec spec/services/plugent/assistant/{agent/terminal_plan,agent/orchestrator,agent/recommendation_evaluator,agent_runtime,agent_e2e,conversation_memory}_spec.rb spec/jobs/plugent/preview_turn_job_spec.rb spec/requests/api/v1/accounts/plugent/test_chat_phase22_integration_spec.rb
+# Full Plugent suite (30 files) including opt-in live Groq smoke
+PLUGENT_RUN_LIVE_GROQ_SMOKE=true bundle exec rspec $(find spec -path '*plugent*_spec.rb' | sort)
 ```
 
 Lint and frontend checks from the same checkout:
@@ -68,7 +68,7 @@ npx pnpm@10.2.0 run build:sdk
 PLUGENT_ASSET_SOURCE_MAPS=false NODE_OPTIONS=--max-old-space-size=4096 npx pnpm@10.2.0 exec vite build --mode production
 ```
 
-When using Docker, generate the spec list in the host checkout and mount it into the Rails runner. Run the schema and RSpec commands inside that runner with PostgreSQL and Redis reachable by service name. The smoke authenticates a synthetic owner, sends a Test Chat request, executes its enqueued job using the test adapter, reads the result and checks the usage reservation. It exercises the authenticated API. A browser and an independently running Sidekiq worker are separate #19 checks. Inspect both the terminal outcome and the tool events when a live run fails. [Verification history](STATUS.md#phase-22-implementation)
+For real-worker Phase 2.2 verification outside `ActiveJob::TestAdapter`, load `db/schema.rb` into a disposable database, create a `LOGIN NOSUPERUSER NOBYPASSRLS` PostgreSQL role with `PlugentBrain/db/plugent/runtime_grants.sql`, run a separate Puma server and a separate `bundle exec sidekiq -q default` worker under that restricted role against real Redis, and execute authenticated `POST /turns`, `GET /turns/:id`, `DELETE /turns/:id`, and `GET /usage` requests across two synthetic shops. Keep credentials out of logs and evidence. The opt-in live Groq smoke (`live_groq_smoke_spec.rb`) and the 12-case fluent human review (`docs/P2_2_AGENT_FRESH_EVAL.json`) remain separate pieces of evidence. [Verification history](STATUS.md#phase-22-implementation)
 
 ### Manual verification of prepared unseen evaluation cases (`docs/P2_1_AGENT_FRESH_EVAL.json`)
 
