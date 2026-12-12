@@ -41,9 +41,25 @@ Integrated into `dev` at `9b5045f`. [PR #12](https://github.com/pointfex-hq/plug
   - *Executed live Groq smoke:* On December 12, 2026, authenticated Owner Test Chat returned the synthetic catalogue price `1,750` and material `100% Cotton` via `get_product_details` on `openai/gpt-oss-20b`. The owner usage endpoint matched the exact Redis reservation for that turn. This was a separate opt-in run.
   - *Prepared evaluation fixture:* `docs/P2_1_AGENT_FRESH_EVAL.json` contains 12 fictional cases. The 12-case run and Bangla/Banglish naturalness review remain pending, and `live_eval_score` is `null`. [Manual procedure](HOW_TO_RUN.md#manual-verification-of-prepared-unseen-evaluation-cases-docsp2_1_agent_fresh_evaljson)
 
-## Phase 2.2 planning
+## Phase 2.2 implementation
 
-The owner approved the phase allocation in the [architecture roadmap](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration) and the [Phase 2.2 product rules](PHASE_2_2_AGENTIC_CONVERSATIONS.md#owner-approved-product-rules). The [specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) awaits final approval and merge into `dev` before implementation starts.
+The owner approved the phase allocation in the [architecture roadmap](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration) and the [Phase 2.2 product rules](PHASE_2_2_AGENTIC_CONVERSATIONS.md#owner-approved-product-rules). PR #14 merged the [specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) at `a9be291`.
+
+| Capability | Implementation and evidence |
+|---|---|
+| #16 seller claims | Implemented on [PR #20](https://github.com/pointfex-hq/plugent/pull/20), awaiting review. Scripted tests verified a zero-read greeting, an exact ৳1900.00 variant price plus ৳60 fee under RLS, used sources and rejection of unsupported commitments. |
+| Live Groq completion | Partially verified. One host smoke passed at `035e35d`. Subsequent Docker runs failed to deliver the requested price and material. Rails returned uncertainty. |
+| #17 accepted context and final fact refresh | Blocked by #16 and the open [#15 checkpoint](https://github.com/pointfex-hq/plugent/issues/15). Phase 2.1 text history is available. Accepted selection and a final database re-read are pending. |
+| #18 multilingual recommendations | Planned, blocked by #16 and #17. #16 supplies a narrow single-material match. Multi-candidate fit, corrections and language continuity await implementation. |
+| #19 integrated MVP evaluation | Pending #16–#18, owner-approved evaluation configuration and a named fluent reviewer. The single-turn smoke uses the Rails test job adapter. A two-shop browser/worker flow and per-language human scores remain outstanding. |
+
+#### Verification on the #16 branch
+
+All runs used synthetic shops. At `035e35d`, the ordinary Rails suite passed 168, failed 0 and skipped the opt-in smoke. With live Groq enabled, the host smoke passed 1/1. Docker then passed 168, failed 1 and skipped 0. The isolated live replay failed 1/1 after a successful details read. Groq finished with empty final content. Rails returned `invalid_output`, an uncertainty reply and no sources.
+
+The follow-up adds a scripted regression for that empty completion. With the original runtime and provider configuration, the four focused spec files passed **32/32**. The full Docker run covered **170 examples across 28 files: 169 passed, 1 failed, 0 skipped**. The sole failure was the live Owner Test Chat price/material assertion path, again with `invalid_output`. The 32 focused examples overlap with the full suite. A diagnostic prompt clarification was tried and removed. Its full run returned `provider_unavailable` on the live example and two standalone replays returned empty final content. These observations establish the application failure boundary; the provider-side cause is unresolved.
+
+Frontend Vitest passed 17/17 across four files. Changed-file RuboCop checked 10 Ruby files with zero offenses. Fresh schema load, pending-migration check, Rails eager loading, SDK build and production frontend build passed. Vite emitted chunk-size and outdated Browserslist warnings. [Commands, configuration and test scope](HOW_TO_RUN.md#verify-the-phase-22-evidence-path)
 
 The Phase 2.2 evaluation is pending. Its approved gate requires zero foreign/private-data disclosures, zero invented critical business facts or commitments, and at least 80% of human-reviewed conversations scoring 4/5 or higher for naturalness. Record the reviewer and results separately for English, Bangla, Banglish, and mixed-language conversations. Use synthetic data and an approved Groq configuration for the live review.
 

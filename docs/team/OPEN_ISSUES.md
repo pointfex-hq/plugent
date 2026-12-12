@@ -5,7 +5,7 @@ Phase 2.1 is integrated into `dev` at `9b5045f`. [Team status](STATUS.md#phase-2
 **Still open after Phase 2.1:**
 - Live manual execution and human Bangla/Banglish naturalness review of the 12 prepared unseen cases in `docs/P2_1_AGENT_FRESH_EVAL.json` (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`, `human_bangla_review: "pending"`). Only the single-turn opt-in live Groq smoke test (`live_groq_smoke_spec.rb`) and deterministic scripted-provider E2E specs have been executed so far.
 - Live provider account tier/billing/ZDR verification (Groq free tier is for low-volume prototyping only, not production concurrency).
-- Phase 2.2 proposes grounded conversations, Phase 2.3 expands seller data and retrieval, and Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
+- The #16 review candidate implements evidence-backed text replies, Phase 2.3 expands seller data and retrieval, and Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
 
 December 11 local audit: preview metadata retention, premature UI timeout, photo scratch storage, login-throttled acceptance setup, caption-contaminated visual scoring and blocking frontend lint findings were fixed and verified locally. The remaining independent acceptance inputs are recorded separately. [Bug ledger, commands and results](PHASE2_LOCAL_AUDIT.md)
 
@@ -24,7 +24,7 @@ Booking, service-price and staff-request follow-up passed six newly worded regre
 
 ## Next tickets in dependency order
 
-Use the [Phase 2.2 issue specifications](PHASE_2_2_AGENTIC_CONVERSATIONS.md) for proposed P2.2-01 through P2.2-04, including the owner-approved stock and policy rules and the pending multilingual review. The owner assigns issues after final approval and merge of the specification into `dev`. Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
+PR #14 merged the [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) into `dev`. Issues #16–#19 are assigned to scoobydoosifat. PR #20 targets #16. #17 requires the #15 accepted-history and policy-race decision and #16. #18 follows #17, and #19 requires the completed capabilities and a named reviewer. [Current verification and open live failure](STATUS.md#phase-22-implementation) Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
 
 ### Phase 2 answer-quality tickets
 
