@@ -26,19 +26,24 @@ RSpec.describe Plugent::PreviewTurnJob do
     allow(Plugent::AssistantContext).to receive(:for_owner_preview).with(account_id: account_id, actor: actor).and_return(context)
     allow(Plugent::Assistant::AgentRuntime).to receive(:new).with(budget: budget).and_return(runtime)
     allow(store).to receive(:complete)
+    allow(store).to receive(:complete_with_memory)
   end
 
   it 'routes text turns through AgentRuntime with sanitized execution trace and does not call GroundedReply' do
     row = { turn_id: turn_id, session_key: session_key, text: 'Show cotton panjabi', policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: nil)
     expect(Plugent::Assistant::GroundedReply).not_to receive(:new)
+    proposal = { expected_version: 0, user_message: 'Show cotton panjabi', assistant_message: 'We have Black Cotton Panjabi for ৳1850.',
+                 state: { 'language' => 'en', 'policy_revision' => 3 } }
     allow(runtime).to receive(:call).with(
-      context: context, session_key: "preview:#{session_key}", message: 'Show cotton panjabi'
+      context: context, session_key: "preview:#{session_key}", message: 'Show cotton panjabi',
+      persist: false, policy_revision: 3
     ).and_return(
       outcome: 'answer', reason_code: 'agent_answer', language: 'en',
       reply_text: 'We have Black Cotton Panjabi for ৳1850.',
       sources: [{ id: 1, kind: 'catalogue_item', label: 'Black Cotton Panjabi', revision: 1, fields_used: %w[name price] }],
       handoff: nil,
+      memory_proposal: proposal,
       trace: {
         provider: 'groq', model: 'openai/gpt-oss-20b', rounds: 2, tool_calls: 1, duration_ms: 320,
         events: [{ type: 'tool_call', round: 1, tool: 'search_catalogue', arguments: { 'query' => 'cotton panjabi' },
@@ -48,7 +53,7 @@ RSpec.describe Plugent::PreviewTurnJob do
 
     described_class.new.perform(account_id, actor.id, turn_id)
 
-    expect(store).to have_received(:complete).with(
+    expect(store).to have_received(:complete_with_memory).with(
       turn_id,
       row,
       hash_including(
@@ -61,7 +66,9 @@ RSpec.describe Plugent::PreviewTurnJob do
           tool_calls: 1,
           events: [hash_excluding(:private_reasoning)]
         )
-      )
+      ),
+      memory: instance_of(Plugent::Assistant::ConversationMemory),
+      memory_proposal: proposal
     )
   end
 
@@ -106,5 +113,132 @@ RSpec.describe Plugent::PreviewTurnJob do
     described_class.new.perform(account_id, actor.id, turn_id)
 
     expect(store).to have_received(:complete).with(turn_id, row, { reason_code: 'preview_unavailable' }, status: 'failed')
+  end
+
+  it 'discards proposed history when policy suppresses the turn before completion' do
+    row = { turn_id: turn_id, session_key: session_key, text: 'Price?', policy_revision: 3 }
+    allow(store).to receive_messages(claim: row, take_photo: nil)
+    proposal = { expected_version: 0, user_message: 'Price?', assistant_message: '৳1900', state: { 'language' => 'en' } }
+    allow(runtime).to receive(:call).and_return(
+      outcome: 'answer', reason_code: 'agent_answer', language: 'en', reply_text: '৳1900',
+      sources: [], handoff: nil, memory_proposal: proposal, trace: nil
+    )
+    allow(policy).to receive(:present).and_return(Plugent::Assistant::PreviewPolicy::SUPPRESSED)
+
+    described_class.new.perform(account_id, actor.id, turn_id)
+
+    expect(store).not_to have_received(:complete_with_memory)
+    expect(store).to have_received(:complete).with(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED)
+  end
+
+  describe 'real Redis atomic turn completion and accepted memory guards' do
+    before { allow(Plugent::Assistant::PreviewTurns).to receive(:new).and_call_original }
+
+    it 'blocks cancelled, duplicate, and stale concurrent completions from altering accepted history', :aggregate_failures do
+      redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+      real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
+      real_store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id, redis: redis)
+      sid = SecureRandom.uuid
+      token = Rails.application.message_verifier('plugent_test_chat').generate([account_id, actor.id, sid], expires_in: 60)
+      t1, t2, t3 = Array.new(3) { SecureRandom.uuid }
+
+      real_store.create(request_id: t1, preview_session_id: token, text: 'Cancel me', policy_revision: 1)
+      claimed1 = real_store.claim(t1)
+      real_store.cancel(t1)
+      cancelled = { expected_version: 0, user_message: 'Cancel me', assistant_message: 'Never', state: { 'language' => 'en' } }
+      expect(real_store.complete_with_memory(t1, claimed1, { outcome: 'answer', reply_text: 'Never' },
+                                             memory: real_memory, memory_proposal: cancelled)).to be(false)
+      expect(real_memory.read(account_id: account_id, session_key: "preview:#{sid}")).to be_empty
+
+      real_store.create(request_id: t2, preview_session_id: token, text: 'White one', policy_revision: 1)
+      real_store.create(request_id: t3, preview_session_id: token, text: 'Late black', policy_revision: 1)
+      c2 = real_store.claim(t2)
+      c3 = real_store.claim(t3)
+      prop2 = { expected_version: 0, user_message: 'White one', assistant_message: 'White Panjabi — ৳1800.00',
+                state: { 'selected_item' => { 'id' => 2, 'name' => 'White Panjabi' }, 'language' => 'en', 'policy_revision' => 1 } }
+      expect(real_store.complete_with_memory(t2, c2, { outcome: 'answer', reply_text: 'White Panjabi — ৳1800.00' },
+                                             memory: real_memory, memory_proposal: prop2)).to be(true)
+      expect(real_store.complete_with_memory(t2, c2, { outcome: 'answer', reply_text: 'Duplicate' },
+                                             memory: real_memory, memory_proposal: prop2)).to be(false)
+
+      prop3 = { expected_version: 0, user_message: 'Late black', assistant_message: 'Black Panjabi',
+                state: { 'selected_item' => { 'id' => 1, 'name' => 'Black Panjabi' }, 'language' => 'en', 'policy_revision' => 1 } }
+      real_store.complete_with_memory(t3, c3, { outcome: 'answer', reply_text: 'Black Panjabi' },
+                                      memory: real_memory, memory_proposal: prop3)
+
+      snap = real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 1)
+      expect(snap[:version]).to eq(1)
+      expect(snap[:history].size).to eq(2)
+      expect(snap[:state].dig('selected_item', 'id')).to eq(2)
+      expect(real_store.show(t3)).to include(outcome: 'suppressed', reason_code: 'stale_context')
+    ensure
+      real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
+      [t1, t2, t3].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
+    end
+
+    it 'never restores revision 1 messages after consecutive accepted turns under policy revision 2', :aggregate_failures do
+      redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+      real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
+      real_store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id, redis: redis)
+      sid = SecureRandom.uuid
+      token = Rails.application.message_verifier('plugent_test_chat').generate([account_id, actor.id, sid], expires_in: 60)
+      t1, t2, t3 = Array.new(3) { SecureRandom.uuid }
+
+      [
+        [t1, 1, 0, 'rev1 msg', 'rev1 ans'],
+        [t2, 2, 1, 'rev2 first', 'rev2 ans1'],
+        [t3, 2, 2, 'rev2 second', 'rev2 ans2']
+      ].each do |tid, rev, ver, user_msg, ans_msg|
+        real_store.create(request_id: tid, preview_session_id: token, text: user_msg, policy_revision: rev)
+        claimed = real_store.claim(tid)
+        prop = { expected_version: ver, user_message: user_msg, assistant_message: ans_msg, state: { 'policy_revision' => rev } }
+        expect(real_store.complete_with_memory(tid, claimed, { outcome: 'answer', reply_text: ans_msg },
+                                               memory: real_memory, memory_proposal: prop)).to be(true)
+      end
+
+      snap = real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 2)
+      expect(snap[:version]).to eq(3)
+      expect(snap[:history].pluck(:content)).to eq(['rev2 first', 'rev2 ans1', 'rev2 second', 'rev2 ans2'])
+      expect(real_memory.read(account_id: account_id, session_key: "preview:#{sid}").pluck(:content)).not_to include('rev1 msg', 'rev1 ans')
+    ensure
+      real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
+      [t1, t2, t3].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
+    end
+
+    it 'transitions legacy untagged Redis sessions cleanly and enforces account/session isolation and rejected-turn safety', :aggregate_failures do
+      redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+      real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
+      real_store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id, redis: redis)
+      sid = SecureRandom.uuid
+      other_sid = SecureRandom.uuid
+      token = Rails.application.message_verifier('plugent_test_chat').generate([account_id, actor.id, sid], expires_in: 60)
+      t1, t2 = Array.new(2) { SecureRandom.uuid }
+
+      real_memory.append(account_id: account_id, session_key: "preview:#{sid}", user_message: 'legacy q', assistant_message: 'legacy a')
+      expect(real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 2)[:history]).to be_empty
+
+      real_store.create(request_id: t1, preview_session_id: token, text: 'rev2 q1', policy_revision: 2)
+      c1 = real_store.claim(t1)
+      prop1 = { expected_version: 0, user_message: 'rev2 q1', assistant_message: 'rev2 a1', state: { 'policy_revision' => 2 } }
+      expect(real_store.complete_with_memory(t1, c1, { outcome: 'answer', reply_text: 'rev2 a1' },
+                                             memory: real_memory, memory_proposal: prop1)).to be(true)
+
+      expect(real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 2)[:history].pluck(:content))
+        .to eq(['rev2 q1', 'rev2 a1'])
+      expect(real_memory.read(account_id: account_id, session_key: "preview:#{sid}").pluck(:content)).to eq(['rev2 q1', 'rev2 a1'])
+      expect(real_memory.read_snapshot(account_id: account_id + 1, session_key: "preview:#{sid}", policy_revision: 2)[:history]).to be_empty
+      expect(real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{other_sid}", policy_revision: 2)[:history]).to be_empty
+
+      real_store.create(request_id: t2, preview_session_id: token, text: 'unclaimed q', policy_revision: 2)
+      rejected = { expected_version: 1, user_message: 'unclaimed q', assistant_message: 'should not commit', state: { 'policy_revision' => 2 } }
+      expect(real_store.complete_with_memory(t2, { turn_id: t2, session_key: sid }, { outcome: 'answer', reply_text: 'should not commit' },
+                                             memory: real_memory, memory_proposal: rejected)).to be(false)
+      expect(real_memory.read_snapshot(account_id: account_id, session_key: "preview:#{sid}", policy_revision: 2)[:history].pluck(:content))
+        .to eq(['rev2 q1', 'rev2 a1'])
+    ensure
+      real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
+      real_memory&.clear(account_id: account_id, session_key: "preview:#{other_sid}")
+      [t1, t2].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
+    end
   end
 end

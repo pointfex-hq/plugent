@@ -24,30 +24,42 @@ class Plugent::Assistant::Agent::VariantMatcher
   NEGATION_BEFORE = /(?:\b(?:not|except|no)|বাদে)\s*\z/
   NEGATION_AFTER = /\A\s+(?:ta\s+na\b|না(?![\p{L}\p{M}])|বাদ(?![\p{L}\p{M}]))/
 
-  def initialize(question)
+  def initialize(question, session_state: nil)
     normalized = question.unicode_normalize(:nfkc).downcase
     @requested_sizes = normalized.gsub(Plugent::Assistant::Router::SKU, '').scan(SIZE_PATTERN).flatten.uniq
     @requested_colours = extract_colours(normalized)
+    @saved_variant = extract_saved_variant(session_state)
   end
 
   def allow_item_values?(item, variants)
-    return false if @requested_sizes.any?
-    return true if @requested_colours.empty?
+    sizes, colours = effective_constraints(item)
+    return false if sizes.any?
+    return true if colours.empty?
     return false if any_variant_colour?(variants)
 
-    product_colour_matches?(item)
+    product_colour_matches?(item, colours)
   end
 
   def match_variant?(variant, item, variants)
     options = normalize_options(variant[:options])
-    return false unless size_matches?(options)
+    sizes, colours = effective_constraints(item)
+    return false unless size_matches?(options, sizes)
+    return true if colours.empty?
+
+    colour = variant_colour(options)
+    return colours.include?(colour) if colour && colour != :conflicting
+    return false if colour == :conflicting || any_variant_colour?(variants)
+
+    product_colour_matches?(item, colours)
+  end
+
+  def matches_saved_options?(raw_options)
+    options = normalize_options(raw_options)
+    return false if @requested_sizes.any? && !size_matches?(options, @requested_sizes)
     return true if @requested_colours.empty?
 
     colour = variant_colour(options)
-    return @requested_colours.include?(colour) if colour && colour != :conflicting
-    return false if colour == :conflicting || any_variant_colour?(variants)
-
-    product_colour_matches?(item)
+    colour.present? && colour != :conflicting && @requested_colours.include?(colour)
   end
 
   def display_options(raw_options)
@@ -60,20 +72,58 @@ class Plugent::Assistant::Agent::VariantMatcher
 
   private
 
-  def size_matches?(options)
-    return true if @requested_sizes.empty?
+  def extract_saved_variant(session_state)
+    return unless session_state.is_a?(Hash)
+
+    variant = session_state['selected_variant'] || session_state[:selected_variant]
+    return unless variant.is_a?(Hash)
+
+    raw = variant.stringify_keys
+    options = normalize_options(raw['options'])
+    return unless raw['item_id'].is_a?(Integer) && options.any?
+
+    { item_id: raw['item_id'], size: options['size'].to_s.downcase.presence, colour: variant_colour(options) }
+  end
+
+  def effective_constraints(item)
+    return [@requested_sizes, @requested_colours] unless saved_applies?(item)
+
+    sizes = inherit_saved_sizes? ? Array(@saved_variant[:size]) : @requested_sizes
+    colours = @requested_colours.presence || saved_colours
+    [sizes, colours]
+  end
+
+  def inherit_saved_sizes?
+    @requested_sizes.empty? && !colour_switched?
+  end
+
+  def colour_switched?
+    @requested_colours.any? && @saved_variant[:colour] && @requested_colours.exclude?(@saved_variant[:colour])
+  end
+
+  def saved_colours
+    colour = @saved_variant[:colour]
+    colour && colour != :conflicting ? [colour] : []
+  end
+
+  def saved_applies?(item)
+    @saved_variant.present? && item[:id] == @saved_variant[:item_id]
+  end
+
+  def size_matches?(options, sizes)
+    return true if sizes.empty?
 
     size = options['size'].to_s.downcase
-    size.present? && @requested_sizes.include?(size)
+    size.present? && sizes.include?(size)
   end
 
   def any_variant_colour?(variants)
     variants.any? { |variant| raw_colour_values(normalize_options(variant[:options])).any? }
   end
 
-  def product_colour_matches?(item)
-    colours = item_colours(item)
-    colours.any? && colours.all? { |colour| @requested_colours.include?(colour) }
+  def product_colour_matches?(item, colours)
+    recorded = item_colours(item)
+    recorded.any? && recorded.all? { |colour| colours.include?(colour) }
   end
 
   def item_colours(item)

@@ -7,6 +7,7 @@ class Plugent::Assistant::AgentRuntime
                  budget: Plugent::Assistant::ReplyBudget.new,
                  **options)
     @memory = memory
+    @rechecker = options.fetch(:rechecker, Plugent::Assistant::Agent::EvidenceRechecker.new)
     @orchestrator = Plugent::Assistant::Agent::Orchestrator.new(
       provider: provider, tools: tools,
       limits: options.fetch(:limits, Plugent::Assistant::Agent::Limits.from_env),
@@ -15,28 +16,61 @@ class Plugent::Assistant::AgentRuntime
     )
   end
 
-  def call(context:, session_key:, message:, language: nil)
+  def call(context:, session_key:, message:, language: nil, **options)
     raise ArgumentError, 'assistant_context_required' unless context.is_a?(Plugent::AssistantContext)
 
+    persist = options.fetch(:persist, true)
+    policy_revision = options[:policy_revision]
     persona = Plugent::Assistant::ShopPersona.load(context)
-    history = @memory.read(account_id: context.account_id, session_key: session_key)
+    snapshot = @memory.read_snapshot(account_id: context.account_id, session_key: session_key, policy_revision: policy_revision)
     result = @orchestrator.call(
-      context: context, message: message, history: history, persona: persona, language: language
+      context: context, message: message, history: snapshot[:history],
+      session_state: snapshot[:state], persona: persona, language: language
     )
-    persist_turn(context, session_key, message, result)
-    result
+    checked = revalidate_evidence(context, result)
+    proposal = build_proposal(snapshot, message, checked, policy_revision)
+    commit_proposal(context, session_key, proposal) if persist && proposal
+    checked.except(:observed).merge(memory_proposal: proposal)
   end
 
   private
 
-  def persist_turn(context, session_key, message, result)
-    return unless result[:outcome] == 'answer' && result[:reply_text].present?
+  def revalidate_evidence(context, result)
+    return result unless result[:outcome] == 'answer' && Array(result[:sources]).any?
+    return result if @rechecker.valid?(context: context, sources: result[:sources])
 
-    @memory.append(
+    language = result[:language] || 'en'
+    result.merge(
+      outcome: 'safe_fallback',
+      reason_code: 'stale_evidence',
+      reply_text: Plugent::Assistant::Agent::SafetyPolicy.fallback_reply(language),
+      sources: [],
+      handoff: nil,
+      observed: nil
+    )
+  end
+
+  def build_proposal(snapshot, message, result, policy_revision)
+    return unless %w[answer clarify].include?(result[:outcome]) && result[:reply_text].present?
+
+    next_state = Plugent::Assistant::Agent::SessionContext.next_state(
+      previous: snapshot[:state], message: message, result: result,
+      observed: result[:observed], policy_revision: policy_revision
+    )
+    {
+      expected_version: snapshot[:version],
+      user_message: result[:outcome] == 'answer' ? message : nil,
+      assistant_message: result[:outcome] == 'answer' ? result[:reply_text] : nil,
+      state: next_state
+    }
+  end
+
+  def commit_proposal(context, session_key, proposal)
+    @memory.commit_proposal(
       account_id: context.account_id,
       session_key: session_key,
-      user_message: message,
-      assistant_message: result[:reply_text]
+      proposal: proposal,
+      expected_version: proposal[:expected_version]
     )
   end
 end
