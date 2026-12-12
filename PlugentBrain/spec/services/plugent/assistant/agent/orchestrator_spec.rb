@@ -36,8 +36,10 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     registry.register(name: 'get_product_details', description: 'Fetch product details and stock', parameters: schema) do |arguments:, context:|
       {
         ok: true,
-        data: { id: arguments['item_id'], account_id: context.account_id, price_bdt: '1850.00', material: '100% Cotton', stock: 4 },
-        sources: [{ type: 'catalogue_item', id: arguments['item_id'] }]
+        data: { found: true, item: { id: arguments['item_id'], revision: 2, name: 'Black Cotton Panjabi',
+                                     price_mode: 'fixed', price_bdt: '1850.00', custom_fields: { 'material' => '100% Cotton' },
+                                     stock: 4, stock_state: 'in_stock' } },
+        sources: [{ kind: 'catalogue_item', id: arguments['item_id'], revision: 2, account_id: context.account_id }]
       }
     end
   end
@@ -91,7 +93,12 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     provider = fake_provider(responses: [
                                tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'cotton panjabi' })]),
                                tool_response([build_call(id: 'c2', name: 'get_product_details', arguments: { 'item_id' => 101 })]),
-                               text_response('Black Cotton Panjabi is BDT 1850.00 (100% Cotton, 4 in stock).')
+                               lambda { |request|
+                                 claims = JSON.parse(request.messages.last.content).fetch('claims')
+                                 by_kind = claims.index_by { |claim| claim.fetch('kind') }
+                                 selected = by_kind.values_at('availability', 'price', 'material')
+                                 text_response({ mode: 'grounded', claims: selected }.to_json)
+                               }
                              ])
     orchestrator = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
 
@@ -100,16 +107,25 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(result).to include(
       outcome: 'answer',
       reason_code: 'agent_answer',
-      reply_text: 'Black Cotton Panjabi is BDT 1850.00 (100% Cotton, 4 in stock).',
-      sources: [{ type: 'catalogue_item', id: 101 }]
+      reply_text: "Black Cotton Panjabi — available\nBlack Cotton Panjabi — ৳1850.00\nBlack Cotton Panjabi — 100% Cotton",
+      sources: [include(kind: 'catalogue_item', id: 101, revision: 2, fields_used: %w[stock_state price_bdt material])]
     )
     expect(provider.requests.size).to eq(3)
     third_messages = provider.requests.last.messages
     tool_msgs = third_messages.select { |msg| msg.role == 'tool' }
     expect(tool_msgs.map(&:name)).to eq(%w[search_catalogue get_product_details])
-    expect(JSON.parse(tool_msgs.last.content).dig('data', 'material')).to eq('100% Cotton')
+    expect(JSON.parse(tool_msgs.last.content).dig('data', 'item', 'custom_fields', 'material')).to eq('100% Cotton')
     expect(result.dig(:trace, :rounds)).to eq(3)
     expect(result.dig(:trace, :tool_calls)).to eq(2)
+  end
+
+  it 'admits ordinary direct conversation without a read and rejects a direct reservation' do
+    ['Hello!', 'We still have it and I’ll reserve it.'].each_with_index do |reply, index|
+      provider = fake_provider(responses: [text_response({ mode: 'direct', text: reply }.to_json)])
+      result = described_class.new(provider: provider, budget: budget).call(context: context, message: 'Hi')
+      expect(result).to include(outcome: index.zero? ? 'answer' : 'safe_fallback', sources: [])
+      expect(result.dig(:trace, :tool_calls)).to eq(0)
+    end
   end
 
   it 'rejects unknown tools, malformed arguments, and duplicate identical calls safely' do
@@ -136,7 +152,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
 
     result = orchestrator.call(context: context, message: 'Find a shirt')
 
-    expect(result[:outcome]).to eq('answer')
+    expect(result).to include(outcome: 'safe_fallback', sources: [])
     expect(executed_count).to eq(1)
     tool_events = result.dig(:trace, :events).select { |event| event[:type] == 'tool_call' }
     expected_statuses = [
@@ -231,12 +247,12 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     end
     provider = fake_provider(responses: [
                                tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'panjabi' })]),
-                               text_response('Found panjabi.')
+                               text_response({ mode: 'clarify', question: 'item' }.to_json)
                              ])
     orchestrator = described_class.new(provider: provider, tools: tools, budget: recording_budget, logger: Logger.new(logs), clock: clock)
     result = orchestrator.call(context: context, message: 'Show panjabi')
 
-    expect(result[:outcome]).to eq('answer')
+    expect(result[:outcome]).to eq('clarify')
     expect(reservations.map(&:first)).to eq([7, 7])
     expect(reservations.map(&:last)).to all(be > 0)
     expect(result.dig(:trace, :reserved_micro_bdt)).to eq(reservations.sum(&:last))
