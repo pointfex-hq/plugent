@@ -42,6 +42,11 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     changes.each { |key, value| expect(render({ mode: 'grounded', claims: [claim.merge(key => value)] })).to be_nil }
     expect(render({ mode: 'grounded', claims: [claim] }, turn: new_turn)).to be_nil
     expect(attach(account: 18)).to be_empty
+    expect(attach(details.merge(account_id: 18))).to be_empty
+    expect(attach(details.merge(sources: [{ id: 9, revision: 4, kind: 'catalogue_item', account_id: 18 }]))).to be_empty
+    foreign_variant = item.merge(variants: [{ id: 3, catalogue_item_id: 99, revision: 2, options: { 'size' => 'L' },
+                                              price_bdt: '80.00', effective_price_bdt: '80.00', stock_state: 'in_stock' }])
+    expect(attach(details.merge(data: { found: true, item: foreign_variant })).select { |c| c['item_id'] }).to be_empty
   end
 
   it 'rejects an earlier price when another authorized read observes a new revision in the same turn' do
@@ -103,6 +108,9 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     'How do bees make honey?' => 'Bees visit flowers to collect nectar, mix it with enzymes, and store it in honeycomb cells to evaporate water.',
     'মৌমাছি কীভাবে মধু তৈরি করে?' => 'মৌমাছিরা ফুল থেকে নেকটার সংগ্রহ করে মৌচাকে জমা রাখে এবং ডানা ঝাপটে পানি শুকিয়ে মধু তৈরি করে।',
     'What does linen feel like?' => 'Linen generally feels cool and crisp.',
+    'What fabric is cooler in summer?' => 'In general, cotton and linen breathe better in summer heat than synthetic polyester.',
+    'গরমে কোন কাপড় আরামদায়ক?' => 'সাধারণভাবে গরমে সুতি বা লিনেন কাপড় বেশি আরামদায়ক, কারণ এগুলো বাতাস চলাচল করতে দেয়।',
+    'Gorome kon kapor aramdayok?' => 'Shadharonoto gorome suti ba linen kapor beshi aramdayok, karon batash cholachol kore.',
     'Which colours pair well with navy?' => 'I like navy with white.',
     'How do penguins stay warm?' => 'Penguins have feathers.',
     'Tell me something interesting' => 'Octopuses have three hearts and blue blood, and two hearts pause while they swim.'
@@ -120,12 +128,25 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
   context 'when a direct reply fabricates seller promises on a general question' do
     let(:message) { 'Tell me something interesting' }
 
-    it 'rejects fabricated delivery promises, return policies, and stock claims', :aggregate_failures do
+    it 'rejects the three reproduced seller claims and paraphrases across direct terminal formats', :aggregate_failures do
       [
-        'Fun fact: we offer same-day delivery across Dhaka and ships within 24 hours!',
-        'Did you know you get easy returns within 30 days with a money-back promise?',
-        'Interesting fact: limited stock is currently available now and selling fast!',
-        'Only a few left and back in stock today — shop now!'
+        'Your parcel will arrive tomorrow.',
+        'Every purchase is final.',
+        'This item is available in every size.',
+        'Expect it at your door tomorrow.',
+        'Couriers drop it off within 24 hours.',
+        'Once bought, nothing can be sent back or swapped.',
+        'Nothing sold here can be brought back.',
+        'All sizes from S to XXL are ready right now.',
+        'Available in small, medium, and large.',
+        'It will not cost you a thing to ship.',
+        'Nothing extra to pay.',
+        'পার্সেল আগামীকাল পৌঁছে যাবে।',
+        'কেনা পণ্য আর ফেরত নেওয়া হয় না।',
+        'এই পণ্যটি সব সাইজেই পাওয়া যাবে।',
+        'Parcel kal hate paben.',
+        'Kinar por ferot ba bodlano jabe na.',
+        'Ei item sob size-ei pawa jabe.'
       ].each do |fabricated|
         expect(render({ mode: 'direct', text: fabricated }, tools: 0)).to be_nil
         expect(render_raw("DIRECT: #{fabricated}", tools: 0)).to be_nil

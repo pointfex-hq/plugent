@@ -27,7 +27,7 @@ class Plugent::Assistant::Agent::TurnEvidence
   def observed_records = @observed.transform_values(&:dup)
 
   def attach(tool, payload, account_id:, byte_limit:)
-    return payload unless account_id == @account_id && payload[:ok] == true
+    return payload unless authorized_payload?(payload, account_id)
 
     record_search_candidates(tool, payload)
     candidates = candidates_for(tool, payload)
@@ -52,6 +52,11 @@ class Plugent::Assistant::Agent::TurnEvidence
 
     candidates.each { |fact| remember(fact) }
     enriched
+  end
+
+  def authorized_payload?(payload, account_id)
+    account_id == @account_id && payload.is_a?(Hash) && payload[:ok] == true &&
+      [payload[:account_id], *Array(payload[:sources]).filter_map { |src| src[:account_id] if src.is_a?(Hash) }].compact.all?(@account_id)
   end
 
   def remember(fact)
@@ -123,13 +128,15 @@ class Plugent::Assistant::Agent::TurnEvidence
 
   def variant_facts(item, variants)
     variants.flat_map do |variant|
-      next [] unless @variant_matcher.match_variant?(variant, item, variants)
+      next [] unless variant_belongs?(variant, item) && @variant_matcher.match_variant?(variant, item, variants)
 
       display = @variant_matcher.display_options(variant[:options])
       @observed[:variants][variant[:id]] = { id: variant[:id], item_id: item[:id], options: display }
       item_values(item, variant, Templates.item_label(item.stringify_keys, display, @language))
     end
   end
+
+  def variant_belongs?(variant, item) = variant[:catalogue_item_id].nil? || variant[:catalogue_item_id] == item[:id]
 
   def material_facts(item, label)
     material = item.dig(:custom_fields, 'material')
@@ -180,9 +187,8 @@ class Plugent::Assistant::Agent::TurnEvidence
   end
 
   def parent_price_source(item, variant)
-    field = 'name' if variant[:price_bdt].present?
-    field ||= item[:price_mode] == 'quote' ? 'price_mode' : 'price_bdt'
-    source(item, 'catalogue_item', item[:name], field)
+    fallback = item[:price_mode] == 'quote' ? 'price_mode' : 'price_bdt'
+    source(item, 'catalogue_item', item[:name], variant[:price_bdt].present? ? 'name' : fallback)
   end
 
   def matching_source(payload, record, kind)
