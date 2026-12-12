@@ -8,13 +8,14 @@ class Plugent::Assistant::Agent::Orchestrator
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
                  tools: Plugent::Assistant::Agent::ToolRegistry.new,
                  limits: Plugent::Assistant::Agent::Limits.from_env,
-                 logger: Rails.logger,
-                 clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
+                 budget: Plugent::Assistant::ReplyBudget.new,
+                 **options)
     @provider = provider
     @tools = tools
     @limits = limits
-    @logger = logger
-    @clock = clock
+    @budget = budget
+    @logger = options.fetch(:logger, Rails.logger)
+    @clock = options.fetch(:clock, -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
   end
 
   def call(context:, message:, history: [], system_instructions: nil, language: nil)
@@ -98,6 +99,9 @@ class Plugent::Assistant::Agent::Orchestrator
       remaining = trace.remaining_seconds
       return fallback_response('turn_timeout', language, trace, context) unless remaining.positive?
 
+      budget_error = reserve_round_budget(context, messages, trace)
+      return fallback_response(budget_error, language, trace, context) if budget_error
+
       response = execute_model_round(messages, remaining, trace)
       return handle_final_response(response, language, trace, context) unless response.tool_calls?
 
@@ -110,6 +114,20 @@ class Plugent::Assistant::Agent::Orchestrator
   rescue Plugent::Assistant::ProviderAdapter::Error => e
     trace.record_provider_error(e)
     fallback_response(e.message, language, trace, context)
+  end
+
+  def reserve_round_budget(context, messages, trace)
+    micro_bdt = Plugent::Assistant::ReplyBudget.estimate_micro_bdt(
+      provider: @provider, messages: messages, tool_definitions: @tools.definitions
+    )
+    error = @budget.reserve(context.account_id, micro_bdt)
+    if error
+      trace.record_budget_rejection(error, micro_bdt: micro_bdt)
+      return error
+    end
+
+    trace.record_budget_reservation(micro_bdt)
+    nil
   end
 
   def execute_model_round(messages, remaining, trace)
@@ -152,7 +170,7 @@ class Plugent::Assistant::Agent::Orchestrator
     validation = @tools.validate(tool_call.name, tool_call.arguments)
     return reject_call(tool_call, validation.error, validation.message, started, trace) unless validation.ok?
 
-    call_key = [tool_call.name, canonical_json(validation.arguments)]
+    call_key = trace.call_key(tool_call.name, validation.arguments)
     if trace.seen_count(call_key) >= @limits.max_identical_tool_calls
       return reject_call(tool_call, 'duplicate_tool_call', 'Identical tool call already ran this turn.', started, trace)
     end
@@ -188,16 +206,5 @@ class Plugent::Assistant::Agent::Orchestrator
                    rounds: summary[:rounds], tool_calls: summary[:tool_calls], duration_ms: summary[:duration_ms]
                  ))
     payload.merge(handoff: payload[:handoff], sources: trace.sources.uniq, trace: summary)
-  end
-
-  def canonical_json(value)
-    JSON.generate(canonical_structure(value))
-  end
-
-  def canonical_structure(value)
-    return value.keys.sort.index_with { |key| canonical_structure(value[key]) } if value.is_a?(Hash)
-    return value.map { |item| canonical_structure(item) } if value.is_a?(Array)
-
-    value
   end
 end

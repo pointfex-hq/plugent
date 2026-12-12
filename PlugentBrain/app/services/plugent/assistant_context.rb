@@ -4,7 +4,7 @@ class Plugent::AssistantContext
   class InvalidContext < StandardError; end
   class AccountUnavailable < StandardError; end
 
-  CHANNELS = %w[test_chat web facebook instagram].freeze
+  CHANNELS = %w[test_chat].freeze
   MAX_ID = (2**63) - 1
 
   attr_reader :account_id, :shop_name, :channel, :actor_type
@@ -19,19 +19,11 @@ class Plugent::AssistantContext
     new(account_id: account.id, shop_name: account.name, channel: 'test_chat', actor_type: :owner_preview)
   end
 
-  def self.for_account(account_id:, channel:)
-    raise InvalidContext, 'invalid_account_id' unless valid_account_id?(account_id)
-    raise InvalidContext, 'invalid_channel' unless CHANNELS.include?(channel)
-
-    account = Account.where(status: :active).find_by(id: account_id)
-    raise AccountUnavailable unless account && account.custom_attributes['marked_for_deletion_at'].blank?
-
-    new(account_id: account.id, shop_name: account.name, channel: channel, actor_type: :service)
-  end
-
   def self.valid_account_id?(value)
     value.is_a?(Integer) && value.between?(1, MAX_ID)
   end
+
+  private_class_method :new
 
   def initialize(account_id:, shop_name:, channel:, actor_type:)
     raise InvalidContext, 'invalid_account_id' unless self.class.valid_account_id?(account_id)

@@ -257,5 +257,26 @@ RSpec.describe Plugent::Assistant::ProviderContract do
       expect(response.content).to eq('Fallback answer')
       expect(response.telemetry[:attempts].size).to eq(2)
     end
+
+    it 'computes provider/model-aware cost reservations across Groq, local endpoints, unlisted paid models, and env overrides' do
+      groq = Plugent::Assistant::Groq.new(key: 'k', model: 'openai/gpt-oss-20b')
+      local = Plugent::Assistant::OpenaiCompatible.new(
+        base_url: 'http://127.0.0.1:11434/v1', model: 'qwen3:8b', require_key: false
+      )
+      paid_unlisted = Plugent::Assistant::OpenaiCompatible.new(
+        key: 'k', base_url: 'https://api.example.com/v1', model: 'custom-paid-model', require_key: true
+      )
+
+      expect(groq.reservation_microusd(1000)).to eq((BigDecimal('0.17') * 1000) + (BigDecimal('0.36') * 512))
+      expect(local.reservation_microusd(1000)).to eq(BigDecimal(0))
+      expect(paid_unlisted.reservation_microusd(1000)).to eq((BigDecimal('1.00') * 1000) + (BigDecimal('3.00') * 512))
+
+      router = Plugent::Assistant::ProviderRouter.new(providers: [groq, local], circuit: Plugent::Assistant::ProviderCircuit.new)
+      expect(router.reservation_microusd(1000)).to eq(groq.reservation_microusd(1000))
+
+      with_modified_env(PLUGENT_LLM_INPUT_RATE_USD_PER_M: '0.50', PLUGENT_LLM_OUTPUT_RATE_USD_PER_M: '1.50') do
+        expect(paid_unlisted.reservation_microusd(1000)).to eq((BigDecimal('0.50') * 1000) + (BigDecimal('1.50') * 512))
+      end
+    end
   end
 end

@@ -4,7 +4,10 @@ class Plugent::Assistant::Gemini < Plugent::Assistant::ProviderAdapter
   NAME = 'gemini'
   HOST = 'generativelanguage.googleapis.com'
   DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta'
-  RATES = { 'gemini-3.1-flash-lite' => [BigDecimal('0.25'), BigDecimal('1.50')] }.freeze
+  RATES = {
+    'gemini-3.1-flash-lite' => [BigDecimal('0.25'), BigDecimal('1.50')],
+    'gemini-2.5-flash' => [BigDecimal('0.30'), BigDecimal('2.50')]
+  }.freeze
   VERSION = 2
   THINKING_LEVEL = 'MINIMAL'
   MAX_OUTPUT_TOKENS = 256
