@@ -15,8 +15,9 @@ class Plugent::Assistant::Agent::TurnEvidence
     @account_id = account_id
     @language = language
     @question = question.unicode_normalize(:nfkc).downcase
-    @requested_skus = @question.scan(Plugent::Assistant::Router::SKU)
+    @requested_skus = Plugent::Assistant::Agent::VariantMatcher.extract_skus(@question)
     @variant_matcher = Plugent::Assistant::Agent::VariantMatcher.new(@question, session_state: session_state)
+    @recommender = Plugent::Assistant::Agent::RecommendationEvaluator.new(@question, language: @language)
     @facts = {}
     @revisions = {}
     @policies = Set.new
@@ -98,19 +99,18 @@ class Plugent::Assistant::Agent::TurnEvidence
     item = payload.dig(:data, :item)
     return [] unless eligible_product?(payload, item)
 
-    @observed[:items][item[:id]] = { id: item[:id], name: item[:name], sku: item[:sku] }
+    @observed[:items][item[:id]] = item.slice(:id, :name, :sku)
     label = Templates.name(item.stringify_keys, @language)
     variants = Array(item[:variants])
     facts = material_facts(item, label)
     facts.concat(item_values(item, item, label)) if @variant_matcher.allow_item_values?(item, variants)
-    facts.concat(variant_facts(item, variants)).compact
+    (facts + variant_facts(item, variants) + [comparison_fact(item, label)]).compact
   end
 
   def record_search_candidates(tool, payload)
     return unless tool == 'search_catalogue'
 
-    data = payload[:data]
-    rows = data.is_a?(Hash) ? data[:items] : data
+    rows = payload[:data].is_a?(Hash) ? payload[:data][:items] : payload[:data]
     Array(rows).first(3).each do |entry|
       @observed[:candidates] << entry.slice(:id, :name, :sku) if entry.is_a?(Hash) && entry[:id].is_a?(Integer) && entry[:name].present?
     end
@@ -137,19 +137,8 @@ class Plugent::Assistant::Agent::TurnEvidence
 
     sources = [source(item, 'catalogue_item', label, 'material')]
     text = "#{label} — #{material}"
-    facts = [fact('material', text, sources)]
-    if requested_material?(material)
-      intro = localized(['A material match', 'Material-er mil', 'উপাদানের মিল'])
-      facts << fact('material_match', "#{intro} — #{text}", sources)
-    end
-    facts
-  end
-
-  def requested_material?(material)
-    value = material.unicode_normalize(:nfkc).downcase.strip.delete_prefix('100% ').strip
-    return false unless value.match?(/\A[\p{L}\p{M} ]{2,40}\z/)
-
-    @question.match?(/\A(?:recommend|suggest) (?:something (?:made of|in) |an? )?#{Regexp.escape(value)}(?: item)?[.!?]?\z/)
+    match_text = @recommender.material_match_text(material, text)
+    [fact('material', text, sources), (fact('material_match', match_text, sources) if match_text)].compact
   end
 
   def item_values(item, record, label)
@@ -158,7 +147,24 @@ class Plugent::Assistant::Agent::TurnEvidence
     parent = variant ? [source(item, 'catalogue_item', item[:name], 'name')] : []
     state = STOCK[record[:stock_state]]
     availability = fact('availability', "#{label} — #{localized(state)}", parent + [source(record, kind, label, 'stock_state')]) if state
-    [availability, price_fact(item, record, label, kind)].compact
+    [availability, price_fact(item, record, label, kind), recommendation_fact(item, record, label, kind)].compact
+  end
+
+  def recommendation_fact(item, record, label, kind)
+    return unless @recommender.eligible_fit?(item, record)
+
+    sources = (kind == 'variant' ? [parent_price_source(item, record)] : []) +
+              [source(record, kind, label, 'price_bdt'), source(record, kind, label, 'stock_state')]
+    sources << source(item, 'catalogue_item', item[:name], 'material') if item.dig(:custom_fields, 'material').present?
+    fact('recommendation', @recommender.fit_text(item, record, label), sources)
+  end
+
+  def comparison_fact(item, label)
+    sources = [source(item, 'catalogue_item', label, 'price_bdt'), source(item, 'catalogue_item', label, 'stock_state')]
+    sources << source(item, 'catalogue_item', label, 'material') if item.dig(:custom_fields, 'material').present?
+    @recommender.record_comparison(item, label, sources)
+    text, all_sources = @recommender.comparison_payload
+    fact('price_comparison', text, all_sources) if text
   end
 
   def price_fact(item, record, label, kind)
@@ -190,8 +196,8 @@ class Plugent::Assistant::Agent::TurnEvidence
 
     field = { 'inside_dhaka' => 'delivery_fee_inside_dhaka_bdt', 'outside_dhaka' => 'delivery_fee_outside_dhaka_bdt' }
             .fetch(data[:zone], 'delivery_fee_bdt')
-    text = Templates.delivery(data[:fee_bdt], data[:zone].to_s.tr('_', ' '), @language)
-    [fact('fee', text, [source(setting, 'business_setting', 'Delivery settings', field)])].compact
+    [fact('fee', Templates.delivery(data[:fee_bdt], data[:zone].to_s.tr('_', ' '), @language),
+          [source(setting, 'business_setting', 'Delivery settings', field)])].compact
   end
 
   def resolved_zone?(data)
@@ -209,11 +215,8 @@ class Plugent::Assistant::Agent::TurnEvidence
     return unless matching_source(payload, entry, 'faq') && entry[:body_complete] == true && entry[:body].is_a?(String) && entry[:body].present?
 
     text = [entry[:scope_label], entry[:title], entry[:body]].compact.join(' — ')
-    text += " (#{entry[:expires_at]})" if entry[:expires_at]
-    fact('policy', text, [source(entry, 'faq', entry[:title], 'body')])
+    fact('policy', entry[:expires_at] ? "#{text} (#{entry[:expires_at]})" : text, [source(entry, 'faq', entry[:title], 'body')])
   end
 
-  def localized(values)
-    values.fetch({ 'en' => 0, 'banglish' => 1 }.fetch(@language, 2))
-  end
+  def localized(values) = values.fetch({ 'en' => 0, 'banglish' => 1 }.fetch(@language, 2))
 end

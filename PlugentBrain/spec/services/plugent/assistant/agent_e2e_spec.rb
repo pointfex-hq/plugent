@@ -271,6 +271,48 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
     end
   end
 
+  it 'handles multilingual budget recommendations, mixed-script SKU, and explicit language switches under RLS', :aggregate_failures do
+    over_budget = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::CatalogueItem.create!(
+        account_id: shop_a.id, kind: 'product', name: 'Royal Silk Panjabi / রয়্যাল সিল্ক পাঞ্জাবি', sku: 'PNJ-SLK-02',
+        category: 'Panjabi', custom_fields: { 'material' => 'Pure Silk' }, price_mode: 'fixed', price_bdt: 2800, stock: 3, status: 'visible'
+      )
+    end
+    step = 0
+    provider = make_provider do |request|
+      step += 1
+      case step
+      when 1 then tool_reply('r1', 'get_product_details', { 'item_id' => seeded[:panjabi].id })
+      when 2 then tool_reply('r2', 'get_product_details', { 'item_id' => over_budget.id })
+      when 3
+        claims = request.messages.select { |m| m.role == 'tool' }.flat_map { |m| JSON.parse(m.content).fetch('claims', []) }
+        rec = claims.find { |c| c['kind'] == 'recommendation' && c['id'] == seeded[:panjabi].id }
+        text_reply("GROUNDED: #{rec.fetch('ref')}")
+      when 4 then tool_reply('r3', 'get_product_details', { 'sku' => 'PNJ-BLK-01' })
+      else
+        claims = JSON.parse(request.messages.last.content).fetch('claims')
+        price = claims.find { |c| c['kind'] == 'price' && c['item_id'] == seeded[:panjabi].id }
+        text_reply("GROUNDED: #{price.fetch('ref')}")
+      end
+    end
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+
+      rec_result = runtime.call(context: context_a, session_key: session_key, message: '২০০০ টাকার মধ্যে ভালো পাঞ্জাবি সাজেস্ট করুন')
+      expect(rec_result[:outcome]).to eq('answer')
+      expect(rec_result[:language]).to eq('bn')
+      expect(rec_result[:reply_text]).to include('৳1850.00', '৳2000 বাজেটের মধ্যে', '100% Cotton')
+      expect(rec_result[:reply_text]).not_to include('2800')
+
+      switched = runtime.call(context: context_a, session_key: session_key, message: 'Reply in English: price of PNJ-BLK-01-এর black L?')
+      expect(switched[:outcome]).to eq('answer')
+      expect(switched[:language]).to eq('en')
+      expect(switched[:reply_text]).to include('Midnight Panjabi Black L size', '৳1900.00')
+    end
+  end
+
   it 'keeps a second matching policy visible to admission even when the model requests one result' do
     Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
       Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'delivery', title: 'Free delivery policy',

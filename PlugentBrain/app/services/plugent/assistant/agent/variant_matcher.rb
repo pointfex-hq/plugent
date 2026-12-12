@@ -2,6 +2,8 @@
 
 class Plugent::Assistant::Agent::VariantMatcher
   EXTRA_COLOURS = {
+    black: %w[blak blck],
+    white: %w[wht whit],
     navy: ['navy blue', 'navy', 'নেভি ব্লু', 'নেভি'],
     maroon: %w[maroon মেরুন],
     pink: %w[pink গোলাপি গোলাপী golapi],
@@ -15,18 +17,24 @@ class Plugent::Assistant::Agent::VariantMatcher
     silver: %w[silver রুপালি রুপালী rupali],
     off_white: ['off white', 'অফ হোয়াইট', 'অফ হোয়াইট']
   }.freeze
-  ALL_COLOURS = Plugent::Assistant::PhotoColourHint::NAMES.merge(EXTRA_COLOURS).freeze
+  ALL_COLOURS = Plugent::Assistant::PhotoColourHint::NAMES.merge(EXTRA_COLOURS) { |_k, base, extra| (base + extra).uniq }.freeze
   COLOUR_LOOKUP = ALL_COLOURS.each_with_object({}) do |(colour, names), lookup|
     names.each { |name| lookup[name] = colour }
   end.freeze
   COLOUR_WORDS = /(?<![\p{L}\p{M}\p{N}])#{Regexp.union(COLOUR_LOOKUP.keys.sort_by { |name| -name.length })}(?![\p{L}\p{M}\p{N}])/
+  SKU_EXTRACT = /(?<![A-Za-z0-9-])(?:(?=[a-z0-9-]*\d)[a-z][a-z0-9]*(?:-[a-z0-9]+)+|(?:hidden|secret)-[a-z0-9]+)(?![A-Za-z0-9-])/i
   SIZE_PATTERN = /(?<![\p{Alnum}'’])(xs|s|m|l|xl|xxl)\b/
   NEGATION_BEFORE = /(?:\b(?:not|except|no)|বাদে)\s*\z/
   NEGATION_AFTER = /\A\s+(?:ta\s+na\b|না(?![\p{L}\p{M}])|বাদ(?![\p{L}\p{M}]))/
 
+  def self.extract_skus(question)
+    cleaned = question.to_s.unicode_normalize(:nfkc).downcase.gsub(/([a-z0-9])-(?=[\u0980-\u09ff])/i, '\1 ')
+    cleaned.scan(SKU_EXTRACT).uniq
+  end
+
   def initialize(question, session_state: nil)
-    normalized = question.unicode_normalize(:nfkc).downcase
-    @requested_sizes = normalized.gsub(Plugent::Assistant::Router::SKU, '').scan(SIZE_PATTERN).flatten.uniq
+    normalized = question.unicode_normalize(:nfkc).downcase.gsub(/([a-z0-9])-(?=[\u0980-\u09ff])/i, '\1 ')
+    @requested_sizes = normalized.gsub(SKU_EXTRACT, '').scan(SIZE_PATTERN).flatten.uniq
     @requested_colours = extract_colours(normalized)
     @saved_variant = extract_saved_variant(session_state)
   end
