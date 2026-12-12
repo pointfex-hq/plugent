@@ -5,10 +5,11 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
   ASCII_DIGITS = '0123456789'
   K_AMOUNT = '(?<![,\d.])(\d{1,3}(?:\.\d{1,2})?)\s*k(?![\p{L}\p{N}_.,-])'
   PLAIN_AMOUNT = '(?<![,\d.])((?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}|\d{2,7})(?:\.\d{1,2})?)(?![\p{L}\p{N}_.,-])'
-  CAP_PREFIX = '(?:under|below|within|up\s+to|max(?:imum)?|budget(?:\s+of)?|less\s+than)\s*(?:bdt|tk\.?|taka|৳)?\s*'
+  CAP_PREFIX = '\b(?:under|below|within|up\s+to|max(?:imum)?|budget(?:\s+of)?|cap\s+(?:of|at)|less\s+than)\s*(?:bdt|tk\.?|taka|৳)?\s*'
   CAP_SUFFIX = [
     '\s*(?:taka|tk\.?|bdt|টাকা(?:র)?)?\s*',
-    '(?:er\s+(?:moddhe|bhitore|vitore|niche)|budget|max|or\s+less|এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে)|টাকার\s+মধ্যে)'
+    '(?:er\s+(?:moddhe|bhitore|vitore|niche)|budget|max|or\s+less|',
+    'এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে)|টাকার\s+(?:মধ্যে|নিচে)|টাকা\s+বা\s+কম)'
   ].join
   K_BUDGET_PATTERN = %r{
     #{CAP_PREFIX}#{K_AMOUNT}(?:\s*(?:bdt|tk\.?|taka|টাকা))?(?!\s*(?:[-–—/]|to|or)\s*\d)|
@@ -24,12 +25,16 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
     \b\d[\d,.]*\s*(?:k-?ish|ish|m|lakh|lac|cr|crore|hundred|thousand)\b|
     ~|\b(?:around|about|roughly|maybe)\s*(?:bdt|tk\.?|taka|৳)?\s*\d
   }ix
+  FOREIGN_CURRENCY = /[$€£₹]|\b(?:usd|eur|gbp|inr|aud|cad|dollars?|euros?|pounds?|rupees?)\b/i
   BUDGET_CUE = /
-    \b(?:budget|price\s+(?:cap|limit|range))\b|বাজেট|
+    \b(?:budget|(?:price|spending)\s+(?:cap|limit|range)|cap\s+(?:of|at))\b|বাজেট|
     \b(?:under|below|within|up\s+to|max(?:imum)?|less\s+than)\s+
     (?!\d+\s*(?:days?|hours?|mins?|minutes?|weeks?|months?|years?|cm|mm|inch))
-    (?:~?\s*(?:bdt|tk\.?|taka|৳)?\s*(?:\d|one|two|three|four|five|fifteen|half|a\s+grand|couple|der|dedh)|(?:bdt|tk\.?|taka|৳))|
-    (?:bdt|tk\.?|taka|৳|টাকা(?:র)?|হাজার|hajar)\s*(?:er\s+(?:moddhe|bhitore|vitore|niche)|এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে)|টাকার\s+মধ্যে)
+    (?:~?\s*(?:bdt|tk\.?|taka|৳)?\s*
+       (?:\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|
+          eighteen|nineteen|twenty|half|a\s+grand|couple|der|dedh)\b)|(?:bdt|tk\.?|taka|৳|#{FOREIGN_CURRENCY}))|
+    (?:bdt|tk\.?|taka|৳|টাকা(?:র)?|হাজার|hajar)\s*(?:er\s+(?:moddhe|bhitore|vitore|niche)|এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে))|
+    টাকার\s+(?:মধ্যে|নিচে)|টাকা\s+বা\s+কম
   /ix
   RECOMMEND_INTENT = /
     \b(?:recommend|suggest|which\s+one|better\s+(?:option|choice|within|for)|best\s+(?:option|choice|within|for)|
@@ -52,8 +57,9 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
   def initialize(question, language:)
     @normalized = question.to_s.unicode_normalize(:nfkc).tr(BANGLA_DIGITS, ASCII_DIGITS).downcase
     @language = language == 'mixed' ? 'bn' : language
-    @budget_bdt = extract_budget(@normalized)
-    @budget_unclear = @budget_bdt.nil? && BUDGET_CUE.match?(@normalized)
+    amounts = budget_amounts(@normalized)
+    @budget_bdt = amounts.first if amounts.one? && !ambiguous_budget?(@normalized)
+    @budget_unclear = @budget_bdt.nil? && (amounts.any? || BUDGET_CUE.match?(@normalized))
     @compared = {}
   end
 
@@ -120,21 +126,20 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
 
   private
 
-  def extract_budget(text)
-    return if AMBIGUOUS_BUDGET.match?(text)
-
-    match_budget(text, K_BUDGET_PATTERN, 1000) || match_budget(text, PLAIN_BUDGET_PATTERN, 1)
+  def ambiguous_budget?(text)
+    AMBIGUOUS_BUDGET.match?(text) || FOREIGN_CURRENCY.match?(text)
   end
 
-  def match_budget(text, pattern, multiplier)
-    raw = pattern.match(text)&.captures&.compact&.first&.delete(',')
-    BigDecimal(raw) * multiplier if raw.present?
+  def budget_amounts(text)
+    shorthand = text.scan(K_BUDGET_PATTERN).map { |matches| BigDecimal(matches.compact.first) * 1000 }
+    plain = text.scan(PLAIN_BUDGET_PATTERN).map { |matches| BigDecimal(matches.compact.first.delete(',')) }
+    (shorthand + plain).uniq
   end
 
   def fit_reasons(item)
     parts = [localized(['available', 'stock-e ache', 'স্টকে আছে'])]
     if @budget_bdt
-      cap = @budget_bdt.to_i
+      cap = Plugent::Money.format(@budget_bdt).delete_suffix('.00')
       parts.unshift(localized(["within your ৳#{cap} budget", "৳#{cap} budget-er moddhe", "৳#{cap} বাজেটের মধ্যে"]))
     end
     material = item.dig(:custom_fields, 'material')
