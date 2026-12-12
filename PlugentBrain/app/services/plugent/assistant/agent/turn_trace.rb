@@ -1,0 +1,114 @@
+# frozen_string_literal: true
+
+class Plugent::Assistant::Agent::TurnTrace
+  attr_reader :started, :turn_deadline, :rounds, :tool_calls, :sources
+
+  def initialize(started:, timeout_seconds:, initial_model:, clock:)
+    @started = started
+    @turn_deadline = started + timeout_seconds
+    @clock = clock
+    @rounds = 0
+    @tool_calls = 0
+    @seen_calls = Hash.new(0)
+    @events = []
+    @sources = []
+    @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0 }
+    @provider = nil
+    @model = initial_model
+  end
+
+  def remaining_seconds
+    @turn_deadline - @clock.call
+  end
+
+  def next_round!
+    @rounds += 1
+  end
+
+  def next_tool_call!
+    @tool_calls += 1
+  end
+
+  def seen_count(call_key)
+    @seen_calls[call_key]
+  end
+
+  def record_seen(call_key)
+    @seen_calls[call_key] += 1
+  end
+
+  def record_safety_policy(reason_code, sources: [])
+    @events << { type: 'safety_policy', reason_code: reason_code }
+    @sources.concat(Array(sources))
+  end
+
+  def record_model_round(response, round_started)
+    @provider = response.provider
+    @model = response.model
+    accumulate_usage(response.usage)
+    @events << {
+      type: 'model_round', round: @rounds, provider: response.provider, model: response.model,
+      finish_reason: response.finish_reason, tool_call_count: response.tool_calls.size,
+      duration_ms: elapsed_ms(round_started), usage: response.usage
+    }
+  end
+
+  def record_tool_result(tool:, arguments:, result:, started:)
+    @sources.concat(Array(result[:sources])) if result[:sources].present?
+    @events << {
+      type: 'tool_call', round: @rounds, tool: tool, arguments: arguments,
+      status: result[:ok] == false ? 'error' : 'ok', error: result[:error],
+      result_summary: summarize_result(result), duration_ms: elapsed_ms(started)
+    }
+  end
+
+  def record_tool_rejection(tool:, error_code:, message:, started:)
+    @events << {
+      type: 'tool_call', round: @rounds, tool: tool, arguments: nil,
+      status: 'rejected', error: error_code, result_summary: message, duration_ms: elapsed_ms(started)
+    }
+  end
+
+  def record_provider_error(error)
+    @events << {
+      type: 'provider_error', round: @rounds, error: error.message,
+      http_status: error.telemetry[:http_status]
+    }.compact
+  end
+
+  def to_h
+    {
+      provider: @provider,
+      model: @model,
+      rounds: @rounds,
+      tool_calls: @tool_calls,
+      duration_ms: elapsed_ms(@started),
+      usage: @usage.dup,
+      events: @events.dup
+    }
+  end
+
+  private
+
+  def accumulate_usage(usage)
+    return unless usage.is_a?(Hash)
+
+    %i[input_tokens output_tokens thinking_tokens].each do |key|
+      @usage[key] += usage[key] if usage[key].is_a?(Integer)
+    end
+  end
+
+  def summarize_result(result)
+    return result[:error].to_s if result[:ok] == false
+
+    data = result[:data]
+    return "items=#{data.size}" if data.is_a?(Array)
+    return "keys=#{data.keys.first(6).join(',')}" if data.is_a?(Hash)
+
+    'ok'
+  end
+
+  def elapsed_ms(from)
+    ((@clock.call - from) * 1000).round
+  end
+end

@@ -35,7 +35,7 @@ module Plugent::Assistant::ProviderContract
   end
 
   def assistant_message(content: nil, tool_calls: [])
-    Message.new(role: 'assistant', content: content, tool_calls: Array(tool_calls).freeze, tool_call_id: nil, name: nil)
+    Message.new(role: 'assistant', content: content, tool_calls: Array(tool_calls).dup.freeze, tool_call_id: nil, name: nil)
   end
 
   def tool_message(tool_call_id:, name:, content:)
@@ -44,8 +44,8 @@ module Plugent::Assistant::ProviderContract
 
   def request(messages:, tools: [], **options)
     Request.new(
-      messages: Array(messages).freeze,
-      tools: Array(tools).freeze,
+      messages: Array(messages).dup.freeze,
+      tools: Array(tools).dup.freeze,
       max_output_tokens: options[:max_output_tokens],
       timeout_seconds: options[:timeout_seconds],
       temperature: options.fetch(:temperature, 0),
