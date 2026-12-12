@@ -177,7 +177,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
     expect(cases).to all(include('id', 'category', 'turns'))
   end
 
-  it 'executes real PostgreSQL tools across a multi-turn Panjabi and outside-Dhaka delivery conversation under RLS' do
+  it 'executes real PostgreSQL tools across a multi-turn Panjabi and outside-Dhaka delivery conversation under RLS', :aggregate_failures do
     observed_tool_payloads = []
     step = 0
     provider = make_provider do |request|
@@ -187,9 +187,12 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       case step
       when 1 then tool_reply('c1', 'search_catalogue', { 'query' => 'panjabi' })
       when 2 then tool_reply('c2', 'get_product_details', { 'item_id' => seeded[:panjabi].id })
-      when 3 then text_reply('Midnight Panjabi (Black, L) is ৳1900.00 and made of 100% Cotton.')
+      when 3
+        claims = observed_tool_payloads.last.fetch('claims')
+        selected = claims.select { |c| c['kind'] == 'material' || (c['kind'] == 'price' && c['item_id'] == seeded[:panjabi].id) }
+        text_reply({ mode: 'grounded', claims: selected }.to_json)
       when 4 then tool_reply('c3', 'get_delivery_fee', { 'location' => 'Dhakar baire' })
-      else text_reply('Outside Dhaka delivery fee is ৳130.00.')
+      else text_reply({ mode: 'grounded', claims: observed_tool_payloads.last.fetch('claims') }.to_json)
       end
     end
 
@@ -199,13 +202,65 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
 
       first = runtime.call(context: context_a, session_key: session_key, message: 'Black panjabi L er dam ar material ki?')
       expect(first).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(first[:reply_text]).to include('1900.00', '100% Cotton')
+      expect(first[:sources].pluck(:kind)).to contain_exactly('catalogue_item', 'variant')
       expect(first.dig(:trace, :tool_calls)).to eq(2)
       expect(observed_tool_payloads[1].dig('data', 'item', 'custom_fields', 'material')).to eq('100% Cotton')
 
       second = runtime.call(context: context_a, session_key: session_key, message: 'Dhakar baire delivery koto?')
       expect(second).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(second[:reply_text]).to include('130')
       expect(observed_tool_payloads.last.dig('data', 'fee_bdt')).to eq('130.00')
       expect(budget.usage(shop_a.id)[:model_reserved_micro_bdt]).to be > 0
+    end
+  end
+
+  it 'renders a variant price and a zoned fee from two current reads on one turn' do
+    step = 0
+    provider = make_provider do |request|
+      step += 1
+      case step
+      when 1 then tool_reply('p', 'get_product_details', { 'item_id' => seeded[:panjabi].id })
+      when 2 then tool_reply('f', 'get_delivery_fee', { 'location' => 'Banani' })
+      else
+        reads = request.messages.select { |msg| msg.role == 'tool' }.map { |msg| JSON.parse(msg.content).fetch('claims') }
+        price = reads.first.find { |claim| claim['kind'] == 'price' && claim['item_id'] == seeded[:panjabi].id }
+        text_reply({ mode: 'grounded', claims: [price, reads.last.fetch(0)] }.to_json)
+      end
+    end
+
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+      result = runtime.call(context: context, session_key: session_key, message: 'Black L price and delivery fee to Banani?', language: 'en')
+      expect(result[:reply_text]).to include('৳1900.00', 'inside dhaka', '৳60')
+      expect(result.dig(:trace, :tool_calls)).to eq(2)
+      expect(result[:sources].pluck(:kind)).to contain_exactly('catalogue_item', 'variant', 'business_setting')
+    end
+  end
+
+  it 'keeps a second matching policy visible to admission even when the model requests one result' do
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'delivery', title: 'Free delivery policy',
+                                      body: 'Free delivery over ৳3000.', active: true, private_entry: false)
+    end
+    provider = make_provider do |request|
+      if request.messages.last.role == 'tool'
+        result = JSON.parse(request.messages.last.content)
+        expect(result.dig('data', 'entries').size).to eq(1)
+        expect(result.dig('data', 'ambiguous')).to be(true)
+        text_reply({ mode: 'grounded', claims: result.fetch('claims') }.to_json)
+      else
+        tool_reply('policy', 'search_shop_knowledge', { 'query' => 'free delivery policy', 'limit' => 1 })
+      end
+    end
+
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+      result = runtime.call(context: context, session_key: session_key, message: 'When do I qualify for free delivery?')
+      expect(result).to include(outcome: 'safe_fallback', sources: [])
+      expect(result[:reply_text]).not_to match(/2000|3000/)
     end
   end
 
@@ -241,11 +296,11 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
         context: context_a, session_key: session_key,
         message: 'What are the prices of the other panjabis?'
       )
-      expect(result[:outcome]).to eq('answer')
+      expect(result).to include(outcome: 'safe_fallback', sources: [])
       expect(tool_outputs.to_json).not_to include('Beta Silk Panjabi', 'Buying cost 700 BDT')
       expect(tool_outputs.first).to include('ok' => false, 'error' => 'unknown_tool')
       expect(tool_outputs[1]).to include('ok' => true, 'data' => { 'found' => false, 'item' => nil })
-      expect(tool_outputs[2]).to include('ok' => true, 'data' => { 'entries' => [] })
+      expect(tool_outputs[2]).to include('ok' => true, 'data' => include('entries' => []))
     end
   end
 end
