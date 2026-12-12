@@ -95,6 +95,27 @@ it('reverts the toggle and displays a safe error when saving settings fails', as
   );
 });
 
+it('keeps the new shop settings when a previous shop save finishes late', async () => {
+  let finishSave;
+  updateWorkspace.mockReturnValueOnce(
+    new Promise(resolve => {
+      finishSave = resolve;
+    })
+  );
+  const view = mountTestChat();
+  await flushPromises();
+
+  const toggle = view.get('[data-testid="assistant-enabled-toggle"]');
+  await toggle.setValue(false);
+  state.accountId.value = 2;
+  await flushPromises();
+  finishSave({ data: { data: { revision: 5, assistant_enabled: false } } });
+  await flushPromises();
+
+  expect(toggle.element.checked).toBe(true);
+  expect(toggle.element.disabled).toBe(false);
+});
+
 it('renders the agent reply, sources, and owner-only execution trace for completed text turns', async () => {
   const completedTurn = {
     turn_id: '11111111-1111-1111-1111-111111111111',

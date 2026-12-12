@@ -8,6 +8,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
   let(:contract) { Plugent::Assistant::ProviderContract }
   let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence) }
   let(:memory) { Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 12) }
+  let(:budget) { Plugent::Assistant::ReplyBudget.new(redis: redis) }
   let(:session_key) { "preview:#{SecureRandom.uuid}" }
   let!(:shop) { create(:account, name: 'Deshi Loom') }
   let!(:owner) { create(:user, account: shop, role: :administrator) }
@@ -23,6 +24,8 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
 
   after do
     memory.clear(account_id: shop.id, session_key: session_key)
+    date = Time.current.in_time_zone('Asia/Dhaka').to_date
+    redis.del("plugent:reply:spend:#{shop.id}:#{date}")
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       Plugent::BusinessSetting.where(account_id: shop.id).delete_all
     end
@@ -35,7 +38,8 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     recorded = []
     queue = replies.dup
     provider = instance_double(Plugent::Assistant::ProviderRouter, configured?: true, supports_tools?: true, model: 'openai/gpt-oss-20b')
-    allow(provider).to receive(:complete) do |request|
+    allow(provider).to receive(:complete) do |request, &reserve|
+      reserve.call(BigDecimal(300))
       recorded << request
       Plugent::Assistant::ProviderContract::Response.new(
         content: queue.shift, tool_calls: [], finish_reason: 'stop',
@@ -56,7 +60,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
                                    'It is made of 100% Cotton.',
                                    'Switched to Blue Linen Shirt — available in M and L for ৳1200.'
                                  ])
-    runtime = described_class.new(provider: provider, memory: memory)
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     ['show me a panjabi', 'black', 'L', 'price?', 'material?', 'actually show me a blue shirt instead'].each do |turn|
@@ -73,5 +77,24 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
 
     sixth_user_history = provider.requests[5].messages.select { |msg| msg.role == 'user' }.map(&:content)
     expect(sixth_user_history.last).to eq('actually show me a blue shirt instead')
+    expect(budget.usage(shop.id)[:model_reserved_micro_bdt]).to be > 0
+  end
+
+  it 'enforces daily Redis spend caps across agent turns and reflects reservations in ReplyBudget#usage' do
+    provider = scripted_provider(['First answer', 'Should not run'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+
+    first = runtime.call(context: context, session_key: session_key, message: 'Show panjabi')
+    expect(first[:outcome]).to eq('answer')
+    reserved = first.dig(:trace, :reserved_micro_bdt)
+    expect(reserved).to be > 0
+    expect(budget.usage(shop.id)[:model_reserved_micro_bdt]).to eq(reserved)
+
+    with_modified_env(PLUGENT_LLM_DAILY_MICRO_BDT: reserved.to_s) do
+      blocked = runtime.call(context: context, session_key: session_key, message: 'Second question')
+      expect(blocked).to include(outcome: 'safe_fallback', reason_code: 'shop_quota_exceeded')
+    end
+    expect(provider.requests.size).to eq(1)
   end
 end

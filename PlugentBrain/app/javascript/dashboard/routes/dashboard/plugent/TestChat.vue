@@ -24,6 +24,7 @@ const turns = ref([]);
 const pending = ref(false);
 const error = ref('');
 const settingsError = ref('');
+const settingsLoaded = ref(false);
 const savingSettings = ref(false);
 const settingsRevision = ref(0);
 const retry = ref(null);
@@ -35,6 +36,7 @@ const usage = ref(null);
 const usageUnavailable = ref(false);
 let session = null;
 let generation = 0;
+let settingsScope = 0;
 let controller;
 let activeRequest = null;
 
@@ -56,31 +58,34 @@ function reset() {
   if (photoInput.value) photoInput.value.value = '';
 }
 
-onBeforeUnmount(reset);
+onBeforeUnmount(() => {
+  settingsScope += 1;
+  reset();
+});
 
 async function loadSettings() {
   if (!isAdmin.value || !accountId.value) return;
   const shop = accountId.value;
-  const version = generation;
+  const scope = settingsScope;
   try {
     const response = await getWorkspace(shop, 'settings');
-    if (version !== generation || shop !== accountId.value || !isAdmin.value)
-      return;
+    if (scope !== settingsScope) return;
     const data = response.data.data || {};
     settingsRevision.value = data.revision ?? 0;
     assistantEnabled.value = data.assistant_enabled !== false;
+    settingsLoaded.value = true;
     settingsError.value = '';
   } catch {
-    if (version !== generation || shop !== accountId.value || !isAdmin.value)
-      return;
+    if (scope !== settingsScope) return;
     settingsError.value = t('PLUGENT_TEST_CHAT.settingsError');
   }
 }
 
 async function toggleAssistant(event) {
   const nextValue = Boolean(event.target.checked);
-  if (!isAdmin.value || !accountId.value || savingSettings.value) return;
+  if (!settingsLoaded.value || savingSettings.value) return;
   const shop = accountId.value;
+  const scope = settingsScope;
   const previous = assistantEnabled.value;
   savingSettings.value = true;
   settingsError.value = '';
@@ -90,15 +95,17 @@ async function toggleAssistant(event) {
       revision: settingsRevision.value,
       assistant_enabled: nextValue,
     });
+    if (scope !== settingsScope) return;
     const data = response.data.data || {};
     settingsRevision.value = data.revision ?? settingsRevision.value + 1;
     assistantEnabled.value = Boolean(data.assistant_enabled);
     if (!assistantEnabled.value) reset();
   } catch {
+    if (scope !== settingsScope) return;
     assistantEnabled.value = previous;
     settingsError.value = t('PLUGENT_TEST_CHAT.settingsError');
   } finally {
-    savingSettings.value = false;
+    if (scope === settingsScope) savingSettings.value = false;
   }
 }
 
@@ -124,6 +131,11 @@ watch(
   [accountId, isAdmin],
   () => {
     reset();
+    settingsScope += 1;
+    settingsLoaded.value = false;
+    settingsRevision.value = 0;
+    savingSettings.value = false;
+    assistantEnabled.value = false;
     usage.value = null;
     usageUnavailable.value = false;
     settingsError.value = '';
@@ -161,6 +173,7 @@ async function send() {
   const attachment = photo.value;
   if (
     !assistantEnabled.value ||
+    !settingsLoaded.value ||
     (!message && !attachment) ||
     pending.value ||
     !isAdmin.value
@@ -421,7 +434,7 @@ async function send() {
           >
             <input
               :checked="assistantEnabled"
-              :disabled="savingSettings"
+              :disabled="!settingsLoaded || savingSettings"
               type="checkbox"
               class="h-4 w-4 accent-n-brand"
               data-testid="assistant-enabled-toggle"

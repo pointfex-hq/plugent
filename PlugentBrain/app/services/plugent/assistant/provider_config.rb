@@ -65,6 +65,7 @@ class Plugent::Assistant::ProviderConfig
       timeout_seconds: configured_timeout,
       max_output_tokens: configured_max_output_tokens,
       supports_tools: configured_supports_tools(spec[:supports_tools_env], use_generic),
+      allow_generic_rates: use_generic,
       require_key: spec[:require_key]
     )
   end

@@ -45,7 +45,8 @@ class Plugent::Assistant::Tools::SearchCatalogue
     return {} if items.empty?
 
     Plugent::CatalogueVariant.where(account_id: account_id, catalogue_item_id: items.map(&:id))
-                             .order(:id).to_a.group_by(&:catalogue_item_id)
+                             .order(:id).select { |variant| Plugent::CatalogueFields.public_variant_options(variant.options).any? }
+                             .group_by(&:catalogue_item_id)
   end
 
   def rank_items(items, variants_by_item, query)
@@ -73,8 +74,9 @@ class Plugent::Assistant::Tools::SearchCatalogue
 
   def item_haystack(item, variants)
     parts = [item.name, item.sku, item.category, item.description]
-    parts.concat(Matching.flatten_values(item.custom_fields))
-    variants.each { |variant| parts.concat(Matching.flatten_values(variant.options)) }
+    parts.concat(Matching.flatten_values(Plugent::CatalogueFields.public_custom_fields(item.custom_fields)))
+    parts << item.custom_fields['assistant_aliases'] if item.custom_fields.is_a?(Hash)
+    variants.each { |variant| parts.concat(Plugent::CatalogueFields.public_variant_options(variant.options).values) }
     Matching.normalize(parts.compact.join(' '))
   end
 

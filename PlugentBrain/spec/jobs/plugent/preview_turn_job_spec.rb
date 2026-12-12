@@ -11,7 +11,9 @@ RSpec.describe Plugent::PreviewTurnJob do
   let(:policy) { instance_double(Plugent::Assistant::PreviewPolicy, revision: 3, eligible?: true, photo_enabled?: true) }
   let(:state) { instance_double(Plugent::Assistant::ConversationState, waiting_reason: nil, apply: { first: true }) }
   let(:budget) { instance_double(Plugent::Assistant::ReplyBudget, rate: nil) }
-  let(:context) { Plugent::AssistantContext.new(account_id: account_id, shop_name: 'Demo Shop', channel: 'test_chat', actor_type: :owner_preview) }
+  let(:context) do
+    Plugent::AssistantContext.send(:new, account_id: account_id, shop_name: 'Demo Shop', channel: 'test_chat', actor_type: :owner_preview)
+  end
   let(:runtime) { instance_double(Plugent::Assistant::AgentRuntime) }
 
   before do
@@ -22,7 +24,7 @@ RSpec.describe Plugent::PreviewTurnJob do
     allow(Plugent::Assistant::ConversationState).to receive(:new).and_return(state)
     allow(Plugent::Assistant::ReplyBudget).to receive(:new).and_return(budget)
     allow(Plugent::AssistantContext).to receive(:for_owner_preview).with(account_id: account_id, actor: actor).and_return(context)
-    allow(Plugent::Assistant::AgentRuntime).to receive(:new).and_return(runtime)
+    allow(Plugent::Assistant::AgentRuntime).to receive(:new).with(budget: budget).and_return(runtime)
     allow(store).to receive(:complete)
   end
 

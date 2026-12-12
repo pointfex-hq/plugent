@@ -4,11 +4,14 @@ class Plugent::Assistant::AgentRuntime
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
                  tools: Plugent::Assistant::Tools::BusinessTools.default_registry,
                  memory: Plugent::Assistant::ConversationMemory.new,
-                 limits: Plugent::Assistant::Agent::Limits.from_env,
-                 logger: Rails.logger)
+                 budget: Plugent::Assistant::ReplyBudget.new,
+                 **options)
     @memory = memory
     @orchestrator = Plugent::Assistant::Agent::Orchestrator.new(
-      provider: provider, tools: tools, limits: limits, logger: logger
+      provider: provider, tools: tools,
+      limits: options.fetch(:limits, Plugent::Assistant::Agent::Limits.from_env),
+      budget: budget,
+      logger: options.fetch(:logger, Rails.logger)
     )
   end
 

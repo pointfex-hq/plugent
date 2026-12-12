@@ -3,7 +3,7 @@
 **Phase 2.1 foundation update (December 12, 2026):** `P2.1-01` through `P2.1-08` resolved the fresh-migration duplicate column crash, missing `SchemaDumper` Plugent helpers, missing `catalogue_images` photo-embedding `UPDATE` grant, superuser Compose runtime defaults, owner-actor RLS incompatibility (via `AssistantContext` + `assistant_read` policies), single-shot non-agentic text path (via normalized provider contract, bounded `Agent::Orchestrator`, 4 read-only `BusinessTools`, `ConversationMemory`, and `ShopPersona`), `KnowledgeController#save_entry!` false censorship, and the disconnected local-only `TestChat.vue` assistant toggle.
 
 **Still open after Phase 2.1:**
-- Human Bangla/Banglish naturalness review of fresh Phase 2.1 conversations (`docs/P2_1_AGENT_FRESH_EVAL.json` tracks automated checks separately from pending human review).
+- Live manual execution and human Bangla/Banglish naturalness review of the 12 prepared unseen cases in `docs/P2_1_AGENT_FRESH_EVAL.json` (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`, `human_bangla_review: "pending"`). Only the single-turn opt-in live Groq smoke test (`live_groq_smoke_spec.rb`) and deterministic scripted-provider E2E specs have been executed so far.
 - Live provider account tier/billing/ZDR verification (Groq free tier is for low-volume prototyping only, not production concurrency).
 - Phase 2.2 (broader retrieval/owner data intake), Phase 2.3 (advanced recommendations/comparisons/handoff), Phase 2.4 (integrated hardening), Phase 3 (live Meta channels & staff takeover), and Phase 4 (orders/bookings/receipts).
 

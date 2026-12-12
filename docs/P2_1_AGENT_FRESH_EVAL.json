@@ -2,9 +2,10 @@
   "version": "phase-2.1-fresh-v1",
   "created_at": "2026-12-12",
   "status": "fresh_phase_2_1_unseen",
-  "automated_checks_only": true,
+  "execution_status": "prepared_not_executed_as_live_eval",
+  "live_eval_score": null,
   "human_bangla_review": "pending",
-  "notes": "Fresh unseen fictional cases for Phase 2.1 agentic foundation verification. Prior Phase 2 v2 (152/36) and 48-case holdouts are spent and excluded here.",
+  "notes": "Prepared 12 unseen fictional test cases for Phase 2.1 manual/live evaluation. No live LLM evaluation score has been produced from this fixture yet. Automated CI specs (agent_e2e_spec.rb, business_tools_spec.rb, orchestrator_spec.rb) verify RLS, tool execution, spend reservation, and safety guardrails deterministically with a scripted provider. Prior Phase 2 v2 (152/36) and 48-case holdouts are spent and excluded here.",
   "cases": [
     {
       "id": "P21-E01",

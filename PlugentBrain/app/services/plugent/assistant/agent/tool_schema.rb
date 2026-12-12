@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::Agent::ToolSchema
-  FORBIDDEN_TENANT_KEYS = %w[account_id tenant_id shop_id].freeze
+  FORBIDDEN_TENANT_KEYS = %w[accountid tenantid shopid].freeze
   PRIMITIVE_TYPES = %w[string integer number boolean].freeze
   MAX_SCHEMA_DEPTH = 4
 
@@ -23,7 +23,7 @@ class Plugent::Assistant::Agent::ToolSchema
 
     properties = schema.fetch('properties', {})
     raise ArgumentError, 'invalid_tool_properties' unless properties.is_a?(Hash)
-    raise ArgumentError, 'tenant_argument_forbidden' if properties.keys.intersect?(FORBIDDEN_TENANT_KEYS)
+    raise ArgumentError, 'tenant_argument_forbidden' if properties.keys.any? { |key| FORBIDDEN_TENANT_KEYS.include?(key.downcase.delete('_-')) }
 
     properties
   end

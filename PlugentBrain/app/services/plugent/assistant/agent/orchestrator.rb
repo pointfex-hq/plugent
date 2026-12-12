@@ -103,10 +103,9 @@ class Plugent::Assistant::Agent::Orchestrator
       remaining = trace.remaining_seconds
       return fallback_response('turn_timeout', language, trace, context) unless remaining.positive?
 
-      budget_error = reserve_round_budget(context, messages, trace)
-      return fallback_response(budget_error, language, trace, context) if budget_error
-
-      response = execute_model_round(messages, remaining, trace)
+      response = execute_model_round(messages, remaining, trace) do |microusd|
+        reserve_attempt(context, microusd, trace)
+      end
       return handle_final_response(response, language, trace, context) unless response.tool_calls?
 
       messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
@@ -115,26 +114,23 @@ class Plugent::Assistant::Agent::Orchestrator
     end
 
     fallback_response('budget_exhausted', language, trace, context)
+  rescue Plugent::Assistant::ReplyBudget::Rejected => e
+    trace.record_budget_rejection(e.message)
+    fallback_response(e.message, language, trace, context)
   rescue Plugent::Assistant::ProviderAdapter::Error => e
     trace.record_provider_error(e)
     fallback_response(e.message, language, trace, context)
   end
 
-  def reserve_round_budget(context, messages, trace)
-    micro_bdt = Plugent::Assistant::ReplyBudget.estimate_micro_bdt(
-      provider: @provider, messages: messages, tool_definitions: @tools.definitions
-    )
+  def reserve_attempt(context, microusd, trace)
+    micro_bdt = (microusd * Plugent::Assistant::GroundedReply::USD_BDT).ceil
     error = @budget.reserve(context.account_id, micro_bdt)
-    if error
-      trace.record_budget_rejection(error, micro_bdt: micro_bdt)
-      return error
-    end
+    raise Plugent::Assistant::ReplyBudget::Rejected, error if error
 
     trace.record_budget_reservation(micro_bdt)
-    nil
   end
 
-  def execute_model_round(messages, remaining, trace)
+  def execute_model_round(messages, remaining, trace, &)
     trace.next_round!
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
@@ -142,14 +138,14 @@ class Plugent::Assistant::Agent::Orchestrator
       messages: messages, tools: @tools.definitions,
       timeout_seconds: call_timeout, deadline: round_started + call_timeout
     )
-    response = @provider.complete(request)
+    response = @provider.complete(request, &)
     trace.record_model_round(response, round_started)
     response
   end
 
   def handle_final_response(response, language, trace, context)
     text = response.content.to_s.strip
-    return fallback_response('invalid_output', language, trace, context) if text.blank?
+    return fallback_response('invalid_output', language, trace, context) if text.blank? || response.finish_reason != 'stop'
 
     bounded_text = text.length > @limits.max_output_chars ? text.slice(0, @limits.max_output_chars) : text
     build_result({ outcome: 'answer', reason_code: 'agent_answer', language: language, reply_text: bounded_text }, trace, context)

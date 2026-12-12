@@ -44,7 +44,8 @@ class EnableDataImportForAllAccounts < ActiveRecord::Migration[7.2]
   # Remove both references so reconciliation leaves the data import flag under operator control.
   def remove_data_import_from_billing_metadata
     %w[shopify_managed_features manually_managed_features].each do |key|
-      condition = Account.arel_table[:internal_attributes].contains(key => ['data_import'])
+      needle = Arel::Nodes.build_quoted({ key => ['data_import'] }.to_json)
+      condition = Account.arel_table[:internal_attributes].contains(needle)
       Account.where(condition).find_each(batch_size: 1000) do |account|
         account.with_lock do
           features = account.internal_attributes[key]

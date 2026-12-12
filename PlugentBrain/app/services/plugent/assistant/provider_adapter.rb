@@ -9,8 +9,7 @@ class Plugent::Assistant::ProviderAdapter
 
   DEADLINE_SECONDS = 5
   DEFAULT_BASE_URL = nil
-  DEFAULT_FALLBACK_RATES = [BigDecimal('1.00'), BigDecimal('3.00')].freeze
-  LOCAL_HOSTS = %w[localhost 127.0.0.1 ::1 host.docker.internal].freeze
+  PROMPT_FRAMING_TOKENS = 512
   DeadlineExceeded = Class.new(StandardError)
   Error = Class.new(StandardError) do
     attr_reader :telemetry
@@ -32,6 +31,7 @@ class Plugent::Assistant::ProviderAdapter
     @max_output_tokens = options[:max_output_tokens] || self.class::MAX_OUTPUT_TOKENS
     @supports_tools = options.fetch(:supports_tools, true) == true
     @require_key = options.fetch(:require_key, true)
+    @allow_generic_rates = options.fetch(:allow_generic_rates, false)
   end
 
   def configured?
@@ -50,11 +50,6 @@ class Plugent::Assistant::ProviderAdapter
     self.class::RATES[model]
   end
 
-  def reservation_microusd(input_tokens)
-    input_rate, output_rate = effective_rates
-    (input_rate * input_tokens) + (output_rate * max_output_tokens)
-  end
-
   def call(facts:, language:, mode: :wording, deadline: nil)
     raise Error, 'provider_unconfigured' unless configured?
 
@@ -65,14 +60,15 @@ class Plugent::Assistant::ProviderAdapter
     log_trace("plugent_#{provider_name}_call", started, trace) if trace
   end
 
-  def complete(request)
+  def complete(request, &)
     raise Error, 'provider_unconfigured' unless configured?
     raise Error, 'provider_capability_unsupported' if request.tools.any? && !supports_tools?
 
     started = monotonic
     trace = { provider: provider_name, model: model, tool_schema_count: request.tools.size }
-    deadline = request.deadline || (started + (request.timeout_seconds || timeout_seconds))
-    execute_completion(request, deadline, trace)
+    request_deadline = request.deadline || (started + (request.timeout_seconds || timeout_seconds))
+    deadline = [request_deadline, started + timeout_seconds].min
+    execute_completion(request, deadline, trace, &)
   ensure
     log_trace("plugent_#{provider_name}_complete", started, trace) if trace
   end
@@ -116,6 +112,7 @@ class Plugent::Assistant::ProviderAdapter
   def execute_completion(request, deadline, trace)
     with_deadline(deadline, trace) do |remaining|
       http_request = build_completion_request(request)
+      yield completion_reservation_microusd(http_request, request) if block_given?
       data = exchange(http_request, remaining, trace)
       parse_completion(data, trace)
     end
@@ -196,24 +193,32 @@ class Plugent::Assistant::ProviderAdapter
     value if value.is_a?(Integer) && value >= 0
   end
 
-  def effective_rates
-    configured_env_rates || rates || unlisted_rates
+  def completion_reservation_microusd(http_request, request)
+    input_rate, output_rate = completion_rates
+    # Reserve one token per wire byte plus template framing. This includes tool
+    # schemas, arguments and results and avoids a tokenizer-specific bytes/token ratio.
+    input_tokens = http_request.body.bytesize + PROMPT_FRAMING_TOKENS
+    (input_rate * input_tokens) + (output_rate * (request.max_output_tokens || max_output_tokens))
   end
 
-  def configured_env_rates
-    raw_in = ENV['PLUGENT_LLM_INPUT_RATE_USD_PER_M'].presence
-    raw_out = ENV['PLUGENT_LLM_OUTPUT_RATE_USD_PER_M'].presence
-    return unless raw_in && raw_out
-
-    pair = [BigDecimal(raw_in), BigDecimal(raw_out)]
-    pair if pair.all? { |rate| rate >= 0 }
-  rescue ArgumentError
-    nil
+  def completion_rates
+    configured_rates("PLUGENT_#{provider_name.upcase}") ||
+      (@allow_generic_rates && configured_rates('PLUGENT_LLM')) || rates ||
+      raise(Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured')
   end
 
-  def unlisted_rates
-    return [BigDecimal(0), BigDecimal(0)] if !@require_key && LOCAL_HOSTS.include?(@endpoint_uri&.host&.downcase)
+  def configured_rates(prefix)
+    raw = ENV.values_at("#{prefix}_INPUT_RATE_USD_PER_M", "#{prefix}_OUTPUT_RATE_USD_PER_M").map(&:presence)
+    return if raw.none?
+    raise Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured' unless ENV["#{prefix}_RATES_MODEL"] == model
 
-    DEFAULT_FALLBACK_RATES
+    raw.map { |rate| parse_rate(rate) }
+  end
+
+  def parse_rate(raw)
+    rate = BigDecimal(raw.to_s, exception: false)
+    return rate if rate&.finite? && rate >= 0
+
+    raise Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured'
   end
 end

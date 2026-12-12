@@ -2,7 +2,6 @@
 
 class Plugent::Assistant::Agent::ToolRegistry
   NAME_PATTERN = /\A[a-z][a-z0-9_]{1,63}\z/
-  FORBIDDEN_TENANT_KEYS = Plugent::Assistant::Agent::ToolSchema::FORBIDDEN_TENANT_KEYS
   DEFAULT_MAX_STRING = 200
   DEFAULT_MAX_ITEMS = 20
 
@@ -22,7 +21,7 @@ class Plugent::Assistant::Agent::ToolRegistry
     raise ArgumentError, 'invalid_tool_name' unless name.is_a?(String) && NAME_PATTERN.match?(name)
     raise ArgumentError, 'missing_tool_handler' unless handler
 
-    normalized_schema = Plugent::Assistant::Agent::ToolSchema.normalize(parameters)
+    normalized_schema = Plugent::Assistant::Agent::ToolSchema.normalize(parameters.deep_dup)
     @tools[name] = Tool.new(
       name: name.dup.freeze, description: description.to_s.dup.freeze,
       parameters: normalized_schema, read_only: true, handler: handler
@@ -45,7 +44,7 @@ class Plugent::Assistant::Agent::ToolRegistry
   def definitions
     @tools.values.map do |tool|
       Plugent::Assistant::ProviderContract::ToolDefinition.new(
-        name: tool.name, description: tool.description, parameters: tool.parameters
+        name: tool.name, description: tool.description, parameters: tool.parameters.deep_dup
       )
     end
   end

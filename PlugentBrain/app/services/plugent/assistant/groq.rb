@@ -22,10 +22,12 @@ class Plugent::Assistant::Groq < Plugent::Assistant::OpenaiCompatible
   private
 
   def completion_payload_extras(request)
-    {
-      max_completion_tokens: request.max_output_tokens || max_output_tokens,
-      reasoning_effort: THINKING_LEVEL
-    }
+    extras = { max_completion_tokens: request.max_output_tokens || max_output_tokens }
+    if %r{\Aopenai/gpt-oss-(20b|120b)\z}.match?(model)
+      extras[:reasoning_effort] = THINKING_LEVEL
+      extras[:reasoning_format] = 'hidden'
+    end
+    extras
   end
 
   def build_request(facts, language, mode)

@@ -88,7 +88,7 @@ RSpec.describe Plugent::Assistant::Agent::ToolRegistry do
 
     array_tenant = {
       type: 'object',
-      properties: { filters: { type: 'array', items: { type: 'object', properties: { shop_id: { type: 'string' } } } } }
+      properties: { filters: { type: 'array', items: { type: 'object', properties: { shopId: { type: 'string' } } } } }
     }
     expect { registry.register(name: 'array_tenant', description: 'Bad', parameters: array_tenant) { { ok: true } } }
       .to raise_error(ArgumentError, 'tenant_argument_forbidden')
@@ -133,6 +133,7 @@ RSpec.describe Plugent::Assistant::Agent::ToolRegistry do
       required: ['filter']
     }
     registry.register(name: 'filter_catalogue', description: 'Filter products', parameters: nested_schema) { { ok: true } }
+    registry.definitions.sole.parameters.dig('properties', 'filter', 'properties')['account_id'] = { 'type' => 'integer' }
 
     valid = registry.validate(
       'filter_catalogue',

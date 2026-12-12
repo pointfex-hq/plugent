@@ -77,7 +77,12 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     Plugent::CatalogueItem.create!(
       account_id: shop_a.id, kind: 'product', name: 'Midnight Panjabi / কালো পাঞ্জাবি', sku: 'PNJ-BLK-01',
       category: 'Panjabi', description: 'Breathable summer wear stitched from 100% Egyptian cotton.',
-      custom_fields: { 'material' => '100% Cotton', 'assistant_aliases' => 'black panjabi, kalo panjabi' },
+      custom_fields: {
+        'material' => '100% Cotton', 'colour' => 'Black', 'warranty_months' => 0, 'unit' => { 'supplier_cost' => '507' },
+        'assistant_aliases' => 'black panjabi, kalo panjabi',
+        'supplier_cost' => '712', 'purchase_price' => '700', 'margin' => '45%',
+        'internal_notes' => 'WholesaleSecretVendor999', 'buying_price' => '680'
+      },
       price_mode: 'fixed', price_bdt: 1850, stock: 4, status: 'visible'
     )
   end
@@ -91,7 +96,8 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
   def create_variant(item, size, signature, price_bdt, stock)
     Plugent::CatalogueVariant.create!(
       account_id: shop_a.id, catalogue_item_id: item.id,
-      options: { 'color' => 'Black', 'size' => size }, option_signature: signature, price_bdt: price_bdt, stock: stock
+      options: { 'color' => 'Black', 'size' => size, 'internal_notes' => 'VariantSecretSupplier' },
+      option_signature: signature, price_bdt: price_bdt, stock: stock
     )
   end
 
@@ -175,20 +181,28 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
 
       none = run_tool('search_catalogue', { 'query' => 'nonexistent spaceship' }, context_a)
       expect(none.dig(:data, :items)).to be_empty
+
+      private_probe = run_tool('search_catalogue', { 'query' => 'WholesaleSecretVendor999' }, context_a)
+      expect(private_probe.dig(:data, :items)).to be_empty
+      variant_probe = run_tool('search_catalogue', { 'query' => 'VariantSecretSupplier' }, context_a)
+      expect(variant_probe.dig(:data, :items)).to be_empty
     end
   end
 
-  it 'returns product details with custom attributes, variants, explicit stock states, and blocks cross-account IDs' do
+  it 'returns product details with only allowlisted public custom attributes and blocks private metadata and cross-account IDs' do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
 
       details = run_tool('get_product_details', { 'item_id' => seeded[:panjabi].id }, context_a)
       expect(details.dig(:data, :item)).to include(
         name: 'Midnight Panjabi / কালো পাঞ্জাবি',
-        custom_fields: { 'material' => '100% Cotton' },
+        custom_fields: { 'material' => '100% Cotton', 'colour' => 'Black', 'warranty_months' => 0 },
         stock: 4,
         stock_state: 'in_stock'
       )
+      expect(details.dig(:data, :item, :custom_fields).keys)
+        .not_to include('supplier_cost', 'purchase_price', 'margin', 'internal_notes', 'buying_price', 'assistant_aliases')
+      expect(details.to_json).not_to include('WholesaleSecretVendor999', 'VariantSecretSupplier', 'supplier_cost', '45%')
       expect(details.dig(:data, :item, :variants).map { |v| [v[:options]['size'], v[:effective_price_bdt], v[:stock_state]] })
         .to eq([['L', '1900.00', 'in_stock'], ['XL', '1850.00', 'unknown']])
 

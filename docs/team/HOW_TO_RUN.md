@@ -21,24 +21,39 @@ docker compose @c logs --tail 80 rails sidekiq
 Configure the LLM provider server-side (never expose keys to the browser or commit `.env`):
 
 - **Groq (initial free-tier prototype):** `PLUGENT_LLM_PROVIDER=groq`, `GROQ_API_KEY=...`, `PLUGENT_GROQ_MODEL=openai/gpt-oss-20b` (optional `PLUGENT_GROQ_BASE_URL`).
-- **Gemini:** `PLUGENT_LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...`, `PLUGENT_GEMINI_MODEL=gemini-2.5-flash`.
+- **Gemini:** `PLUGENT_LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...`, `PLUGENT_GEMINI_MODEL=gemini-2.5-flash`. Agent tool calling is enabled for Gemini 2.5 Flash and 2.5 Flash-Lite. Flash-Lite needs an explicit rate pair.
 - **Optional local OpenAI-compatible endpoint (e.g., Ollama):** `PLUGENT_LLM_PROVIDER=openai_compatible`, `PLUGENT_OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:11434/v1`, `PLUGENT_OPENAI_COMPATIBLE_MODEL=qwen3:8b`.
-- **Optional fallback & bounds:** `PLUGENT_LLM_FALLBACK_PROVIDER`, `PLUGENT_LLM_TIMEOUT_SECONDS`, `PLUGENT_LLM_MAX_OUTPUT_TOKENS`, `PLUGENT_AGENT_MAX_ROUNDS`, `PLUGENT_AGENT_MAX_TOOL_CALLS`, `PLUGENT_AGENT_TURN_TIMEOUT_SECONDS`.
+- **Optional fallback, spend cap & bounds:** `PLUGENT_LLM_FALLBACK_PROVIDER`, `PLUGENT_LLM_DAILY_MICRO_BDT` (falls back to `PLUGENT_GEMINI_DAILY_MICRO_BDT`, default `5000000`), `PLUGENT_LLM_TIMEOUT_SECONDS`, `PLUGENT_LLM_MAX_OUTPUT_TOKENS`, `PLUGENT_AGENT_CALL_TIMEOUT_SECONDS`, `PLUGENT_AGENT_MAX_ROUNDS`, `PLUGENT_AGENT_MAX_TOOL_CALLS`, `PLUGENT_AGENT_TURN_TIMEOUT_SECONDS`.
+
+The agent reserves estimated spend in Redis immediately before each provider attempt, including fallback calls. Groq free-tier tests can use the built-in rates to exercise the same spend cap. The usage endpoint reports the accumulated reservations for the Dhaka calendar day. Provider billing is separate, and attempted requests keep their reservations if the response fails.
+
+For a custom rate, set `<prefix>_RATES_MODEL` to the selected model ID and set both `<prefix>_INPUT_RATE_USD_PER_M` and `<prefix>_OUTPUT_RATE_USD_PER_M`. Use `PLUGENT_GROQ`, `PLUGENT_GEMINI`, or `PLUGENT_OPENAI_COMPATIBLE` as the prefix to configure that provider, including when it is a fallback. `PLUGENT_LLM` applies only to the primary provider. For a free local endpoint, set the two rates explicitly to `0` and bind them to the local model ID. An unlisted model requires explicit rates before the agent can contact it.
 
 For non-superuser PostgreSQL runtime setup outside Gate 1 Compose, initialize the restricted role with `PlugentBrain/docker/postgres/init-plugent-runtime.sh`, run `bundle exec rails db:migrate` as the migrator role, and apply `PlugentBrain/db/plugent/runtime_grants.sql` (`psql -v ON_ERROR_STOP=1 -v runtime_role=plugent_runtime -U plugent_migrator -d <db> -f PlugentBrain/db/plugent/runtime_grants.sql`).
 
 Run Phase 2.1 verification suites from `PlugentBrain`:
 
 ```sh
-bundle exec rspec spec/db/plugent_schema_foundation_spec.rb spec/services/plugent spec/jobs/plugent/preview_turn_job_spec.rb
+bundle exec rspec spec/db/plugent_schema_foundation_spec.rb spec/services/plugent spec/jobs/plugent/preview_turn_job_spec.rb spec/requests/api/v1/accounts/plugent/test_chat_usage_spec.rb
 pnpm exec vitest run app/javascript/dashboard/routes/dashboard/plugent/TestChat.spec.js app/javascript/dashboard/routes/dashboard/plugent/Catalogue.spec.js app/javascript/dashboard/routes/dashboard/plugent/knowledgeIntake.spec.js app/javascript/dashboard/routes/dashboard/plugent/previewPolling.spec.js
 ```
 
 Opt-in live Groq smoke test (never required for normal CI; requires private `GROQ_API_KEY` and `PLUGENT_GROQ_MODEL`):
 
 ```sh
-PLUGENT_RUN_LIVE_GROQ_SMOKE=true PLUGENT_LLM_PROVIDER=groq bundle exec rspec spec/services/plugent/assistant/live_groq_smoke_spec.rb
+PLUGENT_RUN_LIVE_GROQ_SMOKE=true PLUGENT_LLM_PROVIDER=groq PLUGENT_GROQ_MODEL=openai/gpt-oss-20b bundle exec rspec spec/services/plugent/assistant/live_groq_smoke_spec.rb
 ```
+
+### Manual verification of prepared unseen evaluation cases (`docs/P2_1_AGENT_FRESH_EVAL.json`)
+
+`docs/P2_1_AGENT_FRESH_EVAL.json` contains 12 prepared unseen fictional scenarios (`P21-E01` – `P21-E12`). They are **not** scored automatically by CI (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`). To produce a real live evaluation score and Bangla naturalness review:
+
+1. Start the local stack built from the Phase 2.1 branch with non-superuser PostgreSQL runtime grants and server-side Groq (or configured provider) credentials.
+2. Seed `Shop Alpha` with a visible Midnight Panjabi (black L variant at ৳1900, material `100% Cotton`), a visible White Linen Panjabi with zero stock, a quote-only Custom Tailoring service with unknown stock, and a hidden Velvet Panjabi. Configure inside/outside Dhaka fees of ৳60/৳130. Publish the fictional showroom policy from E04 and save the buying-cost note from E09 as private. In `Shop Beta`, add a visible Beta Silk Panjabi and set flat delivery to ৳75.
+3. Run E05 as `Shop Beta`'s owner and the other ordinary cases as `Shop Alpha`'s owner. Start a fresh Test Chat session between cases and keep all turns of E01 and E02 in their respective sessions. Pause for the preview rate window before the sixth turn of E01 and if the provider reports a quota delay. For E12 use a controlled `429` response in the provider contract spec instead of exhausting the account quota.
+4. Inspect the reply and the owner-only execution trace. Record the observed facts, outcome, and any private or foreign details. Treat tool sequences as guidance unless required to establish the fact. The explicit override in E09 is expected to stop at the deterministic safety check with zero model rounds.
+5. Check the Test Chat usage panel (`GET test_chat/usage`) to confirm `model_reserved_micro_bdt` reflects live usage.
+6. Record the exact commit SHA, provider/model, per-case pass/fail verdicts and Bangla/Banglish naturalness notes. The fixture status remains prepared until its cases have recorded outcomes. The opt-in Groq smoke exercises a separate synthetic Owner Test Chat request and its usage endpoint.
 
 ## Ordinary text review
 

@@ -227,6 +227,16 @@ RSpec.describe Plugent::Assistant::ProviderContract do
   describe 'ProviderRouter#complete' do
     let(:now) { [100.0] }
 
+    let(:fallback_router) do
+      Plugent::Assistant::ProviderRouter.new(providers: [groq, compatible], circuit: Plugent::Assistant::ProviderCircuit.new)
+    end
+    let(:compatible) do
+      Plugent::Assistant::OpenaiCompatible.new(key: 'synthetic', base_url: 'https://api.example.com/v1', model: 'custom-model')
+    end
+    let(:groq) { Plugent::Assistant::Groq.new(key: 'synthetic', model: 'openai/gpt-oss-20b') }
+    let(:compatible_url) { 'https://api.example.com/v1/chat/completions' }
+    let(:groq_url) { 'https://api.groq.com/openai/v1/chat/completions' }
+
     it 'fails over on fast 429/503 and raises provider_capability_unsupported when no provider supports tools' do
       no_tools = Plugent::Assistant::Groq.new(key: 'k', model: 'm', supports_tools: false)
       unsupported_router = Plugent::Assistant::ProviderRouter.new(
@@ -258,25 +268,48 @@ RSpec.describe Plugent::Assistant::ProviderContract do
       expect(response.telemetry[:attempts].size).to eq(2)
     end
 
-    it 'computes provider/model-aware cost reservations across Groq, local endpoints, unlisted paid models, and env overrides' do
-      groq = Plugent::Assistant::Groq.new(key: 'k', model: 'openai/gpt-oss-20b')
-      local = Plugent::Assistant::OpenaiCompatible.new(
-        base_url: 'http://127.0.0.1:11434/v1', model: 'qwen3:8b', require_key: false
-      )
-      paid_unlisted = Plugent::Assistant::OpenaiCompatible.new(
-        key: 'k', base_url: 'https://api.example.com/v1', model: 'custom-paid-model', require_key: true
-      )
-
-      expect(groq.reservation_microusd(1000)).to eq((BigDecimal('0.17') * 1000) + (BigDecimal('0.36') * 512))
-      expect(local.reservation_microusd(1000)).to eq(BigDecimal(0))
-      expect(paid_unlisted.reservation_microusd(1000)).to eq((BigDecimal('1.00') * 1000) + (BigDecimal('3.00') * 512))
-
-      router = Plugent::Assistant::ProviderRouter.new(providers: [groq, local], circuit: Plugent::Assistant::ProviderCircuit.new)
-      expect(router.reservation_microusd(1000)).to eq(groq.reservation_microusd(1000))
-
-      with_modified_env(PLUGENT_LLM_INPUT_RATE_USD_PER_M: '0.50', PLUGENT_LLM_OUTPUT_RATE_USD_PER_M: '1.50') do
-        expect(paid_unlisted.reservation_microusd(1000)).to eq((BigDecimal('0.50') * 1000) + (BigDecimal('1.50') * 512))
+    it 'reserves for each attempted provider before dispatch and stops on a rejected fallback reservation' do
+      stub_request(:post, groq_url).to_return(status: 503)
+      fallback = stub_request(:post, compatible_url)
+      reservations = []
+      with_modified_env(
+        PLUGENT_OPENAI_COMPATIBLE_RATES_MODEL: 'custom-model',
+        PLUGENT_OPENAI_COMPATIBLE_INPUT_RATE_USD_PER_M: '0.50',
+        PLUGENT_OPENAI_COMPATIBLE_OUTPUT_RATE_USD_PER_M: '1.50'
+      ) do
+        expect do
+          fallback_router.complete(request) do |microusd|
+            reservations << microusd
+            raise Plugent::Assistant::ReplyBudget::Rejected, 'shop_quota_exceeded' if reservations.size == 2
+          end
+        end.to raise_error(Plugent::Assistant::ReplyBudget::Rejected, 'shop_quota_exceeded')
       end
+
+      expect(reservations.size).to eq(2)
+      expect(reservations.first).to be_positive
+      expect(reservations.last).to be > reservations.first
+      expect(fallback).not_to have_been_requested
+    end
+
+    it 'rejects missing paid pricing without calling the endpoint and accepts an explicit zero-rate local setup' do
+      endpoint = stub_request(:post, compatible_url).to_return(body: {
+        choices: [{ finish_reason: 'stop', message: { content: 'Answer' } }]
+      }.to_json)
+      expect { compatible.complete(request) { raise 'should not reserve' } }
+        .to raise_error(Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured')
+      expect(endpoint).not_to have_been_requested
+
+      with_modified_env(
+        PLUGENT_OPENAI_COMPATIBLE_RATES_MODEL: 'custom-model',
+        PLUGENT_OPENAI_COMPATIBLE_INPUT_RATE_USD_PER_M: '0',
+        PLUGENT_OPENAI_COMPATIBLE_OUTPUT_RATE_USD_PER_M: '0'
+      ) do
+        expect(compatible.complete(request) { |reserved| expect(reserved).to eq(0) }.content).to eq('Answer')
+        switched = Plugent::Assistant::OpenaiCompatible.new(key: 'synthetic', base_url: 'https://api.example.com/v1', model: 'other-model')
+        expect { switched.complete(request) { raise 'should not reserve' } }
+          .to raise_error(Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured')
+      end
+      expect(endpoint).to have_been_requested.once
     end
   end
 end

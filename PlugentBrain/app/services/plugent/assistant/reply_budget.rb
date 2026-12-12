@@ -2,8 +2,7 @@
 
 class Plugent::Assistant::ReplyBudget
   PREVIEW_TURNS_PER_MINUTE = 5
-  MIN_INPUT_TOKENS = 256
-  MAX_INPUT_TOKENS = 16_384
+  Rejected = Class.new(StandardError)
   # Rate checks and reservations are atomic across Rails processes.
   RESERVE = <<~LUA.freeze
     local turns = tonumber(redis.call('GET', KEYS[1]) or '0')
@@ -21,15 +20,6 @@ class Plugent::Assistant::ReplyBudget
     if used == 0 then redis.call('EXPIRE', KEYS[1], 172800) end
     return 0
   LUA
-
-  def self.estimate_micro_bdt(provider:, messages:, tool_definitions: [])
-    return 0 unless provider.respond_to?(:reservation_microusd)
-
-    msg_bytes = messages.sum { |msg| msg.content.to_s.bytesize + (msg.tool_calls.size * 120) }
-    tool_bytes = tool_definitions.any? ? JSON.generate(tool_definitions.map(&:to_h)).bytesize : 0
-    input_tokens = ((msg_bytes + tool_bytes) / 4.0).ceil.clamp(MIN_INPUT_TOKENS, MAX_INPUT_TOKENS)
-    (provider.reservation_microusd(input_tokens) * Plugent::Assistant::GroundedReply::USD_BDT).ceil
-  end
 
   def initialize(redis: Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence))
     @redis = redis

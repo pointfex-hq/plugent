@@ -48,11 +48,12 @@ class Plugent::PreviewTurnJob < ApplicationJob
     waiting_reason = state.waiting_reason(account_id, conversation)
     return waiting_payload(waiting_reason) if waiting_reason
 
-    rate_limit = Plugent::Assistant::ReplyBudget.new.rate(account_id, "preview-owner:#{actor.id}")
+    budget = Plugent::Assistant::ReplyBudget.new
+    rate_limit = budget.rate(account_id, "preview-owner:#{actor.id}")
     return rate_limited_payload(rate_limit, text) if rate_limit
 
     context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
-    result = Plugent::Assistant::AgentRuntime.new.call(context: context, session_key: conversation, message: text)
+    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(context: context, session_key: conversation, message: text)
     state.apply(account_id, conversation, result[:reason_code]) if result[:outcome] == 'would_handoff'
     format_agent_payload(result)
   end
@@ -79,6 +80,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
       rounds: trace[:rounds],
       tool_calls: trace[:tool_calls],
       duration_ms: trace[:duration_ms],
+      reserved_micro_bdt: trace[:reserved_micro_bdt],
       events: Array(trace[:events]).map do |event|
         event.slice(:type, :round, :tool, :arguments, :status, :error, :result_summary, :duration_ms, :finish_reason, :reason_code)
       end

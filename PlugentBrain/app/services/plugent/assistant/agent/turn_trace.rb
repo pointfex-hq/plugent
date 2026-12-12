@@ -85,8 +85,8 @@ class Plugent::Assistant::Agent::TurnTrace
     @reserved_micro_bdt += micro_bdt.to_i
   end
 
-  def record_budget_rejection(reason_code, micro_bdt:)
-    @events << { type: 'budget_rejected', round: @rounds + 1, reason_code: reason_code, micro_bdt: micro_bdt }
+  def record_budget_rejection(reason_code)
+    @events << { type: 'budget_rejected', round: @rounds, reason_code: reason_code }
   end
 
   def to_h

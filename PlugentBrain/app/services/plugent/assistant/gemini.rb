@@ -11,12 +11,17 @@ class Plugent::Assistant::Gemini < Plugent::Assistant::ProviderAdapter
   VERSION = 2
   THINKING_LEVEL = 'MINIMAL'
   MAX_OUTPUT_TOKENS = 256
+  TOOL_MODELS = %w[gemini-2.5-flash gemini-2.5-flash-lite].freeze
 
   def initialize(key: ENV.fetch('GEMINI_API_KEY', nil), model: ENV.fetch('PLUGENT_GEMINI_MODEL', nil),
                  base_url: ENV.fetch('PLUGENT_GEMINI_BASE_URL', DEFAULT_BASE_URL),
                  logger: Rails.logger, **options)
     super(key: key, model: model, base_url: base_url, logger: logger,
           require_key: options.fetch(:require_key, true), **options.except(:require_key))
+  end
+
+  def supports_tools?
+    super && TOOL_MODELS.include?(model)
   end
 
   private
@@ -89,11 +94,13 @@ class Plugent::Assistant::Gemini < Plugent::Assistant::ProviderAdapter
   end
 
   def gemini_generation_config(request)
-    {
+    config = {
       candidateCount: 1,
       maxOutputTokens: request.max_output_tokens || max_output_tokens,
       temperature: request.temperature.nil? ? 0 : request.temperature
     }
+    config[:thinkingConfig] = { thinkingBudget: 0 } if TOOL_MODELS.include?(model)
+    config
   end
 
   def gemini_tools(tools)
