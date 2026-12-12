@@ -120,8 +120,8 @@ Start at the assigned SHA. Read [team status](../docs/team/STATUS.md), the [arch
 ## Commits and Pull Requests
 
 - Prefer Conventional Commits: `type(scope): subject` (scope optional). Do not reference Claude in commit messages.
-- Every PR must link an associated Linear ticket. Confirm an existing ticket or create the appropriate ticket before opening the PR; do not invent issue references.
-- For medium/large features (for example, a new workflow or a change spanning several layers), link the design/PRD/implementation artifact in both the Linear ticket and the PR. Keep those links and the description aligned with the final scope.
-- Start the PR description with a short, user-facing explanation of the change. Add a `Closes` section with the Linear ticket and any relevant GitHub issues.
+- Every PR must link a verified, existing GitHub issue. Verify that the issue exists before opening the PR. If there is no tracking issue, create one first. Do not invent issue references.
+- For medium or large changes (for example, a new workflow or a change spanning several layers), link the design, PRD, or implementation artifact in both the PR and the tracking issue. Keep those links and the PR description aligned with the final scope.
+- Start the PR description with a short, user-facing explanation of the change. Add a `Closes` section for issues the PR resolves, using `Closes #<number>` or `Closes <issue URL>`. For work that does not resolve the issue, link it with `Relates to #<number>` or `Relates to <issue URL>`.
 - Follow applicable repository-template sections. For features, include product/UX `How to test` steps; for bug fixes, include `How to reproduce` when useful. Add `What changed` only when it helps review.
 - Do not add a `How this was tested` section listing specs/commands; report automated validation in the task handoff instead.
