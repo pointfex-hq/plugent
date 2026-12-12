@@ -7,7 +7,7 @@ Rails.application.config.filter_parameters += [
 ]
 
 # Uploaded photos can expose the original filename and temporary path when logged.
-Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|photo|text|preview_session_id)\z/]
+Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|mapping|photo|text|preview_session_id)\z/]
 
 # Canned response `files` are signed blob ids, which open the file without a session.
 Rails.application.config.filter_parameters += [/\Afiles\z/]

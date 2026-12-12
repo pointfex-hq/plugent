@@ -16,6 +16,17 @@ docker compose @c ps
 docker compose @c logs --tail 80 rails sidekiq
 ```
 
+## Verify seller CSV mapping
+
+From `PlugentBrain`, use an isolated PostgreSQL test database with the current schema. The request spec creates a restricted test role so the runner needs permission to create and drop that role. The requests and tool reads execute with the restricted role.
+
+```bash
+bundle exec rspec spec/requests/api/v1/accounts/plugent/catalogue_imports_spec.rb
+pnpm exec vitest run app/javascript/dashboard/routes/dashboard/plugent/CatalogueImport.spec.js
+```
+
+The request fixture uses two fictional shops. Shop Alpha maps `Product,Code,Mode,Amount,Units,Fabric,Unused` and previews `CSV-01` with ৳1,250.50, stock 0, and material Cotton. The invalid, duplicate and short rows receive row errors. Confirmation creates one item and replay returns the same item ID. The restricted detail tool sees the item in Alpha and reports it missing in Beta. The spec also exercises confirm-time tampering, expiry, concurrent confirmation, and a late uniqueness conflict. [Contract and mapping example](../../plan/10-phase-1-system-design.md#phase-23-seller-csv-column-mapping)
+
 ## Phase 2.1 Agentic Test Chat & verification
 
 Configure the LLM provider server-side (never expose keys to the browser or commit `.env`):

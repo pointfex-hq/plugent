@@ -16,9 +16,14 @@ class Plugent::CatalogueImport
     [key, Plugent::Templates.fetch(key)]
   end
 
-  def preview(bytes)
+  def inspect_headers(bytes)
     key, definition = template
-    parsed = Plugent::CatalogueCsv.new(@account, definition).preview(bytes)
+    Plugent::CatalogueCsv.new(@account, definition).mapping_options(bytes).merge(template_key: key, template_version: definition.fetch(:version))
+  end
+
+  def preview(bytes, mapping: nil)
+    key, definition = template
+    parsed = Plugent::CatalogueCsv.new(@account, definition).preview(bytes, mapping: mapping)
     trim_expired_payloads
     entry = previews.create!(
       template_key: key, template_version: definition.fetch(:version), file_digest: Digest::SHA256.hexdigest(bytes),

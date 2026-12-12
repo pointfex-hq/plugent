@@ -1,10 +1,10 @@
 {
   "PLUGENT_IMPORT": {
     "title": "Import catalogue CSV",
-    "help": "Download the CSV for your saved business template. Bangla text and Bengali digits are supported. Leave image references empty. Upload private images from the item after importing.",
+    "help": "Use your saved business template or map the columns of a seller CSV. Bangla text and Bengali digits are supported. Add images from the item after importing.",
     "download": "Download my CSV template",
     "file": "CSV file",
-    "preview": "Preview file",
+    "preview": "Preview template file",
     "working": "Working…",
     "failed": "The import request failed. Try again.",
     "ready": "{count} valid rows ready to import",
@@ -18,6 +18,32 @@
       "image_not_supported": "Remove the image reference. Upload private images from the item after importing.",
       "image_missing": "No image attached. This row can still be imported.",
       "duplicate_sku": "This SKU is already in use."
+    },
+    "map": "Map columns",
+    "mappingTitle": "Match your CSV columns to catalogue fields",
+    "mappingHelp": "Item name and pricing are required. Choose one source column per field. Fields you leave unmapped are empty.",
+    "emptyMapping": "Choose a column",
+    "previewMapped": "Preview mapped rows",
+    "acceptedRow": "Row {row}",
+    "emptyValue": "Empty",
+    "fields": {
+      "kind": "Item type",
+      "name": "Item name",
+      "sku": "SKU",
+      "price_mode": "Pricing",
+      "price_bdt": "Price (BDT)",
+      "stock": "Stock",
+      "size": "Size",
+      "colour": "Colour",
+      "ram_gb": "RAM (GB)",
+      "warranty_months": "Warranty (months)",
+      "portion": "Portion",
+      "allergens": "Allergens",
+      "shade": "Shade",
+      "volume_ml": "Volume (mL)",
+      "material": "Material",
+      "unit": "Unit",
+      "duration_minutes": "Duration (minutes)"
     }
   }
 }

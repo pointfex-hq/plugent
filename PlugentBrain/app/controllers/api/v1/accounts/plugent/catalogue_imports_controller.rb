@@ -9,13 +9,17 @@ class Api::V1::Accounts::Plugent::CatalogueImportsController < Api::V1::Accounts
     send_data ::Plugent::CatalogueCsv.download(definition), filename: filename, type: 'text/csv; charset=utf-8'
   end
 
-  def preview
-    upload = request_body('file')['file']
-    invalid!('file') unless upload.is_a?(ActionDispatch::Http::UploadedFile)
-    max = ::Plugent::CatalogueCsv::MAX_BYTES
-    raise ::Plugent::RequestError.new(:content_too_large, 'csv_limit') if upload.size > max
+  def inspect_headers
+    upload = csv_upload(request_body('file')['file'])
+    data = with_shop { |account| importer(account).inspect_headers(upload.read) }
+    render json: { data: data }
+  end
 
-    data = with_shop(write: true) { |account| importer(account).preview(upload.read(max)) }
+  def preview
+    body = request_body('file', 'mapping')
+    upload = csv_upload(body['file'])
+    mapping = parse_mapping(body['mapping']) if body.key?('mapping')
+    data = with_shop(write: true) { |account| importer(account).preview(upload.read, mapping: mapping) }
     render json: { data: data }, status: :created
   end
 
@@ -35,6 +39,28 @@ class Api::V1::Accounts::Plugent::CatalogueImportsController < Api::V1::Accounts
   end
 
   private
+
+  def csv_upload(upload)
+    invalid!('file') unless upload.is_a?(ActionDispatch::Http::UploadedFile)
+    raise ::Plugent::RequestError.new(:content_too_large, 'csv_limit') if upload.size > ::Plugent::CatalogueCsv::MAX_BYTES
+
+    upload
+  end
+
+  def parse_mapping(value)
+    invalid_mapping! unless value.is_a?(String) && value.bytesize <= ::Plugent::CatalogueCsv::MAX_BYTES
+
+    mapping = JSON.parse(value, max_nesting: 2, allow_duplicate_key: false)
+    invalid_mapping! unless mapping.is_a?(Hash)
+
+    mapping
+  rescue JSON::ParserError
+    invalid_mapping!
+  end
+
+  def invalid_mapping!
+    raise ::Plugent::RequestError.new(:unprocessable_entity, 'invalid_csv_mapping')
+  end
 
   def checked_id(id)
     invalid!('preview_id') unless id.is_a?(String) && PREVIEW_ID.match?(id)

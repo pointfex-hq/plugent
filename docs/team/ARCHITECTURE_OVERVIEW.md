@@ -32,6 +32,10 @@ The historical T1 path uses `Interpreter.call(message:, context:)` and `Grounded
 
 ## Phase 2 answer-quality follow-up
 
+### Catalogue CSV mapping
+
+The Owner imports items through the account-scoped catalogue preview and confirmation endpoints. A seller file can supply explicit header mappings for the selected template. Rails runs mapped and exact-template uploads through the same row and SKU validation, and the owner reviews the server-staged item values before confirmation. PostgreSQL owns the preview, item writes and replay receipt. [CSV contract](../../plan/10-phase-1-system-design.md#phase-23-seller-csv-column-mapping)
+
 ### Owner knowledge intake
 
 Owners can paste or dictate notes alongside the existing forms and import workflow. Rails splits notes into candidates before any provider call and keeps sensitive clauses out of that request. The provider classifies one row per original item. Rails validates the correspondence and requested metadata, retries once on invalid output, and still returns separate drafts when the provider is unavailable or disabled. Approval remains explicit. The review screen displays original excerpts, highlights numbers and dates, identifies private notes and checks conflicting amounts against the current catalogue. Timed offers require expiry. Published entries can carry shop-scoped search aliases. [Two-width browser evidence](../../plan/evidence/phase2-answer-quality/knowledge-intake-browser/README.md)
