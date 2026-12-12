@@ -43,7 +43,9 @@ Integrated into `dev` at `9b5045f`. [PR #12](https://github.com/pointfex-hq/plug
 
 ## Phase 2.2 planning
 
-The [proposed specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) prioritizes grounded conversation over broader ingestion. The [architecture roadmap](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration) defines the 2.3 and 2.4 boundaries. Owner approval and merge of the canonical specification into `dev` are required before implementation starts.
+The owner approved the phase allocation in the [architecture roadmap](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration) and the [Phase 2.2 product rules](PHASE_2_2_AGENTIC_CONVERSATIONS.md#owner-approved-product-rules). The [specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) awaits final approval and merge into `dev` before implementation starts.
+
+The Phase 2.2 evaluation is pending. Its approved gate requires zero foreign/private-data disclosures, zero invented critical business facts or commitments, and at least 80% of human-reviewed conversations scoring 4/5 or higher for naturalness. Record the reviewer and results separately for English, Bangla, Banglish, and mixed-language conversations. Use synthetic data and an approved Groq configuration for the live review.
 
 ## Evidence and what remains
 

@@ -44,7 +44,11 @@ Catalogue and knowledge tools rank bounded candidates in Rails. `SearchCatalogue
 
 ### Natural, grounded replies
 
-The 2.1 agent can make zero tool calls or several bounded reads. It accepts normal final provider text and aggregates sources from the turn. That source list is not claim-level verification. Phase 2.2 makes exact business values and conditions server-validated while keeping the choice of whether to answer, retrieve, compare or clarify with the model. Deterministic safety and escalation decisions remain in the application. The issue specifications and acceptance cases are in the [Phase 2.2 plan](PHASE_2_2_AGENTIC_CONVERSATIONS.md).
+Plugent is an agentic conversational assistant. The model can answer directly, retrieve, use several read tools, or ask for clarification. Safe, low-risk general questions, including unrelated questions and opinions, can receive natural replies without shop tools or a shop-related redirection.
+
+The 2.1 agent accepts final provider text and aggregates sources from the turn. In the proposed 2.2 design, Rails validates current-turn typed evidence against tenant, record identity, revision, field and value type. Rails renders authoritative seller claims from validated values. Free-form text is available for admitted general replies and cannot supply seller prices, availability, fees, discounts or commitments. Unsupported seller claims lead to clarification or fallback. Recommendations must use recorded attributes.
+
+The owner-approved defaults are customer-facing availability with internal stock counts kept private, unknown stock preserved as unknown, and clarification or owner confirmation for unresolved policy conflicts. General product knowledge stays visibly separate from facts about a seller's products. Deterministic safety and escalation decisions remain in the application. [Phase 2.2 issue specifications and acceptance cases](PHASE_2_2_AGENTIC_CONVERSATIONS.md)
 
 ### Provider reliability
 
@@ -52,7 +56,7 @@ The legacy `model_written_replies` preference governs legacy wording and draft p
 
 ### Acceptance and rollout
 
-Keep historical comparison results and holdout sets tied to their respective baselines. The [2.2 acceptance issue](PHASE_2_2_AGENTIC_CONVERSATIONS.md#p22-04--verify-the-integrated-conversational-mvp) defines the next evidence. Record tool and fact assertions, language review, latency, and spend separately. The owner approves any real-data or production rollout.
+Keep historical comparison results and holdout sets tied to their respective baselines. The [2.2 acceptance issue](PHASE_2_2_AGENTIC_CONVERSATIONS.md#p22-04--verify-the-integrated-conversational-mvp) defines the synthetic Groq review and owner-approved gate. Record reviewer results separately for English, Bangla, Banglish, and mixed-language conversations. The owner approves any real-data or production rollout.
 
 ## Feature settings and provider replacement
 

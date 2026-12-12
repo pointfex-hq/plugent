@@ -24,7 +24,7 @@ Booking, service-price and staff-request follow-up passed six newly worded regre
 
 ## Next tickets in dependency order
 
-Use the [Phase 2.2 issue specifications](PHASE_2_2_AGENTIC_CONVERSATIONS.md) for proposed P2.2-01 through P2.2-04. The owner assigns the issue after approval and merge of the specification into `dev`. Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
+Use the [Phase 2.2 issue specifications](PHASE_2_2_AGENTIC_CONVERSATIONS.md) for proposed P2.2-01 through P2.2-04, including the owner-approved stock and policy rules and the pending multilingual review. The owner assigns issues after final approval and merge of the specification into `dev`. Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
 
 ### Phase 2 answer-quality tickets
 
@@ -73,7 +73,7 @@ Before any customer-data use, verify billing and data controls in the deployment
 | Thin service evidence, synthetic data only | D + C | Add service-shop and messy messages with fictional data. Obtain team approval before ever testing sanitized real customer messages. [Previous evaluation](../P2-03_FOLLOWUP_REVIEW.md) |
 | Credential rotation | A / Orion | Verify revocation of the earlier exposed test credential and keep its replacement in the private runtime environment. [Key hygiene](../P2-03_GROUNDED_REPLY_REVIEW.md) |
 | Inherited contact fixtures | A + B | Confirm the provenance of contact and address samples in imported mail and CRM test fixtures before sharing the branch with a wider audience. The docs review did not establish whether every sample is fictional or public. |
-| Exact stock count exposure | Orion + C | Decide whether each shop should show counts or only availability. [Current template](../../PlugentBrain/app/services/plugent/assistant/reply_templates.rb) |
+| Customer-facing availability | Member A | Apply the approved availability default and preserve unknown stock. [Phase 2.2 product rules](PHASE_2_2_AGENTIC_CONVERSATIONS.md#owner-approved-product-rules) |
 | Old holdout is used | D | Keep its 36 rows and results unchanged. The fresh 48-case holdout was run once after freeze and scored 42/48. [Reserved fixture](../P2-03_FRESH_HOLDOUT_V2.json). [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |
 
 The [Test Chat handoff component](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChatHandoff.vue) shows the local waiting state in the verified [browser walkthrough](TEST_CHAT.md). It does not notify a real inbox. Phase 3 needs an authorized conversation-to-staff mapping, a durable notification job with deduplication, an acknowledgement/resume action and a real Meta inbox demo.
