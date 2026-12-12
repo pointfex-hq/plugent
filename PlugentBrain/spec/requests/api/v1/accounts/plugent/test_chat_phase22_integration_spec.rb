@@ -242,4 +242,36 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body.fetch('data').fetch('model_reserved_micro_bdt')).to be > 0
   end
+
+  it 'verifies real-Redis turn cancellation and policy-revision history purge across consecutive Owner Test Chat turns', :aggregate_failures do
+    allow_any_instance_of(Plugent::Assistant::ReplyBudget).to receive(:rate).and_return(nil) # rubocop:disable RSpec/AnyInstance
+    replies = ['DIRECT: Hello from rev1!', 'DIRECT: Hello from rev2 first!', 'DIRECT: Hello from rev2 second!']
+    scripted_provider { |_| text_response(replies.shift) }
+
+    headers = owner_a.create_new_auth_token
+    path = "/api/v1/accounts/#{shop_a.id}/plugent/test_chat"
+    cancelled_id = SecureRandom.uuid
+    created_turn_keys << "plugent:test_chat:#{shop_a.id}:#{owner_a.id}:#{cancelled_id}"
+    post "#{path}/turns", params: { request_id: cancelled_id, text: 'Hi' }, headers: headers, as: :json
+    expect(response).to have_http_status(:accepted)
+    delete "#{path}/turns/#{cancelled_id}", headers: headers, as: :json
+    expect(response).to have_http_status(:no_content)
+    Plugent::PreviewTurnJob.perform_now(shop_a.id, owner_a.id, cancelled_id)
+    get "#{path}/turns/#{cancelled_id}", headers: headers, as: :json
+    expect(response).to have_http_status(:not_found)
+
+    t1 = submit_turn(account: shop_a, owner: owner_a, text: 'Hi')
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::BusinessSetting.find_by!(account_id: shop_a.id).update!(revision: 2)
+    end
+    t2 = submit_turn(account: shop_a, owner: owner_a, text: 'Hello', session_token: t1[:preview_session_id])
+    submit_turn(account: shop_a, owner: owner_a, text: 'How are you?', session_token: t2[:preview_session_id])
+
+    sid = Rails.application.message_verifier('plugent_test_chat').verified(t1[:preview_session_id])[2]
+    snap = Plugent::Assistant::ConversationMemory.new(redis: redis).read_snapshot(
+      account_id: shop_a.id, session_key: "preview:#{sid}", policy_revision: 2
+    )
+    expect(snap[:history].pluck(:content)).to eq(['Hello', 'Hello from rev2 first!', 'How are you?', 'Hello from rev2 second!'])
+    expect(snap[:history].pluck(:content)).not_to include('Hello from rev1!')
+  end
 end
