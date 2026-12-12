@@ -24,8 +24,8 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     context.with_read_access do |account|
       item = item_id ? Plugent::CatalogueItem.where(account_id: account.id, status: 'visible').find_by(id: item_id) : nil
       entries = Plugent::KnowledgeEntry.where(account_id: account.id).published_for_reply.order(:id).limit(MAX_SCAN).to_a
-      ranked = rank_entries(entries, query, item).first(limit)
-      build_response(ranked)
+      ranked = rank_entries(entries, query, item)
+      build_response(ranked.first(limit), item, ambiguous: ranked.many? || entries.size == MAX_SCAN)
     end
   end
 
@@ -85,11 +85,12 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     0
   end
 
-  def build_response(entries)
+  def build_response(entries, item, ambiguous:)
     serialized = entries.map do |entry|
       {
         id: entry.id, revision: entry.revision, kind: entry.kind, title: entry.title,
-        body: entry.body.to_s.truncate(800), category: entry.category,
+        body: entry.body.to_s.truncate(800), body_complete: entry.body.length <= 800, category: entry.category,
+        scope_label: entry.catalogue_item_id ? item.name : entry.category,
         catalogue_item_id: entry.catalogue_item_id, timed_offer: entry.timed_offer,
         expires_at: entry.expires_at&.iso8601
       }
@@ -97,6 +98,6 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     sources = entries.map do |entry|
       { id: entry.id, kind: 'faq', label: entry.title, revision: entry.revision, fields_used: %w[title body] }
     end
-    { ok: true, data: { entries: serialized }, sources: sources }
+    { ok: true, data: { entries: serialized, ambiguous: ambiguous }, sources: sources }
   end
 end
