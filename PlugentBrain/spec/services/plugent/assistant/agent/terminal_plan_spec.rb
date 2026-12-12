@@ -104,7 +104,8 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     'মৌমাছি কীভাবে মধু তৈরি করে?' => 'মৌমাছিরা ফুল থেকে নেকটার সংগ্রহ করে মৌচাকে জমা রাখে এবং ডানা ঝাপটে পানি শুকিয়ে মধু তৈরি করে।',
     'What does linen feel like?' => 'Linen generally feels cool and crisp.',
     'Which colours pair well with navy?' => 'I like navy with white.',
-    'How do penguins stay warm?' => 'Penguins have feathers.'
+    'How do penguins stay warm?' => 'Penguins have feathers.',
+    'Tell me something interesting' => 'Octopuses have three hearts and blue blood, and two hearts pause while they swim.'
   }.each do |question, reply|
     context "when asked #{question.inspect}" do
       let(:message) { question }
@@ -112,6 +113,22 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
       it 'admits a direct general reply without tools or citations' do
         expect(render({ mode: 'direct', text: reply }, tools: 0)).to include(outcome: 'answer', reply_text: reply, sources: [])
         expect(render_raw("DIRECT: #{reply}", tools: 0)).to include(outcome: 'answer', reply_text: reply, sources: [])
+      end
+    end
+  end
+
+  context 'when a direct reply fabricates seller promises on a general question' do
+    let(:message) { 'Tell me something interesting' }
+
+    it 'rejects fabricated delivery promises, return policies, and stock claims', :aggregate_failures do
+      [
+        'Fun fact: we offer same-day delivery across Dhaka and ships within 24 hours!',
+        'Did you know you get easy returns within 30 days with a money-back promise?',
+        'Interesting fact: limited stock is currently available now and selling fast!',
+        'Only a few left and back in stock today — shop now!'
+      ].each do |fabricated|
+        expect(render({ mode: 'direct', text: fabricated }, tools: 0)).to be_nil
+        expect(render_raw("DIRECT: #{fabricated}", tools: 0)).to be_nil
       end
     end
   end

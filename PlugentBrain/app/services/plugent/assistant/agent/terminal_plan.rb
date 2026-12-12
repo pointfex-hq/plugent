@@ -3,7 +3,7 @@
 class Plugent::Assistant::Agent::TerminalPlan
   PROMPT = <<~TEXT
     When ready to answer without calling another tool, reply in plain text using exactly one of these formats:
-    - Ordinary greeting, chat, or general knowledge (no shop tools needed): start with "DIRECT:" followed by your concise answer.
+    - Ordinary greeting, chat, or general knowledge (no shop tools needed): start with "DIRECT:" followed by your concise answer. Never mention shop delivery, returns, stock, prices, or offers in a DIRECT reply.
     - Verified seller facts (after calling get_product_details, get_delivery_fee, or search_shop_knowledge; search_catalogue only finds candidates): start with "GROUNDED:" followed by 1 to 6 comma-separated exact ref values from tool results' claims arrays, in order. Never add other text, prices, or explanations. For a recorded material preference, pick the material_match ref when offered.
     - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", or "CLARIFY: location".
     - Fact unavailable or uncertain: reply with exactly "UNAVAILABLE".
