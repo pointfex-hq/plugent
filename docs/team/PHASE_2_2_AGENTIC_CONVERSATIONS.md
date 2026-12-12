@@ -1,12 +1,12 @@
 # Phase 2.2 · Grounded agentic selling conversations
 
-**Status** · The owner approved the phase allocation and the product and evaluation decisions below. The specification awaits final approval and merge into `dev` before implementation. The issue IDs below are references for later issue creation.
+**Status** · The owner approved the phase allocation and the product and evaluation decisions below. PR #14 merged the specification into `dev` at `a9be291`. Issues #16–#19 track implementation. Issue #15 records the pending shared runtime decision. See [team status](STATUS.md) for verification.
 
 **Starting point** · `dev` at `9b5045f`, with PR #12 merged as `bcaea11` and PR #13 merged as `9b5045f`. Use the latest approved `origin/dev` when starting each issue. The [architecture](ARCHITECTURE_OVERVIEW.md) describes the merged system, the [status page](STATUS.md) records evidence, and the [runbook](HOW_TO_RUN.md) provides local commands.
 
 ## Why this comes next
 
-The current agent chooses read tools and handles bounded follow-up calls. Its final step accepts non-empty provider prose and attaches the sources accumulated during the turn. Consequently, a reply can include old prices from history, an unsupported claim, or an unrelated source. The existing tools and a small, well-seeded catalogue can already support a credible selling conversation. Fix claim grounding, conversational continuity, and recommendation behavior before increasing the range of seller inputs.
+At the planning baseline, the agent chooses read tools and handles bounded follow-up calls. Its final step accepts non-empty provider prose and attaches the sources accumulated during the turn. Consequently, a reply can include old prices from history, an unsupported claim, or an unrelated source. The existing tools and a small, well-seeded catalogue can already support a credible selling conversation. Fix claim grounding, conversational continuity, and recommendation behavior before increasing the range of seller inputs.
 
 Plugent is an agentic conversational assistant for sellers. Product search is one capability within a conversation that can include greetings, casual talk, general knowledge, opinions, unexpected questions, and changing intent. In Owner Test Chat, the model chooses whether to answer directly, retrieve, make several reads, or ask a focused question. Give safe, low-risk general questions a natural answer in the current language and tone. Ordinary conversation should use zero shop tools when shop data is irrelevant. Keep general product knowledge distinct from facts about a particular seller's products.
 
