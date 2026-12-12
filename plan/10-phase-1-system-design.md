@@ -100,6 +100,23 @@ Owner submits a bounded multipart file to the Rails account endpoint. Reject uns
 3. Confirm requires explicit consent. Lock preview/result row, re-check actor/role, template compatibility and current conditions. A prior committed result for the same authorized actor is returned before expiration is checked. Otherwise require an unexpired preview and same template rules, then write all preview-valid rows in one short DB transaction with DB uniqueness and persisted confirmation result. No provider calls or jobs inside it. If another request created the same SKU, roll back all rows and return 409; prompt for fresh preview.
 4. Retry the same preview ID after timeout or reload. A crash before commit writes nothing. A crash after commit still has the result to return. Prune staged payload after a configured retention interval without losing the terminal idempotency record during supported retries. Proposed retry window: seven days from commit, with payload trimmed when processing no longer needs it. Preserve a scoped tombstone for expired results through the published window or retention milestone. After result expiry return 410 for a known tombstone and 404 for an unknown or purged ID. Neither path may create rows. The body contains only preview ID and explicit confirmation; reject mutated import data. Export/import result logs contain counts and safe references.
 
+### Phase 2.3 seller CSV column mapping
+
+Use the existing account-scoped import resource. The exact-template path still posts only the file to the preview endpoint. For a seller CSV, an Owner can use **Map columns** to inspect the file and choose how it fills the saved template.
+
+| Request | Input and result |
+| --- | --- |
+| POST /catalogue/import/headers | Multipart `file`. Returns `headers`, `fields`, `required_fields`, `template_key`, and `template_version`. Creates no preview or catalogue row. |
+| POST /catalogue/import/preview | Multipart `file` and optional `mapping` JSON object keyed by destination, with exact header labels from inspection as values. Mapped `accepted` rows include `values`, the staged item data with normalized BDT, nullable stock, and typed template fields. The existing valid row count, row/field notes and expiry still apply. |
+| GET /catalogue/import/preview/:id | Restores the same staged row review or the confirmed receipt for the initiating Owner. |
+| POST /catalogue/import/confirm | JSON `{ "preview_id": "…", "confirmed": true }`. Catalogue writes use the staged rows. The receipt includes the created item IDs. |
+
+Rails SQL debug logs redact the SKU conflict lookup and both staged payload binds, `rows` and `accepted`, while retaining the query and operational metadata, such as the preview ID and file digest.
+
+For the **Other** template, a file beginning with `Product,Code,Mode,Amount,Units,Fabric` can map as `{"name":"Product","sku":"Code","price_mode":"Mode","price_bdt":"Amount","stock":"Units","material":"Fabric"}`. Required mappings are `name` and `price_mode`. Map `price_bdt` for rows with a fixed price. The remaining destinations are SKU, stock, and the fields of the selected template. Headers have surrounding whitespace trimmed and must be nonblank and unique after Unicode normalization and case folding. Each source column can be assigned once. The mapping path accepts up to 100 headings. Existing byte, row and field limits apply.
+
+The source and its mapping are evaluated together for each new preview. Unmapped columns are ignored. The current create-only behavior is retained: the first otherwise-valid normalized SKU can be staged, later occurrences and existing SKUs receive row errors, and explicitly confirming commits the preview-valid subset together. The fixed-template path continues to reject a populated image reference. Image references are unavailable as mapping targets. A late SKU conflict rolls back the confirmation. Preview expiry is 30 minutes, and a confirmed ID replays its receipt for seven days.
+
 ## Capacity and operations
 
 **Pilot assumptions to validate.** 20 businesses, 5 staff accounts per business, 2,000 catalogue imports/items per business over the pilot, 2 images/item at 500 KiB average. 100 active users × 60 actions/day ÷ 86,400 ≈ 0.07 average requests/s. Model a 20-user burst at one request every 2 seconds, about 10 req/s; size query checks at 20 req/s plus two simultaneous capped imports. 40,000 items × 2 KiB ≈ 80 MiB raw catalogue payload before variants/indexes. 80,000 images × 500 KiB ≈ 38 GiB object storage. Upload, download and copies/backups add bandwidth and storage. These are workload hypotheses, not measured capacity or commitments.

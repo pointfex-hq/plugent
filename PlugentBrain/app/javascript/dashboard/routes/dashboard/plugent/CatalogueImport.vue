@@ -1,7 +1,7 @@
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { usePlugentLocale } from './usePlugentLocale';
-import { workspaceFileClass } from './workspaceStyles';
+import { workspaceFieldClass, workspaceFileClass } from './workspaceStyles';
 import { useRouter } from 'vue-router';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
@@ -12,11 +12,32 @@ const { accountId, route, accountScopedRoute } = useAccount();
 const router = useRouter();
 const file = ref(null);
 const preview = ref(null);
+const mappingOptions = ref(null);
+const columns = ref({});
 const result = ref(null);
 const error = ref('');
 const busy = ref(false);
 let generation = 0;
 const importPath = 'catalogue/import';
+const mappingReady = computed(() =>
+  mappingOptions.value?.required_fields.every(field => columns.value[field])
+);
+const fieldLabel = field => t(`PLUGENT_IMPORT.fields.${field}`);
+const headerAssigned = (header, field) =>
+  Object.entries(columns.value).some(
+    ([destination, source]) => destination !== field && source === header
+  );
+
+function reviewedValues({ custom_fields: customFields, ...item }) {
+  return { ...item, ...customFields };
+}
+
+function reviewedValue(field, value) {
+  if (value == null) return t('PLUGENT_IMPORT.emptyValue');
+  if (field === 'kind' || field === 'price_mode')
+    return t(`PLUGENT_CATALOGUE.${value}`);
+  return value;
+}
 
 async function run(action) {
   if (busy.value) return;
@@ -67,29 +88,64 @@ const downloadTemplate = () =>
 
 function chooseFile(event) {
   file.value = event.target.files?.[0] || null;
+  mappingOptions.value = null;
+  columns.value = {};
   preview.value = null;
   result.value = null;
   error.value = '';
   router.replace({ query: { ...route.query, preview: undefined } });
 }
 
-const upload = () =>
+function uploadBody() {
+  const body = new FormData();
+  body.append('file', file.value);
+  return body;
+}
+
+const inspectHeaders = () =>
   run(async (shop, current) => {
     if (!file.value) return;
-    const body = new FormData();
-    body.append('file', file.value);
+    const { data } = await createWorkspaceRecord(
+      shop,
+      `${importPath}/headers`,
+      uploadBody()
+    );
+    if (!current()) return;
+    mappingOptions.value = data.data;
+    columns.value = Object.fromEntries(
+      data.data.fields.map(field => [field, ''])
+    );
+    preview.value = null;
+    result.value = null;
+    await router.replace({ query: { ...route.query, preview: undefined } });
+  });
+
+const upload = (mapping = null) =>
+  run(async (shop, current) => {
+    if (!file.value) return;
+    const body = uploadBody();
+    if (mapping) body.append('mapping', JSON.stringify(mapping));
     const { data } = await createWorkspaceRecord(
       shop,
       `${importPath}/preview`,
       body
     );
     if (!current()) return;
+    mappingOptions.value = null;
     preview.value = data.data;
     result.value = null;
     await router.replace({
       query: { ...route.query, preview: data.data.preview_id },
     });
   });
+
+function previewMapped() {
+  if (!mappingReady.value) return;
+  const mapping = Object.fromEntries(
+    Object.entries(columns.value).filter(([, header]) => header)
+  );
+  upload(mapping);
+}
 
 const confirm = () =>
   run(async (shop, current) => {
@@ -109,6 +165,8 @@ const confirm = () =>
 function restore() {
   generation += 1;
   file.value = null;
+  mappingOptions.value = null;
+  columns.value = {};
   preview.value = null;
   result.value = null;
   error.value = '';
@@ -158,7 +216,7 @@ onBeforeUnmount(() => {
           :label="t('PLUGENT_IMPORT.download')"
           @click="downloadTemplate"
         />
-        <form class="flex flex-wrap items-end gap-4" @submit.prevent="upload">
+        <form class="flex flex-wrap items-end gap-4" @submit.prevent="upload()">
           <label class="grid gap-2 text-sm font-medium text-n-slate-11">
             {{ t('PLUGENT_IMPORT.file') }}
             <input
@@ -176,6 +234,59 @@ onBeforeUnmount(() => {
             type="submit"
             :disabled="busy || !file"
             :label="t('PLUGENT_IMPORT.preview')"
+          />
+          <Button
+            class="min-h-11"
+            type="button"
+            variant="ghost"
+            :disabled="busy || !file"
+            :label="t('PLUGENT_IMPORT.map')"
+            @click="inspectHeaders"
+          />
+        </form>
+        <form
+          v-if="mappingOptions"
+          class="space-y-3"
+          aria-labelledby="catalogue-import-mapping"
+          @submit.prevent="previewMapped"
+        >
+          <h2 id="catalogue-import-mapping" class="font-semibold">
+            {{ t('PLUGENT_IMPORT.mappingTitle') }}
+          </h2>
+          <p class="text-sm text-n-slate-11">
+            {{ t('PLUGENT_IMPORT.mappingHelp') }}
+          </p>
+          <div class="grid gap-3 md:grid-cols-2">
+            <label
+              v-for="field in mappingOptions.fields"
+              :key="field"
+              class="grid gap-1 text-sm"
+            >
+              <span>{{ fieldLabel(field) }}</span>
+              <select
+                v-model="columns[field]"
+                :class="workspaceFieldClass"
+                :aria-label="fieldLabel(field)"
+                :required="mappingOptions.required_fields.includes(field)"
+                :disabled="busy"
+              >
+                <option value="">{{ t('PLUGENT_IMPORT.emptyMapping') }}</option>
+                <option
+                  v-for="header in mappingOptions.headers"
+                  :key="header"
+                  :value="header"
+                  :disabled="headerAssigned(header, field)"
+                >
+                  {{ header }}
+                </option>
+              </select>
+            </label>
+          </div>
+          <Button
+            class="min-h-11"
+            type="submit"
+            :disabled="busy || !mappingReady"
+            :label="t('PLUGENT_IMPORT.previewMapped')"
           />
         </form>
         <p v-if="busy" role="status">{{ t('PLUGENT_IMPORT.working') }}</p>
@@ -199,7 +310,24 @@ onBeforeUnmount(() => {
           class="max-h-40 list-disc overflow-auto ps-5 text-sm"
         >
           <li v-for="item in preview.accepted" :key="item.row">
-            {{ item.name }} <span v-if="item.sku">· {{ item.sku }}</span>
+            <span v-if="item.values" class="font-semibold">
+              {{ t('PLUGENT_IMPORT.acceptedRow', { row: item.row }) }}
+            </span>
+            <dl
+              v-if="item.values"
+              class="mb-2 grid grid-cols-2 gap-x-3 text-sm"
+            >
+              <template
+                v-for="(value, field) in reviewedValues(item.values)"
+                :key="field"
+              >
+                <dt>{{ fieldLabel(field) }}</dt>
+                <dd class="break-words">{{ reviewedValue(field, value) }}</dd>
+              </template>
+            </dl>
+            <template v-else>
+              {{ item.name }} <span v-if="item.sku">· {{ item.sku }}</span>
+            </template>
           </li>
         </ul>
         <ul

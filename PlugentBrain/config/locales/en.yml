@@ -42,6 +42,8 @@ en:
         invalid_csv: "Upload a valid UTF-8 CSV file."
         invalid_csv_headers: "Use the CSV template for this shop’s selected business type."
         csv_limit: "A CSV must be at most 1 MB and 500 rows."
+        invalid_csv_mapping_headers: "Use 1 to 100 distinct, nonblank column headers of at most 2,048 bytes each."
+        invalid_csv_mapping: "Map each required field to a different column in the file and use supported catalogue fields."
         select_template: "Choose and save a business template in Business setup first."
         import_conflict: "The catalogue or template changed. Upload a new preview and try again."
         preview_expired: "This preview has expired. Upload a new file to continue."
