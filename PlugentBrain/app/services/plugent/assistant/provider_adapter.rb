@@ -2,11 +2,13 @@
 
 require 'net/http'
 require 'timeout'
+require 'uri'
 
 class Plugent::Assistant::ProviderAdapter
   include Plugent::Assistant::ProviderPrompts
 
   DEADLINE_SECONDS = 5
+  DEFAULT_BASE_URL = nil
   DeadlineExceeded = Class.new(StandardError)
   Error = Class.new(StandardError) do
     attr_reader :telemetry
@@ -17,45 +19,106 @@ class Plugent::Assistant::ProviderAdapter
     end
   end
 
-  attr_reader :model
+  attr_reader :model, :timeout_seconds, :max_output_tokens
 
-  def initialize(key:, model:, logger: Rails.logger)
-    @key = key
-    @model = self.class::RATES.key?(model) ? model : nil
+  def initialize(key:, model:, logger: Rails.logger, **options)
+    @key = key.to_s.strip.presence
+    @model = model.to_s.strip.presence
     @logger = logger
+    @endpoint_uri = parse_base_url(options[:base_url] || default_base_url)
+    @timeout_seconds = options[:timeout_seconds] || DEADLINE_SECONDS
+    @max_output_tokens = options[:max_output_tokens] || self.class::MAX_OUTPUT_TOKENS
+    @supports_tools = options.fetch(:supports_tools, true) == true
+    @require_key = options.fetch(:require_key, true)
   end
 
   def configured?
-    model.present? && @key.present?
+    model.present? && @endpoint_uri.present? && (!@require_key || @key.present?)
+  end
+
+  def supports_tools?
+    @supports_tools
+  end
+
+  def provider_name
+    self.class::NAME
   end
 
   def rates
-    self.class::RATES.fetch(model)
+    self.class::RATES[model]
   end
 
   def call(facts:, language:, mode: :wording, deadline: nil)
     raise Error, 'provider_unconfigured' unless configured?
 
     started = monotonic
-    trace = { provider: self.class::NAME, model: model, thinking_level: self.class::THINKING_LEVEL }
+    trace = { provider: provider_name, model: model, thinking_level: self.class::THINKING_LEVEL }
     generate(facts, language, mode, deadline || (started + DEADLINE_SECONDS), trace)
   ensure
-    if trace
-      trace[:total_ms] = elapsed(started)
-      @logger.info(JSON.generate(event: "plugent_#{self.class::NAME}_call", **trace))
-    end
+    log_trace("plugent_#{provider_name}_call", started, trace) if trace
+  end
+
+  def complete(request)
+    raise Error, 'provider_unconfigured' unless configured?
+    raise Error, 'provider_capability_unsupported' if request.tools.any? && !supports_tools?
+
+    started = monotonic
+    trace = { provider: provider_name, model: model, tool_schema_count: request.tools.size }
+    deadline = request.deadline || (started + (request.timeout_seconds || timeout_seconds))
+    execute_completion(request, deadline, trace)
+  ensure
+    log_trace("plugent_#{provider_name}_complete", started, trace) if trace
+  end
+
+  def inspect
+    "#<#{self.class.name} provider=#{provider_name.inspect} model=#{model.inspect} " \
+      "configured=#{configured?} supports_tools=#{supports_tools?}>"
   end
 
   private
 
-  def generate(facts, language, mode, deadline, trace)
-    remaining = deadline - monotonic
-    raise DeadlineExceeded unless remaining.positive?
+  def default_base_url
+    return self.class::DEFAULT_BASE_URL if self.class::DEFAULT_BASE_URL.present?
+    return "https://#{self.class::HOST}" if defined?(self.class::HOST) && self.class::HOST.present?
 
-    Timeout.timeout(remaining, DeadlineExceeded) do
+    nil
+  end
+
+  def parse_base_url(raw)
+    return if raw.blank?
+
+    uri = URI.parse(raw.to_s.strip)
+    return unless %w[http https].include?(uri.scheme) && uri.host.present?
+
+    uri
+  rescue URI::InvalidURIError
+    nil
+  end
+
+  def base_path
+    @endpoint_uri.path.to_s.delete_suffix('/')
+  end
+
+  def generate(facts, language, mode, deadline, trace)
+    with_deadline(deadline, trace) do |remaining|
       request = build_request(facts, language, mode)
       validate_output(parse(exchange(request, remaining, trace), trace, mode), trace)
     end
+  end
+
+  def execute_completion(request, deadline, trace)
+    with_deadline(deadline, trace) do |remaining|
+      http_request = build_completion_request(request)
+      data = exchange(http_request, remaining, trace)
+      parse_completion(data, trace)
+    end
+  end
+
+  def with_deadline(deadline, trace)
+    remaining = deadline - monotonic
+    raise DeadlineExceeded unless remaining.positive?
+
+    Timeout.timeout(remaining, DeadlineExceeded) { yield remaining }
   rescue DeadlineExceeded, Net::OpenTimeout, Net::ReadTimeout, Net::WriteTimeout => e
     fail_call('provider_timeout', e, trace)
   rescue SystemCallError, SocketError, IOError, OpenSSL::SSL::SSLError => e
@@ -89,8 +152,8 @@ class Plugent::Assistant::ProviderAdapter
   end
 
   def connection(remaining)
-    http = Net::HTTP.new(self.class::HOST, 443, nil)
-    http.use_ssl = true
+    http = Net::HTTP.new(@endpoint_uri.host, @endpoint_uri.port, nil)
+    http.use_ssl = (@endpoint_uri.scheme == 'https')
     http.open_timeout = http.write_timeout = [3, remaining].min
     http.read_timeout = remaining
     http.max_retries = 0
@@ -102,6 +165,11 @@ class Plugent::Assistant::ProviderAdapter
       value = response[header]
       trace[header.tr('-', '_').to_sym] = value.to_i if value&.match?(/\A\d{1,10}\z/)
     end
+  end
+
+  def log_trace(event, started, trace)
+    trace[:total_ms] = elapsed(started)
+    @logger.info(JSON.generate(event: event, **trace))
   end
 
   def monotonic
