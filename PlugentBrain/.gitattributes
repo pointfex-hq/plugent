@@ -1,0 +1,4 @@
+# Docker executes these directly from the mounted checkout.
+*.sh text eol=lf
+bin/* text eol=lf
+docker/entrypoints/helpers/*.rb text eol=lf

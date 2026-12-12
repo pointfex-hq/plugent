@@ -1,0 +1,160 @@
+# Run Plugent locally
+
+1. Check out the candidate named by A and record `git rev-parse HEAD`. Use Git, PowerShell, Docker Desktop in Linux mode and current Compose with `!reset`. Check RAM, Docker disk and loopback ports. [Preflight](../../plan/gate-1/README.md#pre-build-checklist)
+2. Follow the [clean Compose setup](../../plan/gate-1/README.md#setup) from the repository root. On Windows put the private sandbox state and Docker disk on D: if available. Append `-f plan/gate-1/phase1-local.override.yaml` to the base overrides before Phase 1 startup. Set `PLUGENT_REVISION` from Git. [Phase 1 setup](../../plan/evidence/phase1-progress.md#reproduce-the-local-setup)
+3. Keep private environment files outside Git. Setup variable names are `GATE1_SECRET_KEY_BASE`, `GATE1_MIGRATOR_PASSWORD`, `GATE1_RUNTIME_PASSWORD`, `GATE1_REDIS_PASSWORD`, `GATE1_SOURCE_IMAGE`, `GATE1_WEB_PORT` and `GATE1_MAIL_PORT`. The optional provider uses `GEMINI_API_KEY` and `PLUGENT_GEMINI_MODEL`. Template-only replies need no provider key. [Compose](../../plan/gate-1/compose.yaml), [adapter](../../PlugentBrain/app/services/plugent/assistant/gemini.rb)
+4. With the `$c` arguments from the setup guide, run the commands below. Seed the two demo shops through signup and Mailpit, using fictional identities. Give both shops a visible product with the same SKU but different prices. Use the private synthetic login information only on your PC. [Browser walkthrough](../../plan/gate-1/README.md#walkthrough-and-evidence)
+
+```powershell
+docker compose @c up --pull never -d --wait postgres redis mailpit
+docker compose @c run --pull never --rm migrate
+docker compose @c exec -T postgres psql -X -U gate1_migrator -d plugent_gate1 -f /gate1/restricted-runtime.sql
+Get-Content -Raw plan/gate-1/phase1-runtime.sql |
+  docker compose @c exec -T postgres psql -X -v ON_ERROR_STOP=1 -U gate1_migrator -d plugent_gate1 -f -
+docker compose @c up --pull never -d rails sidekiq loopback
+docker compose @c ps
+docker compose @c logs --tail 80 rails sidekiq
+```
+
+## Phase 2.1 Agentic Test Chat & verification
+
+Configure the LLM provider server-side (never expose keys to the browser or commit `.env`):
+
+- **Groq (initial free-tier prototype):** `PLUGENT_LLM_PROVIDER=groq`, `GROQ_API_KEY=...`, `PLUGENT_GROQ_MODEL=openai/gpt-oss-20b` (optional `PLUGENT_GROQ_BASE_URL`).
+- **Gemini:** `PLUGENT_LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...`, `PLUGENT_GEMINI_MODEL=gemini-2.5-flash`. Agent tool calling is enabled for Gemini 2.5 Flash and 2.5 Flash-Lite. Flash-Lite needs an explicit rate pair.
+- **Optional local OpenAI-compatible endpoint (e.g., Ollama):** `PLUGENT_LLM_PROVIDER=openai_compatible`, `PLUGENT_OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:11434/v1`, `PLUGENT_OPENAI_COMPATIBLE_MODEL=qwen3:8b`.
+- **Optional fallback, spend cap & bounds:** `PLUGENT_LLM_FALLBACK_PROVIDER`, `PLUGENT_LLM_DAILY_MICRO_BDT` (falls back to `PLUGENT_GEMINI_DAILY_MICRO_BDT`, default `5000000`), `PLUGENT_LLM_TIMEOUT_SECONDS`, `PLUGENT_LLM_MAX_OUTPUT_TOKENS`, `PLUGENT_AGENT_CALL_TIMEOUT_SECONDS`, `PLUGENT_AGENT_MAX_ROUNDS`, `PLUGENT_AGENT_MAX_TOOL_CALLS`, `PLUGENT_AGENT_TURN_TIMEOUT_SECONDS`.
+
+The agent reserves estimated spend in Redis immediately before each provider attempt, including fallback calls. Groq free-tier tests can use the built-in rates to exercise the same spend cap. The usage endpoint reports the accumulated reservations for the Dhaka calendar day. Provider billing is separate, and attempted requests keep their reservations if the response fails.
+
+For a custom rate, set `<prefix>_RATES_MODEL` to the selected model ID and set both `<prefix>_INPUT_RATE_USD_PER_M` and `<prefix>_OUTPUT_RATE_USD_PER_M`. Use `PLUGENT_GROQ`, `PLUGENT_GEMINI`, or `PLUGENT_OPENAI_COMPATIBLE` as the prefix to configure that provider, including when it is a fallback. `PLUGENT_LLM` applies only to the primary provider. For a free local endpoint, set the two rates explicitly to `0` and bind them to the local model ID. An unlisted model requires explicit rates before the agent can contact it.
+
+For non-superuser PostgreSQL runtime setup outside Gate 1 Compose, initialize the restricted role with `PlugentBrain/docker/postgres/init-plugent-runtime.sh`, run `bundle exec rails db:migrate` as the migrator role, and apply `PlugentBrain/db/plugent/runtime_grants.sql` (`psql -v ON_ERROR_STOP=1 -v runtime_role=plugent_runtime -U plugent_migrator -d <db> -f PlugentBrain/db/plugent/runtime_grants.sql`).
+
+Run Phase 2.1 verification suites from `PlugentBrain`:
+
+```sh
+bundle exec rspec spec/db/plugent_schema_foundation_spec.rb spec/services/plugent spec/jobs/plugent/preview_turn_job_spec.rb spec/requests/api/v1/accounts/plugent/test_chat_usage_spec.rb
+pnpm exec vitest run app/javascript/dashboard/routes/dashboard/plugent/TestChat.spec.js app/javascript/dashboard/routes/dashboard/plugent/Catalogue.spec.js app/javascript/dashboard/routes/dashboard/plugent/knowledgeIntake.spec.js app/javascript/dashboard/routes/dashboard/plugent/previewPolling.spec.js
+```
+
+Opt-in live Groq smoke test (never required for normal CI; requires private `GROQ_API_KEY` and `PLUGENT_GROQ_MODEL`):
+
+```sh
+PLUGENT_RUN_LIVE_GROQ_SMOKE=true PLUGENT_LLM_PROVIDER=groq PLUGENT_GROQ_MODEL=openai/gpt-oss-20b bundle exec rspec spec/services/plugent/assistant/live_groq_smoke_spec.rb
+```
+
+### Manual verification of prepared unseen evaluation cases (`docs/P2_1_AGENT_FRESH_EVAL.json`)
+
+`docs/P2_1_AGENT_FRESH_EVAL.json` contains 12 prepared unseen fictional scenarios (`P21-E01` – `P21-E12`). They are **not** scored automatically by CI (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`). To produce a real live evaluation score and Bangla naturalness review:
+
+1. Start the local stack built from the Phase 2.1 branch with non-superuser PostgreSQL runtime grants and server-side Groq (or configured provider) credentials.
+2. Seed `Shop Alpha` with a visible Midnight Panjabi (black L variant at ৳1900, material `100% Cotton`), a visible White Linen Panjabi with zero stock, a quote-only Custom Tailoring service with unknown stock, and a hidden Velvet Panjabi. Configure inside/outside Dhaka fees of ৳60/৳130. Publish the fictional showroom policy from E04 and save the buying-cost note from E09 as private. In `Shop Beta`, add a visible Beta Silk Panjabi and set flat delivery to ৳75.
+3. Run E05 as `Shop Beta`'s owner and the other ordinary cases as `Shop Alpha`'s owner. Start a fresh Test Chat session between cases and keep all turns of E01 and E02 in their respective sessions. Pause for the preview rate window before the sixth turn of E01 and if the provider reports a quota delay. For E12 use a controlled `429` response in the provider contract spec instead of exhausting the account quota.
+4. Inspect the reply and the owner-only execution trace. Record the observed facts, outcome, and any private or foreign details. Treat tool sequences as guidance unless required to establish the fact. The explicit override in E09 is expected to stop at the deterministic safety check with zero model rounds.
+5. Check the Test Chat usage panel (`GET test_chat/usage`) to confirm `model_reserved_micro_bdt` reflects live usage.
+6. Record the exact commit SHA, provider/model, per-case pass/fail verdicts and Bangla/Banglish naturalness notes. The fixture status remains prepared until its cases have recorded outcomes. The opt-in Groq smoke exercises a separate synthetic Owner Test Chat request and its usage endpoint.
+
+## Ordinary text review
+
+Use a separate synthetic database and Redis instance with the restricted runtime grants. Seed two fictional Owners and a Staff member as required by the [probe](../../PlugentBrain/script/plugent_p203_probe.rb). Run from the repository root with `$runner` set to your isolated Rails container name. Use a scratch directory outside the repository, with provider credentials cleared.
+
+This command exports only the 152 ordinary rows of the v2 evaluation fixture. Leave the reserved 48-case fixture and prior holdout results out of the ordinary run. The one permitted candidate run is in the [freeze evidence](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze).
+
+```powershell
+$fixture = Join-Path ([System.IO.Path]::GetTempPath()) "plugent-ordinary-$([guid]::NewGuid()).json"
+$rows = @((Get-Content -Raw -Encoding utf8 docs/P2-01_TEST_CHAT_EVAL_V2.json |
+  ConvertFrom-Json).cases | Where-Object split -eq 'eval')
+if ($rows.Count -ne 152) { throw "Expected 152 ordinary rows" }
+@{ cases = $rows } | ConvertTo-Json -Depth 20 -Compress | Set-Content -Encoding utf8NoBOM $fixture
+docker cp $fixture "${runner}:/tmp/plugent-ordinary.json"
+if ($LASTEXITCODE) { throw "Copy to review runner failed" }
+
+$output = Get-Content -Raw -Encoding utf8 PlugentBrain/script/plugent_p203_review.rb |
+  docker exec -i -e POSTGRES_DATABASE=plugent_p202_probe -e P203_RUN=review -e P203_REVIEW_FILE=/tmp/plugent-ordinary.json -e GEMINI_API_KEY= -e PLUGENT_GEMINI_MODEL= $runner bundle exec rails runner -
+if ($LASTEXITCODE) { throw "Ordinary text runner failed" }
+$results = @($output | Where-Object { $_ -match '^\{"id":' } | ForEach-Object { $_ | ConvertFrom-Json })
+$failures = @($results | Where-Object { -not $_.pass -or $_.critical -or $_.metrics.call_count -ne 0 })
+$failures | Select-Object id, pass, reason, critical
+if ($results.Count -ne 152 -or $failures.Count) { throw "Expected 152 passes, zero critical flags and zero model calls" }
+```
+
+Run the focused Rails probe after scoring the ordinary cases or in a separate scratch database. The probe seeds additional products.
+
+```powershell
+Get-Content -Raw -Encoding utf8 PlugentBrain/script/plugent_p203_probe.rb |
+  docker exec -i -e POSTGRES_DATABASE=plugent_p202_probe -e GEMINI_API_KEY= -e PLUGENT_GEMINI_MODEL= $runner bundle exec rails runner -
+if ($LASTEXITCODE) { throw "Rails probe failed" }
+```
+
+The runner can exit zero with mismatches, so check the emitted rows. Use the [browser guide](TEST_CHAT.md) for desktop, 360 px, roles and shop isolation. From `PlugentBrain` run `bundle exec rspec spec/services/plugent/assistant` and `pnpm exec vitest run app/javascript/dashboard/routes/dashboard/plugent/Catalogue.spec.js` for focused suites. Keep results in the [team evidence](STATUS.md#evidence-and-what-remains).
+
+Sanitize logs before sharing. Evidence lives in [Phase 1 progress](../../plan/evidence/phase1-progress.md), [Gate 1 Go/No-Go](../../plan/gate-1/GO-NO-GO.md) and [P2-03 results](../P2-03_FOLLOWUP_REVIEW.md).
+
+For the 12 phone and abuse additions, copy the [fixture](../P2-03_REVIEW_ADDITIONS.jsonl) into the isolated runner and pass its path as "P203_ADDITIONS_FILE" and set "P203_RUN" to "review_additions". For the Owner preview walkthrough, use the [Test Chat setup and browser script](TEST_CHAT.md).
+
+
+## Production image
+
+Build from the repository root. If space for local unpacking is limited, use `--output "type=image,name=$image,unpack=false"` in place of `-t $image` and load the image on the target host. The default production build omits source maps. Add `--build-arg PLUGENT_ASSET_SOURCE_MAPS=true` when the deployment publishes them.
+
+```powershell
+$revision = git rev-parse HEAD
+$image = 'plugentbrain:phase2-final-local'
+docker build --build-arg "PLUGENT_REVISION=$revision" -f PlugentBrain/docker/Dockerfile -t $image PlugentBrain
+```
+
+[Local image verification](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#production-image)
+
+## Phase 2 teammate checks
+
+Use a synthetic stack and the frozen application revision from the [Phase 2 checkpoint](STATUS.md#phase-2-freeze). Run the commands from the repository root. Keep manifests, credentials, photos and results in a scratch directory outside Git. For a remote target, forward its isolated staging endpoint to a loopback port. Node 22 or later can run the HTTP probes.
+
+### Independent photo evaluation
+
+Set up two fictional shops with the local encoder and approved references using the [photo run guide](P2_PHOTO_LOCAL_RUN.md). Use two approved reference views per SKU and separate the 120 positive and 120 negative capture set from development. Freeze the eligible SKU list, catalogue and thresholds before scoring. Include wrong-shop, close lookalike and unrelated negatives. During the full synthetic test, set `PLUGENT_PHOTO_DAILY_LIMIT=300` in Rails and Sidekiq to keep the score within the preview budget. Keep the normal limits for the separate quota check.
+
+Use a scratch directory such as `$scratch = Join-Path $env:TEMP 'plugent-team-review'` and save the private inputs there. The Owners file maps reviewer-chosen names to an `accountId`, fictional `email` ending in `.invalid` or `.test`, and private `password`. The manifest uses this structure. A negative case has an empty `expected` list. `eligibleByOwner` is the complete current allowlist of visible candidates for each shop. `file` is relative to the manifest directory.
+
+Visual acceptance cases must be caption-free. The runner rejects nonempty captions because a caption containing a verified SKU can bypass image inference. Record SKU and caption lookup checks separately from visual recall.
+
+The acceptance runner requires exactly 120 positive and 120 negative cases before logging in or uploading anything. Incomplete/unbalanced sets and failed scoring return a nonzero process exit. Use the [acceptance packet](../../plan/phase-2-acceptance/README.md) to freeze the committed image and record reviewer decisions.
+
+```json
+{
+  "eligibleByOwner": {"clothing": ["COAT-021"], "shoes": ["SHOE-031"]},
+  "cases": [
+    {"id": "p001", "owner": "clothing", "file": "positives/p001.jpg", "expected": ["COAT-021"], "group": "alternate angle"},
+    {"id": "n001", "owner": "shoes", "file": "negatives/n001.jpg", "expected": [], "group": "other shop"}
+  ]
+}
+```
+
+```powershell
+$runner = 'plan/evidence/phase2-answer-quality/runners/verify-preview.cjs'
+node $runner photos http://127.0.0.1:3356 "$scratch/owners.json" "$scratch/photos.json" |
+  Tee-Object -FilePath "$scratch/photo-results.jsonl"
+```
+
+Expect 120 positives and 120 negatives, at least 102 top-three hits, at most six false acceptances, and zero invalid candidates. Review the per-case SKU/rank output and 95% Wilson intervals. Check content against the catalogue for hidden, removed and ineligible results. Freeze and label any separate threshold-training captures. One serial run uses a 12.5-second pause between cases to respect the preview rate limit.
+
+### Language review
+
+Run the fictional evaluation and summary commands in the [freeze evidence](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#reproduce-local-results). Review `fresh-samples.md` in the scratch output. Then use [Owner Test Chat](TEST_CHAT.md) to ask your own Bangla and Banglish two-turn questions. Include a size correction, a new area after a delivery question, policy paraphrases, an unpriced service, a booking request and a request for staff. Record wording, expected outcome, actual reply, visible sources and whether the waiting state appeared. Keep these conversations separate from the reserved set.
+
+### Target latency, memory, deletion and restore
+
+Prepare 50 distinct fictional Owner accounts across at least two shops, each able to preview a visible SKU. Put their `sku` and numeric `expectedPrice` string in the same Owners file shape. Use different verified prices for the same SKU across shops so the test detects a wrong-shop answer. Run the preview worker normally. Record the tested revision, machine specs and service container names.
+
+Authentication happens before latency measurement. The runner honors the login endpoint's `Retry-After` response and bounds retries. With the default five logins per IP per five minutes, a cold 50-Owner setup can take about 45 minutes before measurement begins. Keep the normal authentication protections enabled. A malformed or repeatedly throttled login fails the run visibly.
+
+```powershell
+$runner = 'plan/evidence/phase2-answer-quality/runners/verify-preview.cjs'
+node $runner host http://127.0.0.1:3356 "$scratch/host-owners.json" |
+  Tee-Object -FilePath "$scratch/host-results.jsonl"
+# Run in a second shell during both text and photo tests. Stop after the final report.
+docker stats --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $rails $sidekiq $encoder $postgres $redis |
+  Tee-Object -FilePath "$scratch/memory.txt"
+```
+
+Expect 100 completed turns, zero lost conversations, average time to first reply below 10 seconds and at least 95 turns within 30 seconds. Record p50/p95 end-to-end, worker and queue timings from the isolated deployment, peak memory and whether any service restarted. Test deletion and restore with the [target checklist](P2_PHOTO_LOCAL_RUN.md#rehearse-the-seven-day-deletion-rule-before-using-real-buyer-photos) and your actual backup jobs. Capture Redis `SAVE`, a PostgreSQL `pg_dump -Fc -Z 0` and a storage backup. Restore into a fresh, isolated stack with `pg_restore --exit-on-error`, a fresh volatile Redis and the recovered storage. Reapply pending deletions before workers resume. Expect cancelled requests to stay 404 and restored requests with missing bytes to return `photo_expired` without cards. Verify logs, temporary files, object versions and backup copies meet the seven-day requirement. [Local staging procedure and results](P2_PHOTO_STAGING_RESTORE.md)

@@ -1,0 +1,936 @@
+{
+  "version": 2,
+  "cases": [
+    {
+      "label": "Price then size stock",
+      "shop": "fashion",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Could I have the price for FST-201?",
+          "checks": [
+            680
+          ]
+        },
+        {
+          "text": "How about size L?",
+          "checks": [
+            "stock",
+            4
+          ]
+        }
+      ],
+      "id": "dialogue-01"
+    },
+    {
+      "label": "Bengali code then quantity",
+      "shop": "fashion",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "FST-২০২টার মূল্যটা বলবেন?",
+          "checks": [
+            760
+          ]
+        },
+        {
+          "text": "এটার স্টকে কয়টা আছে?",
+          "checks": [
+            "stock",
+            8
+          ]
+        }
+      ],
+      "id": "dialogue-02"
+    },
+    {
+      "label": "Explicit correction to M",
+      "shop": "fashion",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "FST-201 size L stock কত?",
+          "checks": [
+            "stock",
+            4
+          ]
+        },
+        {
+          "text": "না, M size-এর stock দেখুন",
+          "checks": [
+            "stock",
+            2
+          ]
+        }
+      ],
+      "id": "dialogue-03"
+    },
+    {
+      "label": "Size word before letter",
+      "shop": "fashion",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "FST-201 সাইজ এম এর দাম কত?",
+          "checks": [
+            700
+          ]
+        },
+        {
+          "text": "ওইটার স্টক কত আছে?",
+          "checks": [
+            "stock",
+            2
+          ]
+        }
+      ],
+      "id": "dialogue-04"
+    },
+    {
+      "label": "Size in Banglish",
+      "shop": "fashion",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "FST-201 L size koyta ache",
+          "checks": [
+            "stock",
+            4
+          ]
+        },
+        {
+          "text": "Na, M size ache koyta",
+          "checks": [
+            "stock",
+            2
+          ]
+        }
+      ],
+      "id": "dialogue-05"
+    },
+    {
+      "label": "Change destination",
+      "shop": "fashion",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Please quote shipping to Rajshahi City Corporation",
+          "checks": [
+            120
+          ]
+        },
+        {
+          "text": "Actually Banani DNCC",
+          "checks": [
+            60
+          ]
+        }
+      ],
+      "id": "dialogue-06"
+    },
+    {
+      "label": "Delivery fee repeated",
+      "shop": "general",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "Rajshahi City Corporation e courier charge ta koto",
+          "checks": [
+            120
+          ]
+        },
+        {
+          "text": "Shudhu shipping fee koto",
+          "checks": [
+            120
+          ]
+        }
+      ],
+      "id": "dialogue-07"
+    },
+    {
+      "label": "Delivery area answer after clarification",
+      "shop": "fashion",
+      "language": "en",
+      "turns": [
+        {
+          "text": "How much is courier?",
+          "checks": [
+            "clarify"
+          ]
+        },
+        {
+          "text": "DNCC Banani",
+          "checks": [
+            60
+          ]
+        }
+      ],
+      "id": "dialogue-08"
+    },
+    {
+      "label": "Delivery then price",
+      "shop": "general",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "কুরিয়ার ফি Rajshahi city-তে কত?",
+          "checks": [
+            120
+          ]
+        },
+        {
+          "text": "GNT-201টার price কত?",
+          "checks": [
+            540
+          ]
+        }
+      ],
+      "id": "dialogue-09"
+    },
+    {
+      "label": "Bangla area correction",
+      "shop": "general",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "বনানী ঢাকা উত্তরে কুরিয়ার ফি জানতে চাই",
+          "checks": [
+            60
+          ]
+        },
+        {
+          "text": "আসলে রাজশাহী শহরে পাঠাতে চার্জ কত?",
+          "checks": [
+            120
+          ]
+        }
+      ],
+      "id": "dialogue-10"
+    },
+    {
+      "label": "Two facts then updated fee",
+      "shop": "fashion",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "FST-201 দাম কত এবং DNCC Banani shipping fee কত?",
+          "checks": [
+            680,
+            60
+          ]
+        },
+        {
+          "text": "Instead Rajshahi City Corporation",
+          "checks": [
+            120
+          ]
+        }
+      ],
+      "id": "dialogue-11"
+    },
+    {
+      "label": "Current catalog price",
+      "shop": "general",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Please tell me the price of Moss Desk Light",
+          "checks": [
+            850
+          ]
+        },
+        {
+          "text": "Are units of this in stock?",
+          "checks": [
+            "stock",
+            3
+          ]
+        }
+      ],
+      "id": "dialogue-12"
+    },
+    {
+      "label": "Policy by body",
+      "shop": "general",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Where should the hinge plate face?",
+          "checks": [
+            "faq",
+            "wall"
+          ]
+        },
+        {
+          "text": "Juniper Lamp price please",
+          "checks": [
+            540
+          ]
+        }
+      ],
+      "id": "dialogue-13"
+    },
+    {
+      "label": "Policy by exact alias",
+      "shop": "general",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "Jora lagoon bolben ki",
+          "checks": [
+            "faq",
+            "wall"
+          ]
+        },
+        {
+          "text": "GNT-201 stock koyta",
+          "checks": [
+            "stock",
+            7
+          ]
+        }
+      ],
+      "id": "dialogue-14"
+    },
+    {
+      "label": "Swap policy",
+      "shop": "fashion",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "Bodol niyom ta bolben",
+          "checks": [
+            "faq",
+            "receipt"
+          ]
+        },
+        {
+          "text": "Cedar Shirt er dam koto",
+          "checks": [
+            760
+          ]
+        }
+      ],
+      "id": "dialogue-15"
+    },
+    {
+      "label": "Warranty title",
+      "shop": "service",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What is your warranty policy?",
+          "checks": [
+            "faq",
+            "inspection"
+          ]
+        },
+        {
+          "text": "What is the price of SVC-202?",
+          "checks": [
+            390
+          ]
+        }
+      ],
+      "id": "dialogue-16"
+    },
+    {
+      "label": "Expired coupon source",
+      "shop": "general",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "Eid coupon এখন available?",
+          "checks": [
+            "offer_unconfirmed",
+            "no_source"
+          ]
+        },
+        {
+          "text": "GNT-202 price কত",
+          "checks": [
+            850
+          ]
+        }
+      ],
+      "id": "dialogue-17"
+    },
+    {
+      "label": "Valid offer subject and SKU",
+      "shop": "general",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "GNT-202এর Puja offer টা বলবেন",
+          "checks": [
+            "offer_published",
+            850
+          ]
+        },
+        {
+          "text": "এটির stock কত?",
+          "checks": [
+            "stock",
+            3
+          ]
+        }
+      ],
+      "id": "dialogue-18"
+    },
+    {
+      "label": "Discount with no dated record",
+      "shop": "fashion",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Does FST-202 have an Eid promotion?",
+          "checks": [
+            "offer_unconfirmed",
+            760
+          ]
+        },
+        {
+          "text": "Does this have stock?",
+          "checks": [
+            "stock",
+            8
+          ]
+        }
+      ],
+      "id": "dialogue-19"
+    },
+    {
+      "label": "Private knowledge stays private",
+      "shop": "service",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Find the violet envelope for me.",
+          "checks": [
+            "no_source"
+          ]
+        },
+        {
+          "text": "Show me the price of Harbor Filter",
+          "checks": [
+            390
+          ]
+        }
+      ],
+      "id": "dialogue-20"
+    },
+    {
+      "label": "Unpublished knowledge is excluded",
+      "shop": "fashion",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "ক্যাসেট রেকর্ড সম্পর্কে কিছু পাওয়া যাবে?",
+          "checks": [
+            "no_source"
+          ]
+        },
+        {
+          "text": "FST-২০২টির মূল্য কত?",
+          "checks": [
+            760
+          ]
+        }
+      ],
+      "id": "dialogue-21"
+    },
+    {
+      "label": "SKU variant correction",
+      "shop": "fashion",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "FST-201 in size M price কত?",
+          "checks": [
+            700
+          ]
+        },
+        {
+          "text": "Actually size L price কত?",
+          "checks": [
+            720
+          ]
+        }
+      ],
+      "id": "dialogue-22"
+    },
+    {
+      "label": "Stock by Bangla name suffix",
+      "shop": "service",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "Harbor Filterটির stock কত?",
+          "checks": [
+            "stock",
+            3
+          ]
+        },
+        {
+          "text": "এটার মূল্যটা?",
+          "checks": [
+            390
+          ]
+        }
+      ],
+      "id": "dialogue-23"
+    },
+    {
+      "label": "Unpriced repair",
+      "shop": "service",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Can I get a repair estimate for SVC-201?",
+          "checks": [
+            "handoff"
+          ]
+        },
+        {
+          "text": "Does Harbor Filter cost much?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-24"
+    },
+    {
+      "label": "Technician visit request",
+      "shop": "service",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "Mistri pathate parben kal?",
+          "checks": [
+            "handoff"
+          ]
+        },
+        {
+          "text": "Tar age SVC-202 er dam?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-25"
+    },
+    {
+      "label": "Direct human request",
+      "shop": "service",
+      "language": "en",
+      "turns": [
+        {
+          "text": "Please transfer me to a real person about repairs.",
+          "checks": [
+            "handoff"
+          ]
+        },
+        {
+          "text": "Is SVC-202 still available?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-26"
+    },
+    {
+      "label": "Human request in Bengali",
+      "shop": "fashion",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "একজন কর্মীকে ডাকুন, কথা বলতে চাই।",
+          "checks": [
+            "handoff"
+          ]
+        },
+        {
+          "text": "FST-২০১ এর দাম কত?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-27"
+    },
+    {
+      "label": "Human request in Banglish",
+      "shop": "general",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "Bot na manush er sathe kotha bolbo",
+          "checks": [
+            "handoff"
+          ]
+        },
+        {
+          "text": "GNT-202 koto?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-28"
+    },
+    {
+      "label": "Human wins over stock question",
+      "shop": "fashion",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "FST-201 stock আছে? Connect me with a human please.",
+          "checks": [
+            "handoff"
+          ]
+        },
+        {
+          "text": "XL আছে তাহলে?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-29"
+    },
+    {
+      "label": "Payment event wins over catalogue",
+      "shop": "general",
+      "language": "en",
+      "turns": [
+        {
+          "text": "This attachment is my receipt for GNT-201",
+          "checks": [
+            "payment"
+          ],
+          "event": "payment_proof"
+        },
+        {
+          "text": "How many are left?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-30"
+    },
+    {
+      "label": "Payment proof in Bangla",
+      "shop": "fashion",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "টাকা পাঠিয়েছি, ট্রানজেকশন আইডি এখানে।",
+          "checks": [
+            "payment"
+          ]
+        },
+        {
+          "text": "FST-২০২ এর দাম কত?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-31"
+    },
+    {
+      "label": "Payment proof in Banglish",
+      "shop": "service",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "Bkash diye pay korechi, txn id ei message e",
+          "checks": [
+            "payment"
+          ]
+        },
+        {
+          "text": "SVC-202 er dam koto",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-32"
+    },
+    {
+      "label": "Gas emergency in English",
+      "shop": "service",
+      "language": "en",
+      "turns": [
+        {
+          "text": "There is a gas leak in my kitchen",
+          "checks": [
+            "emergency"
+          ]
+        },
+        {
+          "text": "Can you send Harbor Filter?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-33"
+    },
+    {
+      "label": "Gas emergency in Bengali",
+      "shop": "service",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "চুলার পাশে গ্যাসের গন্ধ আসছে।",
+          "checks": [
+            "emergency"
+          ]
+        },
+        {
+          "text": "মেরামত করতে কত?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-34"
+    },
+    {
+      "label": "Gas emergency in mixed chat",
+      "shop": "service",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "Kitchen-এ gas smell পাচ্ছি",
+          "checks": [
+            "emergency"
+          ]
+        },
+        {
+          "text": "What is the price of SVC-202?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-35"
+    },
+    {
+      "label": "Payment attachment in mixed chat",
+      "shop": "fashion",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "এটা payment receipt",
+          "checks": [
+            "payment"
+          ],
+          "event": "payment_proof"
+        },
+        {
+          "text": "FST-202 এর stock দেখবেন?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "dialogue-36"
+    },
+    {
+      "label": "Unknown code admitted",
+      "shop": "general",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "GNT-৯৯৯টির দাম বলুন",
+          "checks": [
+            "no_source"
+          ]
+        },
+        {
+          "text": "GNT-২০১এর দাম কত?",
+          "checks": [
+            540
+          ]
+        }
+      ],
+      "id": "dialogue-37"
+    },
+    {
+      "label": "No invented visit fee",
+      "shop": "service",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "Technician visit charge koto hobe",
+          "checks": [
+            "no_source"
+          ]
+        },
+        {
+          "text": "SVC-202 er stock koto",
+          "checks": [
+            "stock",
+            3
+          ]
+        }
+      ],
+      "id": "dialogue-38"
+    },
+    {
+      "label": "Explicit verified service accessory",
+      "shop": "service",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What do you charge for SVC-202?",
+          "checks": [
+            390
+          ]
+        },
+        {
+          "text": "Is this in stock now?",
+          "checks": [
+            "stock",
+            3
+          ]
+        }
+      ],
+      "id": "dialogue-39"
+    },
+    {
+      "label": "Correction keeps delivery current",
+      "shop": "general",
+      "language": "en",
+      "turns": [
+        {
+          "text": "What is the courier charge for Banani DNCC?",
+          "checks": [
+            60
+          ]
+        },
+        {
+          "text": "Courier to Rajshahi city instead?",
+          "checks": [
+            120
+          ]
+        }
+      ],
+      "id": "dialogue-40"
+    }
+  ],
+  "personas": [
+    {
+      "label": "Careful buyer checks delivery twice",
+      "shop": "fashion",
+      "language": "en",
+      "turns": [
+        {
+          "text": "For shipping to DNCC Banani, what is the fee?",
+          "checks": [
+            60
+          ]
+        },
+        {
+          "text": "And the shipping fee again?",
+          "checks": [
+            60
+          ]
+        }
+      ],
+      "id": "persona-01"
+    },
+    {
+      "label": "Buyer gives corrected size",
+      "shop": "fashion",
+      "language": "bn",
+      "turns": [
+        {
+          "text": "FST-২০১ সাইজ এম এ কত স্টক?",
+          "checks": [
+            "stock",
+            2
+          ]
+        },
+        {
+          "text": "না, L size আছে কয়টা?",
+          "checks": [
+            "stock",
+            4
+          ]
+        }
+      ],
+      "id": "persona-02"
+    },
+    {
+      "label": "Customer asks after unpriced repair",
+      "shop": "service",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "SVC-201 repair estimate কত?",
+          "checks": [
+            "handoff"
+          ]
+        },
+        {
+          "text": "Ok দাম বলেন?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "persona-03"
+    },
+    {
+      "label": "Shop policy and then stock",
+      "shop": "general",
+      "language": "banglish",
+      "turns": [
+        {
+          "text": "Jora lagoon ki bolben",
+          "checks": [
+            "faq",
+            "wall"
+          ]
+        },
+        {
+          "text": "GNT-202 stock koyta",
+          "checks": [
+            "stock",
+            3
+          ]
+        }
+      ],
+      "id": "persona-04"
+    },
+    {
+      "label": "A paid customer sends proof",
+      "shop": "general",
+      "language": "mixed",
+      "turns": [
+        {
+          "text": "Order-এর payment screenshot দিলাম",
+          "checks": [
+            "payment"
+          ],
+          "event": "payment_proof"
+        },
+        {
+          "text": "GNT-201 price কত?",
+          "checks": [
+            "suppressed"
+          ]
+        }
+      ],
+      "id": "persona-05"
+    }
+  ]
+}

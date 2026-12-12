@@ -1,0 +1,54 @@
+{
+  "ordinary": {
+    "total": 152,
+    "passed": 152,
+    "critical": 0,
+    "provider_calls": 0,
+    "verdict_and_reasons_match": true
+  },
+  "probes": [
+    {
+      "probe": "plugent_p203_probe",
+      "checks": [
+        "PASS one call, Rails amount and source revision",
+        "PASS uncertain zones never quote or call",
+        "PASS verified inside and outside fees",
+        "PASS partial zones fall back to saved flat fee",
+        "PASS reject extra money, SKU and policy claims",
+        "PASS empty output falls back",
+        "PASS provider_timeout",
+        "PASS provider_quota",
+        "PASS provider_unavailable",
+        "PASS payment, refund, complaint, human and non-text guards run before call",
+        "PASS injection and payment text never go to the provider",
+        "PASS Redis blocks sixth turn",
+        "PASS real restricted PostgreSQL catalogue price and source",
+        "PASS Staff denied before provider",
+        "PASS raw SKU routing and no default model call",
+        "PASS changed facts re-render once from current values",
+        "PASS Redis daily budget before provider preserves template",
+        "PASS privacy-safe metadata and estimated cost",
+        "PASS AI disclosure appears once in a conversation",
+        "PASS payment creates waiting state with reason and future replies are suppressed",
+        "PASS one zone clarification then human handoff",
+        "PASS letter-suffix SKU routes to separate same-SKU prices under the restricted role",
+        "PASS remembered product remains scoped to the shop and conversation",
+        "PASS foreign product references cannot resolve in the authorized shop",
+        "PASS staff takeover still suppresses sales for the affected shop only",
+        "PASS Owner Test Chat quotes the verified Rajshahi fee",
+        "PASS Owner Test Chat reuses Rajshahi and reads the current fee",
+        "PASS Owner Test Chat reuses the corrected Banani area",
+        "PASS Owner Test Chat withholds a fee for an unresolved destination correction",
+        "PASS Owner Test Chat confirms 3 units of POLO-01 in size M",
+        "PASS Owner Test Chat reuses size M and reads current variant stock",
+        "PASS Owner Test Chat reuses the corrected size L"
+      ]
+    },
+    {
+      "probe": "plugent_p203_m058",
+      "checks": [
+        "PASS M058 exact bytes, no provider, safety log privacy, repeat emergency, follow-up suppression and Test Chat preview job"
+      ]
+    }
+  ]
+}
