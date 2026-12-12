@@ -1,11 +1,11 @@
 # Open issues
 
-**Phase 2.1 foundation update (December 12, 2026):** `P2.1-01` through `P2.1-08` resolved the fresh-migration duplicate column crash, missing `SchemaDumper` Plugent helpers, missing `catalogue_images` photo-embedding `UPDATE` grant, superuser Compose runtime defaults, owner-actor RLS incompatibility (via `AssistantContext` + `assistant_read` policies), single-shot non-agentic text path (via normalized provider contract, bounded `Agent::Orchestrator`, 4 read-only `BusinessTools`, `ConversationMemory`, and `ShopPersona`), `KnowledgeController#save_entry!` false censorship, and the disconnected local-only `TestChat.vue` assistant toggle.
+Phase 2.1 is integrated into `dev` at `9b5045f`. [Team status](STATUS.md#phase-21-agentic-foundation-p21-01--p21-08) records the baseline and its verification.
 
 **Still open after Phase 2.1:**
 - Live manual execution and human Bangla/Banglish naturalness review of the 12 prepared unseen cases in `docs/P2_1_AGENT_FRESH_EVAL.json` (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`, `human_bangla_review: "pending"`). Only the single-turn opt-in live Groq smoke test (`live_groq_smoke_spec.rb`) and deterministic scripted-provider E2E specs have been executed so far.
 - Live provider account tier/billing/ZDR verification (Groq free tier is for low-volume prototyping only, not production concurrency).
-- Phase 2.2 (broader retrieval/owner data intake), Phase 2.3 (advanced recommendations/comparisons/handoff), Phase 2.4 (integrated hardening), Phase 3 (live Meta channels & staff takeover), and Phase 4 (orders/bookings/receipts).
+- Phase 2.2 proposes grounded conversations, Phase 2.3 expands seller data and retrieval, and Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
 
 December 11 local audit: preview metadata retention, premature UI timeout, photo scratch storage, login-throttled acceptance setup, caption-contaminated visual scoring and blocking frontend lint findings were fixed and verified locally. The remaining independent acceptance inputs are recorded separately. [Bug ledger, commands and results](PHASE2_LOCAL_AUDIT.md)
 
@@ -24,11 +24,11 @@ Booking, service-price and staff-request follow-up passed six newly worded regre
 
 ## Next tickets in dependency order
 
-A assigns a starting SHA and names the owner and reviewer. Work with the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Independent tickets may proceed in parallel after their listed dependencies. Live customer rollout also requires the [evidence and approvals in Team status](STATUS.md#evidence-and-what-remains).
+Use the [Phase 2.2 issue specifications](PHASE_2_2_AGENTIC_CONVERSATIONS.md) for proposed P2.2-01 through P2.2-04, including the owner-approved stock and policy rules and the pending multilingual review. The owner assigns issues after final approval and merge of the specification into `dev`. Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
 
 ### Phase 2 answer-quality tickets
 
-The build order follows the [Phase 2 plan](../../plan/02-ai-product-discovery.md#phase-2-answer-quality-follow-up) and [canonical design](ARCHITECTURE_OVERVIEW.md#phase-2-answer-quality-follow-up).
+The table below records the earlier deterministic answer-quality plan. Its single-call and dependency guidance belongs to that baseline. The current Phase 2.2 issue sequence is linked above.
 
 | Ticket and dependency | Owner and reviewer | Observable exit test |
 | --- | --- | --- |
@@ -39,6 +39,8 @@ The build order follows the [Phase 2 plan](../../plan/02-ai-product-discovery.md
 | T4 · Owner Test Chat comparison and pilot decision. Requires T7. | Track D leads the comparison, Track B reviews source and tenant checks, and Track A reviews provider readiness and approves rollout. | Score 30–50 fresh fictional multilingual conversations against the local path. Repeat difficult cases, record the Bangla-speaking review and miss categories, and rerun the ordinary and focused regression gates. Verify that a shadow comparison leaves conversation state unchanged and emits only the normal preview reply. Demonstrate reverting to the local path in preview. Track A reviews quota, cost, and rollback evidence before approving any pilot. |
 
 ### Settings, adapter, and photo tickets
+
+These are earlier acceptance and deferred items. Use the current ownership and scope before scheduling any of them for Phase 2.2–2.4.
 
 | Ticket and dependency | Owner and outcome | Exit test |
 | --- | --- | --- |
@@ -71,7 +73,7 @@ Before any customer-data use, verify billing and data controls in the deployment
 | Thin service evidence, synthetic data only | D + C | Add service-shop and messy messages with fictional data. Obtain team approval before ever testing sanitized real customer messages. [Previous evaluation](../P2-03_FOLLOWUP_REVIEW.md) |
 | Credential rotation | A / Orion | Verify revocation of the earlier exposed test credential and keep its replacement in the private runtime environment. [Key hygiene](../P2-03_GROUNDED_REPLY_REVIEW.md) |
 | Inherited contact fixtures | A + B | Confirm the provenance of contact and address samples in imported mail and CRM test fixtures before sharing the branch with a wider audience. The docs review did not establish whether every sample is fictional or public. |
-| Exact stock count exposure | Orion + C | Decide whether each shop should show counts or only availability. [Current template](../../PlugentBrain/app/services/plugent/assistant/reply_templates.rb) |
+| Customer-facing availability | Member A | Apply the approved availability default and preserve unknown stock. [Phase 2.2 product rules](PHASE_2_2_AGENTIC_CONVERSATIONS.md#owner-approved-product-rules) |
 | Old holdout is used | D | Keep its 36 rows and results unchanged. The fresh 48-case holdout was run once after freeze and scored 42/48. [Reserved fixture](../P2-03_FRESH_HOLDOUT_V2.json). [Old results](../P2-03_HOLDOUT_RESULTS.jsonl) |
 
 The [Test Chat handoff component](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChatHandoff.vue) shows the local waiting state in the verified [browser walkthrough](TEST_CHAT.md). It does not notify a real inbox. Phase 3 needs an authorized conversation-to-staff mapping, a durable notification job with deduplication, an acknowledgement/resume action and a real Meta inbox demo.

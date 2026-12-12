@@ -1,6 +1,6 @@
 # Plugent architecture
 
-Use this as the team’s architecture reference. The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) defines requirements. [Team status](STATUS.md) records what has been verified, and [open issues](OPEN_ISSUES.md#next-tickets-in-dependency-order) orders implementation. The T1 Interpreter seam has local Track D sign-off. The follow-up sections define the next work. [T1 sign-off](STATUS.md#phase-2-t1-sign-off)
+Use this page for the current architecture and shared boundaries. [Team status](STATUS.md) records verification, the [runbook](HOW_TO_RUN.md) gives operating commands, and [open issues](OPEN_ISSUES.md#next-tickets-in-dependency-order) points to the [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md). The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) is a draft product reference. Verify implementation against the merged source.
 
 ## Modular monolith
 
@@ -8,13 +8,13 @@ Keep one Rails application with the existing Vue workspace, PostgreSQL, and Side
 
 | Boundary | Responsibility |
 | --- | --- |
-| Channel adapter | Translate native inbox events into scoped turns. Verify channel and conversation binding and deduplicate events. Own message rendering, retries, and sending. Owner Test Chat uses a separate preview sink. |
-| Assistant | Apply safety, handoff, and usage checks. Interpret messages, call approved read actions, and compose a reply from verified facts. Recheck handoff and feature settings before publishing a result. |
-| Catalogue and business data | Own account-scoped products, variants, stock, photos, aliases, active FAQ entries, and delivery settings. Return current values with source revisions under ShopContext and PostgreSQL row-level security. |
-| Orders and bookings | Own quotes, availability and stock checks, confirmation, writes, cancellation, and receipts. Revalidate the versioned quote and stock or slot at commit. Use an idempotency key and transaction for each explicit confirmation. |
+| Owner preview | Authorize the dashboard owner, bind the signed preview session, queue and poll turns, and recheck policy before presentation. A future live-channel adapter will supply its own trusted identity and delivery boundary. |
+| Assistant | Apply safety and usage checks. Let the model choose approved reads and interpret their results inside a bounded loop. Phase 2.2 adds validation and rendering that ties business claims to the records actually used. |
+| Catalogue and business data | Own account-scoped products, variants, stock, photos, aliases, published knowledge, and delivery settings. Owner writes use `ShopContext`. Assistant reads use `AssistantContext` and PostgreSQL row-level security. |
+| Future transactions | Orders, bookings, payments, and courier actions are outside the current assistant surface. A future transaction workflow needs server-owned authorization, confirmation and idempotency. |
 | Encoder worker | Normalize and embed approved catalogue images and temporary query images. Return bounded numeric vectors and version metadata. Rails decides eligibility, ranking policy, card contents, and retention. |
 
-One turn flows from the channel or preview adapter through guards, interpretation, scoped retrieval, and grounded rendering. A waiting or takeover state, disabled feature, or stale turn can block the result before it reaches the customer. Preview never sends through a customer channel or commits a transaction. [Phase 2 contract](../P2-01_TEST_CHAT_CONTRACT.md) · [Channel handoff](../../plan/03-meta-inbox-handoff.md) · [Orders](../../plan/04-orders-pilot.md)
+Owner preview calls the agent for text and the existing photo-match path for photos. It uses its own result store and can simulate a waiting-for-human outcome. [Preview contract](../P2-01_TEST_CHAT_CONTRACT.md) · [Future channel handoff](../../plan/03-meta-inbox-handoff.md) · [Future orders](../../plan/04-orders-pilot.md)
 
 ## Code and shop data
 
@@ -24,15 +24,11 @@ One turn flows from the channel or preview adapter through guards, interpretatio
 | Validation of action arguments, source freshness, response limits, and eligibility for photo cards and purchases | Owner-managed capabilities, language and tone preferences, and published shop settings with revisions |
 | Provider schemas, adapters, deadlines, and fallbacks | Approved deployment choices and versioned per-shop rollout settings. Keep credentials in private runtime configuration. |
 
-Use the same catalogue and policy actions across shop types. Enable different combinations of product, variant, service, and booking capabilities through shop settings. A shop’s FAQ or uploaded content can supply facts. Its text cannot change permissions, payment rules, or what the assistant is allowed to execute.
+Use the same read tools across shop types. Published shop records can supply facts. Seller instructions, uploaded content, and customer text are inputs and cannot grant capabilities.
 
 ## Interpreter contract
 
-T1 under **P2-03** puts the deterministic rules behind `Interpreter.call(message:, context:)`, which returns an ordered list of typed actions. **P2-05a** Owner Test Chat is the preview surface, and **P2-06** is the acceptance checkpoint. Phase 3 owns live inbox delivery and staff handoff. Phase 4 owns confirmed orders and bookings. [Local T1 evidence](STATUS.md#phase-2-t1-sign-off)
-
-A message carries normalized text or caption, event type, and locale. Rails builds trusted context from the authorized conversation and shop. It carries verified product, variant and delivery-area references when available and can include a pending question and enabled capabilities. Rails reuses confirmed references until a buyer correction replaces them. Pricing, stock and fees are read again on each turn. Customer text cannot set shop identity or override trusted context.
-
-Use the deterministic path first for exact SKU, clear FAQ and fee questions, known follow-ups, and requested handoff. Actions such as `find_product`, `check_variant`, `quote_delivery`, `get_policy`, `clarify`, and `request_handoff` have typed, bounded arguments. Rails validates action names, arguments, counts, and shop and conversation scope before executing them. The contract permits approved reads and local reply handling. Text and photo previews retain local paths with provider credentials unset.
+The historical T1 path uses `Interpreter.call(message:, context:)` and `GroundedReply` for typed, deterministic reads. The current Owner Test Chat text path uses `AgentRuntime` and the model selects tools. Some interpreter language detection and safety rules are shared. The legacy text pipeline and photo behavior have separate regression coverage. [Historical T1 evidence](STATUS.md#phase-2-t1-sign-off)
 
 ## Phase 2 answer-quality follow-up
 
@@ -44,31 +40,29 @@ Owners can paste or dictate notes alongside the existing forms and import workfl
 
 Keep knowledge drafts separate from published entries. Exclude private, unpublished, expired, and wrong-shop entries before building any customer-answer context. Resolve applicable shop-wide, category, and product notes under the current shop, including explicit product exceptions. Current shop records supply price, stock, variants, and fees. Published knowledge supplies approved shop policies and explanations.
 
-Extend existing PostgreSQL title search to the body, filtered by shop and applicable category or product. Normalize Bangla and Banglish text and use shop aliases where needed. Preserve exact SKU lookup. Consider semantic search or reranking only when evaluation shows repeated misses despite a correct published entry. Reuse the “What this reply used” panel to show the sources and revisions used in the answer.
+Catalogue and knowledge tools rank bounded candidates in Rails. `SearchCatalogue` reads up to 200 candidates before ranking, and `SearchShopKnowledge` reads up to 100 published candidates before applying product/category relevance. `GetProductDetails` reads 20 variants while the owner API permits 50. Phase 2.3 should narrow candidates in PostgreSQL before applying the cap, preserve indexed exact SKU lookup, and measure recall with Bangla, Banglish, English and alias fixtures.
 
 ### Natural, grounded replies
 
-Keep the typed Interpreter and the grounded local path. A customer turn may make at most one model call. When Rails understands the request, that call may compose a reply from approved facts. When the request is unclear, the call may propose typed actions. Rails validates those actions, fetches facts, and renders the reply locally. Rails controls exact values and policy commitments in either path.
+Plugent is an agentic conversational assistant. The model can answer directly, retrieve, use several read tools, or ask for clarification. Safe, low-risk general questions, including unrelated questions and opinions, can receive natural replies without shop tools or a shop-related redirection.
 
-The model may explain trade-offs or clearly frame general advice. Shop-specific facts and commitments require an approved source. Number checks can catch altered amounts, while keyword bans can catch particular wording. Neither can verify the meaning of a promise. For example, “staff will call shortly” adds an unsupported commitment without changing a number. Validate the claim against the source and its conditions, and use a grounded local reply when the output fails validation.
+The 2.1 agent accepts final provider text and aggregates sources from the turn. In the proposed 2.2 design, Rails validates current-turn typed evidence against tenant, record identity, revision, field and value type. Rails renders authoritative seller claims from validated values. Free-form text is available for admitted general replies and cannot supply seller prices, availability, fees, discounts or commitments. Unsupported seller claims lead to clarification or fallback. Recommendations must use recorded attributes.
 
-Answer verified parts together and ask at most one useful question. Reuse confirmed details and avoid repeating the same unresolved question in unchanged context. Give safety, payment proof, refund action requests, explicit human requests, and staff takeover priority. General return-policy questions can receive a grounded answer from a published policy. Owner Test Chat previews handoff state.
+The owner-approved defaults are customer-facing availability with internal stock counts kept private, unknown stock preserved as unknown, and clarification or owner confirmation for unresolved policy conflicts. General product knowledge stays visibly separate from facts about a seller's products. Deterministic safety and escalation decisions remain in the application. [Phase 2.2 issue specifications and acceptance cases](PHASE_2_2_AGENTIC_CONVERSATIONS.md)
 
 ### Provider reliability
 
-Keep model-written replies off by default for legacy `GroundedReply` paths. For the Phase 2.1 agentic runtime (`AgentRuntime`), select the active provider and model server-side (`PLUGENT_LLM_PROVIDER` across `groq`, `gemini`, or an optional `openai_compatible` endpoint such as local Ollama). Track A verifies paid quotas, costs, and retention before pilot enablement. Bound every provider call with a deadline and circuit breaker, and return a safe fallback on `429`/`503`, timeout, or invalid output without leaking credentials. Use fictional inputs for development and evaluation.
+The legacy `model_written_replies` preference governs legacy wording and draft paths. Owner Test Chat text checks the effective assistant enable policy and the agent runtime checks provider readiness. It does not use that legacy preference as an agent switch. Provider selection, rates, credentials and limits are server-side. The owner verifies quota, billing and data controls before approving a real-data pilot. [Provider setup](HOW_TO_RUN.md#phase-21-agentic-test-chat--verification)
 
 ### Acceptance and rollout
 
-Compare the current path and candidate only in Owner Test Chat on 30–50 fresh fictional multi-turn conversations across Bangla, Banglish, English, and mixed language. Cover retail and service shops, buyer corrections, missing data, and staff requests. Repeat selected difficult model cases. Use code checks for facts, tenant scope, private or expired knowledge, and staff routing. A Bangla-speaking reviewer assesses usefulness, tone, and unnecessary clarification. Classify each miss as interpretation, missing shop data, retrieval, or wording. Record latency and model usage alongside the comparison.
-
-Keep the 152 ordinary cases and focused Rails specs as regression gates, and keep the locked and holdout sets frozen. A pilot requires a repeatable improvement on the fresh comparison, passing regression and safety checks, and recorded rollback evidence. [Build order and acceptance criteria](../../plan/02-ai-product-discovery.md#phase-2-answer-quality-follow-up) · [Implementation tickets](OPEN_ISSUES.md#phase-2-answer-quality-tickets)
+Keep historical comparison results and holdout sets tied to their respective baselines. The [2.2 acceptance issue](PHASE_2_2_AGENTIC_CONVERSATIONS.md#p22-04--verify-the-integrated-conversational-mvp) defines the synthetic Groq review and owner-approved gate. Record reviewer results separately for English, Bangla, Banglish, and mixed-language conversations. The owner approves any real-data or production rollout.
 
 ## Feature settings and provider replacement
 
-Test Chat reads the versioned shop policy before work and before presenting results. The Owner controls photo matching through `assistant_channel_overrides.test_chat.photo_matching`. Preview photos retain the existing default and still require the local encoder and volatile photo store. Set `PLUGENT_TEST_CHAT_DISABLED=true` in Rails and Sidekiq to suppress previews even when the shop policy allows them. Recreate both processes with the flag unset to restore previews. The local grounded text path works with model replies disabled.
+Test Chat reads the versioned shop policy before work and before presenting results. The Owner controls photo matching through `assistant_channel_overrides.test_chat.photo_matching`. Preview photos require the local encoder and volatile photo store. Set `PLUGENT_TEST_CHAT_DISABLED=true` in Rails and Sidekiq to suppress previews even when shop policy allows them. Recreate both processes with the flag unset to restore previews. Ordinary text agent turns return a safe provider-unconfigured fallback when no provider is available.
 
-Keep typed, versioned shop defaults for the assistant, photo matching, optional AI interpretation, and model-written replies, with explicit per-channel overrides. Effective policy combines the live-send environment switch, shop setting, channel setting, and conversation mode. An explicit disable wins. Missing, stale, or unreadable policy must not authorize live sends. Optional AI, including model-written replies, photo matching on live channels, and live sends start disabled until their acceptance checks pass. Disabling a feature leaves the corresponding local text or staff path available when authorized.
+Live-send and durable staff-takeover policy are future channel requirements. In Owner Test Chat today, the browser toggle reads the global assistant flag while the worker also checks the Test Chat override. Phase 2.4 should make effective preview policy visible and verify the disable path during work.
 
 Authorize changes through the Owner settings API, audit the revision, and resolve effective settings before work. Re-read the latest settings and conversation mode immediately before presenting a preview or sending. A queued job must not override an intervening switch-off or staff takeover. Re-enabling a feature applies to new eligible turns. An old queued result does not become eligible again.
 
@@ -96,6 +90,31 @@ Owner Test Chat text turns now run through the shared, reusable `Plugent::Assist
 - **Allowlisted read-only tools (`Tools::BusinessTools`):** `search_catalogue`, `get_product_details`, `search_shop_knowledge`, and `get_delivery_fee`. Arguments are strictly schema-validated; tenant IDs are forbidden in tool schemas and always injected from trusted server context. No write-capable business tools (orders, stock decrement, payments, courier booking, refunds) exist in Phase 2.1.
 - **Conversation context & persona:** Bounded per-session Redis history (`ConversationMemory`, 30-minute TTL, account + SHA-256 session-scoped) and `ShopPersona` (shop name, tone, default language, and delimited owner instructions).
 - **Owner Test Chat integration:** `PreviewTurnJob` routes text turns through `AgentRuntime`, keeps `PhotoMatches` independent for photo turns, and exposes a minimal owner-only observable execution trace in `TestChat.vue`. The Test Chat assistant toggle reads and persists `business_settings.assistant_enabled` via `/settings`. Live Meta channels remain out of scope for Phase 2.1.
+
+## Phase 2.2–2.4 ownership and integration
+
+### Phase 2.2 · Grounded agentic selling conversations · Member A
+
+Deliver a text preview that uses verified shop facts, follows corrections, and recommends or compares a small set of products in the buyer's language. Reach a working MVP against the current read tools and a controlled catalogue. A owns the agent/runtime, reply validation, and conversation payload. The [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) is the issue source. A makes the minimal accepted-history integration with Member C reviewing.
+
+### Phase 2.3 · Seller data and retrieval · Member B
+
+Make messy seller data reviewable and findable. Build on pasted-note drafts and the current CSV workflow, with one flexible CSV mapping path, explicit publication and policy precedence, and tenant-scoped lexical candidate selection before caps. The MVP is owner preview and confirmation of a mapped CSV or note, followed by reproducible read-tool results for relevant products and published policies, including records outside today's first-N windows.
+
+B owns catalogue and knowledge ingestion, publication, search/read tools, and any required database migration. Work can start against the current provider-neutral tool fixtures after the shared contract is approved. Integrate with 2.2 by preserving tool names and existing fields and adding source metadata compatibly. PostgreSQL remains authoritative. Evaluate measured misses before considering text embeddings in PostgreSQL. Direct XLSX/PDF ingestion, OCR, external connectors, model-driven publishing, and a separate vector service remain outside the MVP.
+
+### Phase 2.4 · Reliable Owner Test Chat and release evidence · Member C
+
+Make preview recovery, effective controls, redacted diagnostics and release verification predictable. The standalone MVP exercises real Rails, Sidekiq and Redis using a scripted agent, with reproducible two-shop ownership, duplicate submit, cancellation, provider failure and kill-switch scenarios. The final integration verifies 2.2 with 2.3 data, including a desktop and mobile walkthrough, isolated runtime roles, reservations, latency and rollback behavior.
+
+C owns preview controllers, job and turn store, effective settings, polling, trace presentation, and release evidence. Start with the 2.1 runtime and fixtures. After A's accepted-history change lands, use the same commit point for retries and recovery. Keep the existing endpoints and outcomes and redact diagnostics before serialization. Account deletion and retention need an owner decision before real-data use. Live channels, analytics infrastructure and production pilot activation are outside this phase.
+
+### Shared contracts and review order
+
+- A owns the shape of internal proposed conversation state. C owns preview acceptance, retry and cancellation. The first shared seam lands in P2.2-02 with C reviewing. C can build separate diagnostics, UI and failure tests in parallel.
+- B owns authoritative reads, publication and migrations. A can develop with current tools and fixtures. Coordinate any additive source-field change together. Evidence uses stable IDs and current revisions plus explicit unknown or incomplete results.
+- Keep the existing account-scoped API, turn outcomes and provider-neutral tool contract. Review any additive interface changes with affected members. B coordinates schema and grants with the owner. A and C should need no planned migrations for their current MVPs.
+- Work from the latest approved `origin/dev` in separate draft PRs. Review the 2.2 evidence contract and the shared completion change early. Review 2.3 on focused two-shop data fixtures and finish 2.4 integration against the combined candidate. The owner reviews and merges. [Phase 2.2 issue sequence](PHASE_2_2_AGENTIC_CONVERSATIONS.md#merge-sequence-and-review)
 
 ## Work deferred until evidence supports it
 
