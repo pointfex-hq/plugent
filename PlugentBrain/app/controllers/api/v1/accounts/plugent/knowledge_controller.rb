@@ -3,17 +3,23 @@
 class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Plugent::BaseController
   FIELDS = %w[kind title body active private_entry timed_offer expires_at category catalogue_item_id aliases].freeze
   PAGE_SIZE = 50
+  REVIEW_DECISIONS = {
+    'publish' => { 'active' => true, 'private_entry' => false }.freeze,
+    'private' => { 'active' => false, 'private_entry' => true }.freeze,
+    'inactive' => { 'active' => false }.freeze
+  }.freeze
 
   def index
     cursor = params[:cursor]
     invalid!('cursor') if cursor && (!cursor.is_a?(String) || !/\A[0-9]{1,18}\z/.match?(cursor))
 
-    rows = with_shop do |account|
-      ::Plugent::KnowledgeEntry.where(account_id: account.id, id: (cursor.to_i + 1)..).order(:id).limit(PAGE_SIZE + 1).to_a
+    payload = with_shop do |account|
+      rows = ::Plugent::KnowledgeEntry.where(account_id: account.id, id: (cursor.to_i + 1)..).order(:id).limit(PAGE_SIZE + 1).to_a
+      page = rows.first(PAGE_SIZE)
+      next_cursor = page.last.id.to_s if rows.size > PAGE_SIZE
+      { data: serialize_entries(page, account.id), meta: { next_cursor: next_cursor } }
     end
-    page = rows.first(PAGE_SIZE)
-    next_cursor = page.last.id.to_s if rows.size > PAGE_SIZE
-    render json: { data: page.map { |record| serialize(record) }, meta: { next_cursor: next_cursor } }
+    render json: payload
   end
 
   def suggestions
@@ -27,12 +33,12 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
   end
 
   def create
-    attributes = validate_fields!(request_body(*FIELDS))
+    attributes = create_attributes(request_body(*FIELDS, 'review_decision'))
     data = with_shop(write: true) do |account|
       record = ::Plugent::KnowledgeEntry.new(attributes.merge('account_id' => account.id))
       save_entry!(record, attributes)
       ::Plugent::ShopContext.mark_data_started!(account)
-      serialize(record)
+      serialize_entries([record], account.id).sole
     end
     render json: { data: data }, status: :created
   end
@@ -45,18 +51,29 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
       check_revision!(body['revision'], record)
       record.assign_attributes(attributes.merge(revision: record.revision + 1))
       save_entry!(record, attributes)
-      serialize(record)
+      serialize_entries([record], account.id).sole
     end
     render json: { data: data }
   end
 
   private
 
+  def create_attributes(body)
+    attributes = validate_fields!(body.except('review_decision'))
+    return attributes unless body.key?('review_decision')
+
+    flags = REVIEW_DECISIONS[body['review_decision']]
+    invalid!('review_decision') unless flags && !attributes.keys.intersect?(%w[active private_entry])
+
+    attributes.merge(flags)
+  end
+
   def save_entry!(record, attributes)
     text = [record.title, record.body].compact.join(' ')
     record.private_entry = true if !attributes.key?('private_entry') && ::Plugent::KnowledgeText.private?(text)
     record.timed_offer = true if !attributes.key?('timed_offer') && ::Plugent::KnowledgeText::OFFER.match?(text)
-    record.save!
+    # Keep private title and body binds out of SQL debug logs during the write.
+    record.class.logger.silence(Logger::INFO) { record.save! }
   end
 
   def validate_fields!(attributes)
@@ -96,7 +113,12 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
     false
   end
 
-  def serialize(record)
-    record.slice(:id, :revision, *FIELDS)
+  def serialize_entries(records, account_id)
+    eligible_ids = ::Plugent::KnowledgeEntry.eligible_for_assistant(account_id).where(id: records.map(&:id)).ids
+    records.map do |record|
+      record.slice(:id, :revision, *FIELDS).merge(
+        publication_status: record.publication_status, assistant_eligible: eligible_ids.include?(record.id)
+      )
+    end
   end
 end

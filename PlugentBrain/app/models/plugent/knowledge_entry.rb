@@ -25,6 +25,20 @@ class Plugent::KnowledgeEntry < ApplicationRecord
     where(active: true, private_entry: false).where(arel_table[:expires_at].eq(nil).or(arel_table[:expires_at].gt(Time.current)))
   }
 
+  def self.eligible_for_assistant(account_id)
+    published = where(account_id: account_id).published_for_reply
+    visible_items = Plugent::CatalogueItem.visible_to_assistant(account_id)
+    published.where(catalogue_item_id: nil).or(published.where(catalogue_item_id: visible_items.select(:id)))
+  end
+
+  def publication_status
+    return 'private' if private_entry?
+    return 'inactive' unless active?
+    return 'expired' if expires_at && expires_at <= Time.current
+
+    'published'
+  end
+
   def self.applicable_to(item)
     shop_wide = where(catalogue_item_id: nil, category: nil)
     return shop_wide unless item

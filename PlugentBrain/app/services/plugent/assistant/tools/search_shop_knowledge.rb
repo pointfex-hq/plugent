@@ -22,7 +22,7 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     item_id = arguments['item_id']
 
     context.with_read_access do |account|
-      item = item_id ? Plugent::CatalogueItem.where(account_id: account.id, status: 'visible').find_by(id: item_id) : nil
+      item = Plugent::CatalogueItem.visible_to_assistant(account.id).find_by(id: item_id) if item_id
       entries = Plugent::KnowledgeEntry.where(account_id: account.id).published_for_reply.order(:id).limit(MAX_SCAN).to_a
       ranked = rank_entries(entries, query, item)
       build_response(ranked.first(limit), item, ambiguous: ranked.many? || entries.size == MAX_SCAN)

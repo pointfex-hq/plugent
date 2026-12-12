@@ -1,7 +1,7 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
 import KnowledgeIntake from './KnowledgeIntake.vue';
-import { knowledgeFields } from './knowledgeIntake';
+import { knowledgeFields, knowledgeKinds } from './knowledgeIntake';
 import { usePlugentLocale } from './usePlugentLocale';
 import { workspaceFieldClass } from './workspaceStyles';
 import Button from 'dashboard/components-next/button/Button.vue';
@@ -40,7 +40,25 @@ const entry = ref(emptyEntry());
 let generation = 0;
 
 const fieldClass = workspaceFieldClass;
-const kinds = ['faq', 'policy', 'hours', 'delivery', 'other'];
+const publicationLabels = {
+  published: 'PLUGENT_SETUP.knowledgePublished',
+  private: 'PLUGENT_SETUP.knowledgeSavedPrivate',
+  inactive: 'PLUGENT_SETUP.knowledgeSavedInactive',
+  expired: 'PLUGENT_SETUP.knowledgeExpired',
+};
+function publicationLabel(item) {
+  if (
+    item.publication_status === 'published' &&
+    item.assistant_eligible === false
+  ) {
+    return t('PLUGENT_SETUP.knowledgePublishedUnavailable');
+  }
+
+  return t(
+    publicationLabels[item.publication_status] ||
+      (item.active ? 'PLUGENT_SETUP.active' : 'PLUGENT_SETUP.inactive')
+  );
+}
 const selectedTemplate = key =>
   templates.value.find(template => template.key === key);
 
@@ -427,7 +445,11 @@ onBeforeUnmount(() => {
             <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.entryKind') }}
               <select v-model="entry.kind" :class="fieldClass">
-                <option v-for="kind in kinds" :key="kind" :value="kind">
+                <option
+                  v-for="kind in knowledgeKinds"
+                  :key="kind"
+                  :value="kind"
+                >
                   {{
                     t(`PLUGENT_SETUP.${kind === 'other' ? 'otherEntry' : kind}`)
                   }}
@@ -540,16 +562,12 @@ onBeforeUnmount(() => {
               :key="item.id"
               class="flex items-center justify-between gap-3 py-2"
             >
-              <span
-                >{{ item.title }} ·
-                {{
-                  t(
-                    item.active
-                      ? 'PLUGENT_SETUP.active'
-                      : 'PLUGENT_SETUP.inactive'
-                  )
-                }}</span
-              >
+              <div>
+                <p>{{ item.title }}</p>
+                <p class="text-sm text-n-slate-11">
+                  {{ publicationLabel(item) }}
+                </p>
+              </div>
               <Button
                 class="min-h-11"
                 type="button"
