@@ -20,13 +20,9 @@ export function handoffText(handoff, locale = 'en') {
     en: 'A staff member needs to review this request.',
     bn: 'একজন কর্মীকে এই অনুরোধটি দেখতে হবে।',
   };
+  const waiting = language === 'bn' ? 'কর্মীর অপেক্ষায়' : 'Waiting for a human';
   return {
-    title:
-      handoff.reason === 'safety_emergency'
-        ? 'Would hand off'
-        : language === 'bn'
-          ? 'কর্মীর অপেক্ষায়'
-          : 'Waiting for a human',
+    title: handoff.reason === 'safety_emergency' ? 'Would hand off' : waiting,
     reason: Object.hasOwn(reasons, handoff.reason)
       ? reasons[handoff.reason][language]
       : fallback[language],

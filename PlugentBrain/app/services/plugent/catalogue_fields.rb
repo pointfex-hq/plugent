@@ -3,6 +3,19 @@
 module Plugent::CatalogueFields
   ITEM = %w[kind name sku price_mode price_bdt stock status description category custom_fields].freeze
   VARIANT = %w[options price_bdt stock].freeze
+  PUBLIC_CUSTOM_FIELDS = Plugent::Templates::DEFINITIONS.values.flat_map { |template| template.fetch(:fields) }.uniq.freeze
+  # The reply interpreter also accepts the US spelling for the catalogue colour option.
+  PUBLIC_VARIANT_OPTIONS = (PUBLIC_CUSTOM_FIELDS + %w[color]).freeze
+
+  def self.public_custom_fields(fields)
+    return {} unless fields.is_a?(Hash)
+
+    fields.slice(*PUBLIC_CUSTOM_FIELDS).select { |_key, value| valid_custom_value?(value) && value.present? }
+  end
+
+  def self.public_variant_options(options)
+    options.slice(*PUBLIC_VARIANT_OPTIONS).select { |_key, value| value.is_a?(String) && value.present? }
+  end
 
   def self.validate!(body, text_fields: [])
     invalid = text_fields.reject { |field| body[field].nil? || body[field].is_a?(String) }
@@ -24,10 +37,12 @@ module Plugent::CatalogueFields
     return true unless body.key?('custom_fields')
 
     fields = body['custom_fields']
-    fields.is_a?(Hash) && fields.size <= 20 && fields.all? do |key, value|
-      /\A[a-z][a-z0-9_]{0,39}\z/.match?(key) && valid_custom_value?(value) &&
-        (key != 'assistant_aliases' || valid_aliases?(value))
-    end
+    fields.is_a?(Hash) && fields.size <= 20 && fields.all? { |key, value| valid_custom_field?(key, value) }
+  end
+
+  def self.valid_custom_field?(key, value)
+    /\A[a-z][a-z0-9_]{0,39}\z/.match?(key) && valid_custom_value?(value) &&
+      (key != 'assistant_aliases' || valid_aliases?(value))
   end
 
   def self.valid_aliases?(value)

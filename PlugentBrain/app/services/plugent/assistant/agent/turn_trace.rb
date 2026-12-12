@@ -13,6 +13,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @events = []
     @sources = []
     @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0 }
+    @reserved_micro_bdt = 0
     @provider = nil
     @model = initial_model
   end
@@ -35,6 +36,10 @@ class Plugent::Assistant::Agent::TurnTrace
 
   def record_seen(call_key)
     @seen_calls[call_key] += 1
+  end
+
+  def call_key(tool_name, arguments)
+    [tool_name, JSON.generate(canonical_structure(arguments))]
   end
 
   def record_safety_policy(reason_code, sources: [])
@@ -76,6 +81,14 @@ class Plugent::Assistant::Agent::TurnTrace
     }.compact
   end
 
+  def record_budget_reservation(micro_bdt)
+    @reserved_micro_bdt += micro_bdt.to_i
+  end
+
+  def record_budget_rejection(reason_code)
+    @events << { type: 'budget_rejected', round: @rounds, reason_code: reason_code }
+  end
+
   def to_h
     {
       provider: @provider,
@@ -83,6 +96,7 @@ class Plugent::Assistant::Agent::TurnTrace
       rounds: @rounds,
       tool_calls: @tool_calls,
       duration_ms: elapsed_ms(@started),
+      reserved_micro_bdt: @reserved_micro_bdt,
       usage: @usage.dup,
       events: @events.dup
     }
@@ -110,5 +124,12 @@ class Plugent::Assistant::Agent::TurnTrace
 
   def elapsed_ms(from)
     ((@clock.call - from) * 1000).round
+  end
+
+  def canonical_structure(value)
+    return value.keys.sort.index_with { |key| canonical_structure(value[key]) } if value.is_a?(Hash)
+    return value.map { |item| canonical_structure(item) } if value.is_a?(Array)
+
+    value
   end
 end

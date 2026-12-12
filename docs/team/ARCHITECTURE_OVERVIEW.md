@@ -56,7 +56,7 @@ Answer verified parts together and ask at most one useful question. Reuse confir
 
 ### Provider reliability
 
-Keep model-written replies off by default for each shop. Track A verifies quota and costs and approves pilot enablement. Set a per-shop daily budget, bound provider calls with a deadline, and record call rate, cost, latency, and failures. On timeout, quota exhaustion, or invalid output, answer what the local path can verify and offer staff when the customer’s issue warrants it. Use fictional inputs for development and evaluation. Defer a second provider until measured reliability justifies one.
+Keep model-written replies off by default for legacy `GroundedReply` paths. For the Phase 2.1 agentic runtime (`AgentRuntime`), select the active provider and model server-side (`PLUGENT_LLM_PROVIDER` across `groq`, `gemini`, or an optional `openai_compatible` endpoint such as local Ollama). Track A verifies paid quotas, costs, and retention before pilot enablement. Bound every provider call with a deadline and circuit breaker, and return a safe fallback on `429`/`503`, timeout, or invalid output without leaking credentials. Use fictional inputs for development and evaluation.
 
 ### Acceptance and rollout
 
@@ -86,6 +86,16 @@ Run eligible shadow evaluations without sending a second reply or changing the c
 | Send once and respect staff | Duplicate delivery and bursts of related attachments produce one appropriate reply for the logical turn. A new staff takeover or disable before send suppresses the queued AI reply. |
 | Degrade without stalling | A provider timeout, quota error, or expired photo yields one timely grounded fallback, a name/SKU prompt, or a staff option. No repeated progress messages or promises of a staff check until the handoff is recorded. |
 | Keep language and context | Fresh tests cover Bangla, Banglish, English, and mixed requests, corrections, messages split across turns, and service shops. Safety and payment paths still take precedence. |
+
+## Phase 2.1 agentic foundation (Owner Test Chat)
+
+Owner Test Chat text turns now run through the shared, reusable `Plugent::Assistant::AgentRuntime` (`Agent::Orchestrator`, `Agent::ToolRegistry`, `Agent::Limits`, `Agent::SafetyPolicy`, `ConversationMemory`, and `ShopPersona`) instead of regex/template routing:
+
+- **Trusted non-admin runtime context (`Plugent::AssistantContext`):** Owner Test Chat verifies active administrator membership via `ShopContext` without impersonating an administrator during tool reads. Tool queries run inside `SET TRANSACTION READ ONLY` with `plugent.runtime_role = 'assistant'`, blank `plugent.actor_id`, and `plugent.account_id`. PostgreSQL `assistant_read` `FOR SELECT` RLS policies enforce single-tenant active non-deleting accounts, `status = 'visible'` catalogue items/variants/images, and active public unexpired knowledge entries, while denying `import_previews`, `setup_profiles`, and all writes.
+- **Provider-neutral tool-calling contract (`ProviderContract`, `ProviderConfig`, `ProviderRouter.for_agent`):** Groq, supported Gemini Flash models, and OpenAI-compatible endpoints use server-side configuration. Each outbound attempt must reserve estimated spend in the shop's daily Redis counter, including on failover. The owner-facing usage endpoint reads that counter. [Provider setup and rates](HOW_TO_RUN.md#phase-21-agentic-test-chat--verification)
+- **Allowlisted read-only tools (`Tools::BusinessTools`):** `search_catalogue`, `get_product_details`, `search_shop_knowledge`, and `get_delivery_fee`. Arguments are strictly schema-validated; tenant IDs are forbidden in tool schemas and always injected from trusted server context. No write-capable business tools (orders, stock decrement, payments, courier booking, refunds) exist in Phase 2.1.
+- **Conversation context & persona:** Bounded per-session Redis history (`ConversationMemory`, 30-minute TTL, account + SHA-256 session-scoped) and `ShopPersona` (shop name, tone, default language, and delimited owner instructions).
+- **Owner Test Chat integration:** `PreviewTurnJob` routes text turns through `AgentRuntime`, keeps `PhotoMatches` independent for photo turns, and exposes a minimal owner-only observable execution trace in `TestChat.vue`. The Test Chat assistant toggle reads and persists `business_settings.assistant_enabled` via `/settings`. Live Meta channels remain out of scope for Phase 2.1.
 
 ## Work deferred until evidence supports it
 

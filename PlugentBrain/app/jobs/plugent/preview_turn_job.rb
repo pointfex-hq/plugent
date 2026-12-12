@@ -1,53 +1,138 @@
 # frozen_string_literal: true
 
-module Plugent
-  class PreviewTurnJob < ApplicationJob
-    queue_as :default
+class Plugent::PreviewTurnJob < ApplicationJob
+  queue_as :default
 
-    def perform(account_id, actor_id, turn_id)
-      store = Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor_id)
-      row = store.claim(turn_id)
-      return unless row
+  def perform(account_id, actor_id, turn_id)
+    store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor_id)
+    row = store.claim(turn_id)
+    return unless row
 
-      actor = User.find(actor_id)
-      conversation = "preview:#{row.fetch(:session_key)}"
-      photo = store.take_photo(row)
-      policy = Assistant::PreviewPolicy.load(account_id: account_id, actor: actor)
-      expected_revision = row[:policy_revision] || policy.revision
-      enabled = policy.eligible?(expected_revision) && (!row[:photo] || policy.photo_enabled?)
-      return store.complete(turn_id, row, Assistant::PreviewPolicy::SUPPRESSED) unless enabled
+    process_claimed_turn(store, account_id, actor_id, turn_id, row)
+  rescue ActiveRecord::RecordNotFound, Plugent::ShopContext::MissingMembership,
+         Plugent::ShopContext::WriteDenied, Plugent::ShopContext::DeletionPending
+    store.complete(turn_id, row, { reason_code: 'owner_required' }, status: 'failed') if row
+  rescue StandardError => e
+    raise unless row
 
-      caption = row[:photo] ? photo&.fetch(:text).to_s : row.fetch(:text)
-      message = row[:photo] ? caption.presence || 'Photo match' : caption
-      result = Assistant::GroundedReply.new(account_id: account_id, actor: actor).call(
-        message: message, customer_key: "preview-owner:#{actor_id}", conversation_key: conversation,
-        model_replies: policy.model_enabled? && !row[:photo], tailored_replies: true, open_questions: !row[:photo]
-      ) do |language|
-        next unless row[:photo]
+    Rails.logger.warn(event: 'plugent_preview_failed', turn_id: turn_id, error_class: e.class.name)
+    store.complete(turn_id, row, { reason_code: 'preview_unavailable' }, status: 'failed')
+  end
 
-        image = photo&.fetch(:bytes)
-        if image
-          Assistant::PhotoMatches.new(account_id: account_id, actor: actor).call(image, language: language, text: caption)
-        else
-          { outcome: 'clarify', reason_code: 'photo_expired', reply_text: Assistant::PhotoMatches::REPLIES.fetch(language).last, sources: [] }
-        end
+  private
+
+  def process_claimed_turn(store, account_id, actor_id, turn_id, row)
+    actor = User.find(actor_id)
+    conversation = "preview:#{row.fetch(:session_key)}"
+    photo = store.take_photo(row)
+    policy = Plugent::Assistant::PreviewPolicy.load(account_id: account_id, actor: actor)
+    expected_revision = row[:policy_revision] || policy.revision
+    return store.complete(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED) unless policy_allows?(policy, expected_revision, row)
+
+    payload = execute_turn(account_id: account_id, actor: actor, row: row, photo: photo, conversation: conversation)
+    store.complete(turn_id, row, eligible_result(payload, account_id, actor, conversation, expected_revision))
+  end
+
+  def policy_allows?(policy, expected_revision, row)
+    policy.eligible?(expected_revision) && (!row[:photo] || policy.photo_enabled?)
+  end
+
+  def execute_turn(account_id:, actor:, row:, photo:, conversation:)
+    return run_photo_turn(account_id: account_id, actor: actor, photo: photo, conversation: conversation) if row[:photo]
+
+    run_agent_turn(account_id: account_id, actor: actor, text: row.fetch(:text), conversation: conversation)
+  end
+
+  def run_agent_turn(account_id:, actor:, text:, conversation:)
+    state = Plugent::Assistant::ConversationState.new
+    waiting_reason = state.waiting_reason(account_id, conversation)
+    return waiting_payload(waiting_reason) if waiting_reason
+
+    budget = Plugent::Assistant::ReplyBudget.new
+    rate_limit = budget.rate(account_id, "preview-owner:#{actor.id}")
+    return rate_limited_payload(rate_limit, text) if rate_limit
+
+    context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
+    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(context: context, session_key: conversation, message: text)
+    state.apply(account_id, conversation, result[:reason_code]) if result[:outcome] == 'would_handoff'
+    format_agent_payload(result)
+  end
+
+  def format_agent_payload(result)
+    {
+      outcome: result.fetch(:outcome),
+      reason_code: result.fetch(:reason_code),
+      language: result.fetch(:language),
+      reply_text: result[:reply_text],
+      sources: Array(result[:sources]),
+      handoff: result[:handoff],
+      cards: [],
+      trace: sanitize_trace(result[:trace])
+    }
+  end
+
+  def sanitize_trace(trace)
+    return unless trace.is_a?(Hash)
+
+    {
+      provider: trace[:provider],
+      model: trace[:model],
+      rounds: trace[:rounds],
+      tool_calls: trace[:tool_calls],
+      duration_ms: trace[:duration_ms],
+      reserved_micro_bdt: trace[:reserved_micro_bdt],
+      events: Array(trace[:events]).map do |event|
+        event.slice(:type, :round, :tool, :arguments, :status, :error, :result_summary, :duration_ms, :finish_reason, :reason_code)
       end
-      payload = result.slice(:outcome, :reason_code, :language, :reply_text, :sources, :handoff, :cards)
-      store.complete(turn_id, row, eligible_result(payload, account_id, actor, conversation, expected_revision))
-    rescue ActiveRecord::RecordNotFound, ShopContext::MissingMembership, ShopContext::WriteDenied
-      store.complete(turn_id, row, { reason_code: 'owner_required' }, status: 'failed') if row
-    rescue StandardError => e
-      raise unless row
+    }
+  end
 
-      Rails.logger.warn(event: 'plugent_preview_failed', turn_id: turn_id, error_class: e.class.name)
-      store.complete(turn_id, row, { reason_code: 'preview_unavailable' }, status: 'failed')
+  def waiting_payload(reason)
+    {
+      outcome: 'suppressed',
+      reason_code: 'waiting_for_human',
+      language: 'en',
+      reply_text: nil,
+      sources: [],
+      handoff: { state: 'waiting_for_human', reason: reason },
+      cards: [],
+      trace: nil
+    }
+  end
+
+  def rate_limited_payload(reason_code, text)
+    language = Plugent::Assistant::Interpreter.language_for(text) || 'en'
+    {
+      outcome: 'safe_fallback',
+      reason_code: reason_code,
+      language: language,
+      reply_text: Plugent::Assistant::GroundedReply::RATE_LIMIT_REPLY.fetch(language),
+      sources: [],
+      handoff: nil,
+      cards: [],
+      trace: nil
+    }
+  end
+
+  def run_photo_turn(account_id:, actor:, photo:, conversation:)
+    caption = photo&.fetch(:text).to_s
+    message = caption.presence || 'Photo match'
+    result = Plugent::Assistant::GroundedReply.new(account_id: account_id, actor: actor).call(
+      message: message, customer_key: "preview-owner:#{actor.id}", conversation_key: conversation,
+      model_replies: false, tailored_replies: false, open_questions: false
+    ) do |language|
+      image = photo&.fetch(:bytes)
+      if image
+        Plugent::Assistant::PhotoMatches.new(account_id: account_id, actor: actor).call(image, language: language, text: caption)
+      else
+        { outcome: 'clarify', reason_code: 'photo_expired', reply_text: Plugent::Assistant::PhotoMatches::REPLIES.fetch(language).last, sources: [] }
+      end
     end
+    result.slice(:outcome, :reason_code, :language, :reply_text, :sources, :handoff, :cards).merge(trace: nil)
+  end
 
-    private
-
-    def eligible_result(payload, account_id, actor, conversation, revision)
-      policy = Assistant::PreviewPolicy.load(account_id: account_id, actor: actor)
-      policy.present(payload, account_id: account_id, conversation_key: conversation, expected_revision: revision)
-    end
+  def eligible_result(payload, account_id, actor, conversation, revision)
+    policy = Plugent::Assistant::PreviewPolicy.load(account_id: account_id, actor: actor)
+    policy.present(payload, account_id: account_id, conversation_key: conversation, expected_revision: revision)
   end
 end

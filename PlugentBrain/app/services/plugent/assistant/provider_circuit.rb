@@ -37,4 +37,11 @@ class Plugent::Assistant::ProviderCircuit
       end
     end
   end
+
+  def cancel(key, permit:)
+    @lock.synchronize do
+      state = @states.fetch(key)
+      state[:trial] = false if state[:generation] == permit
+    end
+  end
 end

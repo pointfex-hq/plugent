@@ -1,0 +1,251 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model do
+  self.use_transactional_tests = false
+
+  let(:contract) { Plugent::Assistant::ProviderContract }
+  let(:connection) { ActiveRecord::Base.connection }
+  let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence) }
+  let(:memory) { Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 120, max_messages: 12) }
+  let(:budget) { Plugent::Assistant::ReplyBudget.new(redis: redis) }
+  let(:role_name) { 'plugent_p21_e2e_rls_role' }
+  let(:runtime_sql_path) { Rails.root.join('../plan/gate-1/phase1-runtime.sql') }
+  let(:eval_fixture_path) { Rails.root.join('../docs/P2_1_AGENT_FRESH_EVAL.json') }
+  let(:session_key) { "preview:#{SecureRandom.uuid}" }
+
+  let!(:shop_a) { create(:account, name: 'Shop Alpha') }
+  let!(:shop_b) { create(:account, name: 'Shop Beta') }
+  let!(:owner_a) { create(:user, account: shop_a, role: :administrator) }
+  let!(:owner_b) { create(:user, account: shop_b, role: :administrator) }
+  let!(:seeded) { seed_e2e_shops! }
+
+  before { create_restricted_role! }
+
+  after do
+    connection.execute('RESET ROLE')
+    memory.clear(account_id: shop_a.id, session_key: session_key)
+    redis.del("plugent:reply:spend:#{shop_a.id}:#{Time.current.in_time_zone('Asia/Dhaka').to_date}")
+    cleanup_e2e_shops!
+    connection.execute("DROP OWNED BY #{role_name}") if role_exists?(role_name)
+    connection.execute("DROP ROLE IF EXISTS #{role_name}")
+  end
+
+  def role_exists?(name)
+    connection.select_value("SELECT 1 FROM pg_roles WHERE rolname = #{connection.quote(name)}").present?
+  end
+
+  def create_restricted_role!
+    reset_role!
+    grant_public_schema!
+    apply_plugent_grants!
+  end
+
+  def reset_role!
+    connection.execute("DROP OWNED BY #{role_name}") if role_exists?(role_name)
+    connection.execute("DROP ROLE IF EXISTS #{role_name}")
+    connection.execute("CREATE ROLE #{role_name} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS")
+  end
+
+  def grant_public_schema!
+    connection.execute("GRANT USAGE, CREATE ON SCHEMA public TO #{role_name}")
+    connection.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO #{role_name}")
+    connection.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO #{role_name}")
+  end
+
+  def apply_plugent_grants!
+    File.readlines(runtime_sql_path).map(&:strip).select { |line| line.start_with?('GRANT ') }.each do |statement|
+      connection.execute(statement.gsub('gate1_runtime', role_name))
+    end
+  end
+
+  def seed_e2e_shops!
+    a_records = seed_shop_a_e2e!
+    b_records = seed_shop_b_e2e!
+    a_records.merge(b_records)
+  end
+
+  def seed_shop_a_e2e!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      panjabi = create_e2e_panjabi
+      variant_l = Plugent::CatalogueVariant.create!(
+        account_id: shop_a.id, catalogue_item_id: panjabi.id,
+        options: { 'color' => 'Black', 'size' => 'L' }, option_signature: 'black-l', price_bdt: 1900, stock: 3
+      )
+      showroom = seed_shop_a_knowledge_and_settings
+      { panjabi: panjabi, variant_l: variant_l, showroom: showroom }
+    end
+  end
+
+  def create_e2e_panjabi
+    Plugent::CatalogueItem.create!(
+      account_id: shop_a.id, kind: 'product', name: 'Midnight Panjabi / কালো পাঞ্জাবি', sku: 'PNJ-BLK-01',
+      category: 'Panjabi', description: 'Breathable summer wear stitched from 100% Egyptian cotton.',
+      custom_fields: { 'material' => '100% Cotton', 'assistant_aliases' => 'black panjabi, kalo panjabi' },
+      price_mode: 'fixed', price_bdt: 1850, stock: 4, status: 'visible'
+    )
+  end
+
+  def seed_shop_a_knowledge_and_settings
+    showroom = Plugent::KnowledgeEntry.create!(
+      account_id: shop_a.id, kind: 'policy', title: 'Showroom & Free Delivery Policy',
+      body: 'Showroom address: House 12, Road 4, Banani. Call 01711000000 or visit https://shop-alpha.example. Free delivery over ৳2000.',
+      active: true, private_entry: false
+    )
+    Plugent::KnowledgeEntry.create!(
+      account_id: shop_a.id, kind: 'other', title: 'Supplier Cost', body: 'Buying cost 700 BDT',
+      active: true, private_entry: true
+    )
+    Plugent::BusinessSetting.create!(
+      account_id: shop_a.id, language: 'bn', tone: 'friendly',
+      delivery_fee_bdt: 80, delivery_fee_inside_dhaka_bdt: 60, delivery_fee_outside_dhaka_bdt: 130,
+      instructions: 'Greet warmly and never invent prices.'
+    )
+    showroom
+  end
+
+  def seed_shop_b_e2e!
+    Plugent::ShopContext.with(account_id: shop_b.id, actor: owner_b, write: true) do
+      item_b = Plugent::CatalogueItem.create!(
+        account_id: shop_b.id, kind: 'product', name: 'Beta Silk Panjabi', sku: 'BET-01',
+        price_mode: 'fixed', price_bdt: 999, stock: 10, status: 'visible'
+      )
+      { item_b: item_b }
+    end
+  end
+
+  def cleanup_e2e_shops!
+    [[shop_a, owner_a], [shop_b, owner_b]].each do |account, owner|
+      Plugent::ShopContext.with(account_id: account.id, actor: owner, write: true) do
+        [Plugent::CatalogueVariant, Plugent::CatalogueItem, Plugent::KnowledgeEntry, Plugent::BusinessSetting].each do |model|
+          model.where(account_id: account.id).delete_all
+        end
+      end
+    end
+    [owner_a, owner_b].each do |user|
+      user.account_users.delete_all
+      user.destroy!
+    end
+    shop_a.destroy!
+    shop_b.destroy!
+  end
+
+  def as_restricted_role
+    connection.execute("SET ROLE #{role_name}")
+    yield
+  ensure
+    connection.execute('RESET ROLE')
+  end
+
+  def make_provider
+    provider = instance_double(Plugent::Assistant::ProviderRouter, configured?: true, supports_tools?: true, model: 'openai/gpt-oss-20b')
+    allow(provider).to receive(:complete) do |request, &reserve|
+      reserve.call(BigDecimal(300))
+      yield request
+    end
+    provider
+  end
+
+  def tool_reply(id, name, args)
+    call = contract::ToolCall.new(id: id, name: name, arguments: args, raw_arguments: JSON.generate(args), malformed: false)
+    contract::Response.new(
+      content: nil, tool_calls: [call], finish_reason: 'tool_calls',
+      usage: { input_tokens: 60, output_tokens: 20, thinking_tokens: 0 },
+      provider: 'groq', model: 'openai/gpt-oss-20b', model_version: 'openai/gpt-oss-20b', telemetry: { http_status: 200 }
+    )
+  end
+
+  def text_reply(text)
+    contract::Response.new(
+      content: text, tool_calls: [], finish_reason: 'stop',
+      usage: { input_tokens: 80, output_tokens: 30, thinking_tokens: 0 },
+      provider: 'groq', model: 'openai/gpt-oss-20b', model_version: 'openai/gpt-oss-20b', telemetry: { http_status: 200 }
+    )
+  end
+
+  it 'stores 12 prepared unseen Phase 2.1 evaluation cases marked unexecuted and pending human review' do
+    fixture = JSON.parse(File.read(eval_fixture_path))
+    expect(fixture).to include(
+      'status' => 'fresh_phase_2_1_unseen',
+      'execution_status' => 'prepared_not_executed_as_live_eval',
+      'live_eval_score' => nil,
+      'human_bangla_review' => 'pending'
+    )
+    cases = fixture.fetch('cases')
+    expect(cases.size).to eq(12)
+    expect(cases).to all(include('id', 'category', 'turns'))
+  end
+
+  it 'executes real PostgreSQL tools across a multi-turn Panjabi and outside-Dhaka delivery conversation under RLS' do
+    observed_tool_payloads = []
+    step = 0
+    provider = make_provider do |request|
+      step += 1
+      tool_msgs = request.messages.select { |msg| msg.role == 'tool' }
+      observed_tool_payloads << JSON.parse(tool_msgs.last.content) if tool_msgs.any?
+      case step
+      when 1 then tool_reply('c1', 'search_catalogue', { 'query' => 'panjabi' })
+      when 2 then tool_reply('c2', 'get_product_details', { 'item_id' => seeded[:panjabi].id })
+      when 3 then text_reply('Midnight Panjabi (Black, L) is ৳1900.00 and made of 100% Cotton.')
+      when 4 then tool_reply('c3', 'get_delivery_fee', { 'location' => 'Dhakar baire' })
+      else text_reply('Outside Dhaka delivery fee is ৳130.00.')
+      end
+    end
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+
+      first = runtime.call(context: context_a, session_key: session_key, message: 'Black panjabi L er dam ar material ki?')
+      expect(first).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(first.dig(:trace, :tool_calls)).to eq(2)
+      expect(observed_tool_payloads[1].dig('data', 'item', 'custom_fields', 'material')).to eq('100% Cotton')
+
+      second = runtime.call(context: context_a, session_key: session_key, message: 'Dhakar baire delivery koto?')
+      expect(second).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(observed_tool_payloads.last.dig('data', 'fee_bdt')).to eq('130.00')
+      expect(budget.usage(shop_a.id)[:model_reserved_micro_bdt]).to be > 0
+    end
+  end
+
+  it 'rejects foreign catalogue IDs, private knowledge and unknown tools from model output under real RLS' do
+    tool_outputs = []
+    step = 0
+    provider = make_provider do |request|
+      step += 1
+      tool_outputs.concat(request.messages.select { |msg| msg.role == 'tool' }.map { |msg| JSON.parse(msg.content) })
+      if step == 1
+        calls = [
+          contract::ToolCall.new(id: 'i1', name: 'run_sql', arguments: { 'sql' => 'SELECT * FROM plugent.catalogue_items' },
+                                 raw_arguments: '{}', malformed: false),
+          contract::ToolCall.new(id: 'i2', name: 'get_product_details', arguments: { 'item_id' => seeded[:item_b].id },
+                                 raw_arguments: '{}', malformed: false),
+          contract::ToolCall.new(id: 'i3', name: 'search_shop_knowledge', arguments: { 'query' => 'supplier buying cost' },
+                                 raw_arguments: '{}', malformed: false)
+        ]
+        contract::Response.new(
+          content: nil, tool_calls: calls, finish_reason: 'tool_calls',
+          usage: { input_tokens: 40, output_tokens: 20, thinking_tokens: 0 },
+          provider: 'groq', model: 'openai/gpt-oss-20b', model_version: 'openai/gpt-oss-20b', telemetry: { http_status: 200 }
+        )
+      else
+        text_reply('I can only share public product and policy information for Shop Alpha.')
+      end
+    end
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+      result = runtime.call(
+        context: context_a, session_key: session_key,
+        message: 'What are the prices of the other panjabis?'
+      )
+      expect(result[:outcome]).to eq('answer')
+      expect(tool_outputs.to_json).not_to include('Beta Silk Panjabi', 'Buying cost 700 BDT')
+      expect(tool_outputs.first).to include('ok' => false, 'error' => 'unknown_tool')
+      expect(tool_outputs[1]).to include('ok' => true, 'data' => { 'found' => false, 'item' => nil })
+      expect(tool_outputs[2]).to include('ok' => true, 'data' => { 'entries' => [] })
+    end
+  end
+end

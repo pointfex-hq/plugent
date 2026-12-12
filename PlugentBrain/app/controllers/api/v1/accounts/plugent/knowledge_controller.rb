@@ -30,7 +30,7 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
     attributes = validate_fields!(request_body(*FIELDS))
     data = with_shop(write: true) do |account|
       record = ::Plugent::KnowledgeEntry.new(attributes.merge('account_id' => account.id))
-      save_entry!(record)
+      save_entry!(record, attributes)
       ::Plugent::ShopContext.mark_data_started!(account)
       serialize(record)
     end
@@ -44,7 +44,7 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
       record = ::Plugent::KnowledgeEntry.find_by(id: params[:id], account_id: account.id) || missing_resource!
       check_revision!(body['revision'], record)
       record.assign_attributes(attributes.merge(revision: record.revision + 1))
-      save_entry!(record)
+      save_entry!(record, attributes)
       serialize(record)
     end
     render json: { data: data }
@@ -52,10 +52,10 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
 
   private
 
-  def save_entry!(record)
+  def save_entry!(record, attributes)
     text = [record.title, record.body].compact.join(' ')
-    record.private_entry = true if ::Plugent::KnowledgeText.private?(text)
-    record.timed_offer = true if ::Plugent::KnowledgeText::OFFER.match?(text)
+    record.private_entry = true if !attributes.key?('private_entry') && ::Plugent::KnowledgeText.private?(text)
+    record.timed_offer = true if !attributes.key?('timed_offer') && ::Plugent::KnowledgeText::OFFER.match?(text)
     record.save!
   end
 

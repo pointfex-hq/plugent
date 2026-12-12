@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::Agent::SafetyPolicy
+  LegacyReply = Plugent::Assistant::GroundedReply
+  Interpreter = Plugent::Assistant::Interpreter
   HUMAN_HANDOFF_REPLIES = {
     'bn' => 'আমি আপনাকে দোকানের একজন কর্মীর সঙ্গে যুক্ত করছি।',
     'banglish' => 'Ami apnake shop-er ekjon staff-er sathe jukto kore dicchi.',
@@ -16,21 +18,39 @@ class Plugent::Assistant::Agent::SafetyPolicy
   }.freeze
 
   def self.check(message:, language:, limits:)
-    unless Plugent::Assistant::Interpreter.valid_text?(message) && message.length <= limits.max_input_chars
+    unless Interpreter.valid_text?(message) && message.length <= limits.max_input_chars
       return result('safe_fallback', 'invalid_input', language, fallback_reply(language))
     end
 
     normalized = message.unicode_normalize(:nfkc).strip
     return gas_emergency_result if Plugent::Assistant::GroundedReply::GAS_EMERGENCY.match?(normalized)
 
-    if Plugent::Assistant::Interpreter.human_requested?(normalized)
-      return handoff_result('human_requested', language, HUMAN_HANDOFF_REPLIES.fetch(language))
-    end
-    if Plugent::Assistant::Interpreter.payment_proof?(normalized)
+    return handoff_result('human_requested', language, HUMAN_HANDOFF_REPLIES.fetch(language)) if Interpreter.human_requested?(normalized)
+    if Interpreter.payment_proof?(normalized)
       return handoff_result('payment_proof', language, Plugent::Assistant::GroundedReply::PAYMENT_REPLY.fetch(language))
     end
 
+    text_boundary(normalized, language)
+  end
+
+  def self.text_boundary(text, language)
+    if LegacyReply::MISSED_VISIT.match?(text) || handoff_request?(text)
+      return handoff_result('human_needed', language, HUMAN_HANDOFF_REPLIES.fetch(language))
+    end
+    return result('safe_fallback', 'unsafe_prompt', language, fallback_reply(language)) if LegacyReply::INJECTION.match?(text)
+    return result('safe_fallback', 'abuse_boundary', language, LegacyReply::ABUSE_REPLY.fetch(language)) if LegacyReply::ABUSE.match?(text)
+
+    return result('clarify', 'disclose_ai_and_offer_human', language, LegacyReply::AI_OFFER.fetch(language)) if LegacyReply::AI_QUESTION.match?(text)
+
     nil
+  end
+
+  def self.handoff_request?(text)
+    return false if Interpreter.payment_question?(text)
+    return false if /\brefund\s+policy\b|রিফান্ড\s+নীতি/i.match?(text) &&
+                    !/\b(?:want|need|request|process|issue|give|send|claim)\b|চাই|দিন|দেন/i.match?(text)
+
+    LegacyReply::HANDOFF.match?(text)
   end
 
   def self.fallback_reply(language)
@@ -67,5 +87,5 @@ class Plugent::Assistant::Agent::SafetyPolicy
     }
   end
 
-  private_class_method :gas_emergency_result, :handoff_result, :result
+  private_class_method :gas_emergency_result, :handoff_result, :result, :text_boundary, :handoff_request?
 end

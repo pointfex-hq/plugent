@@ -2,7 +2,8 @@
 
 class Plugent::Assistant::PreviewPolicy
   CHANNEL = 'test_chat'
-  SUPPRESSED = { outcome: 'suppressed', reason_code: 'assistant_disabled', reply_text: nil, sources: [], cards: [], handoff: nil }.freeze
+  SUPPRESSED = { outcome: 'suppressed', reason_code: 'assistant_disabled', reply_text: nil,
+                 sources: [], cards: [], handoff: nil, trace: nil }.freeze
 
   def self.load(account_id:, actor:)
     Plugent::ShopContext.with(account_id: account_id, actor: actor, owner: true) { |account| for_shop(account.id) }
