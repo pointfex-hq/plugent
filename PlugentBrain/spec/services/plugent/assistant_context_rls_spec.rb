@@ -190,7 +190,7 @@ RSpec.describe Plugent::AssistantContext, type: :model do
 
   it 'blocks all writes under AssistantContext and under raw assistant RLS even in a read-write transaction' do
     as_restricted_role do
-      context_a = described_class.for_account(account_id: shop_a.id, channel: 'web')
+      context_a = described_class.for_owner_preview(account_id: shop_a.id, actor: owner_a)
 
       expect do
         context_a.with_read_access do
@@ -224,8 +224,12 @@ RSpec.describe Plugent::AssistantContext, type: :model do
     as_restricted_role do
       expect { described_class.for_owner_preview(account_id: shop_a.id, actor: owner_a) }
         .to raise_error(Plugent::ShopContext::DeletionPending)
-      expect { described_class.for_account(account_id: shop_a.id, channel: 'test_chat') }
-        .to raise_error(described_class::AccountUnavailable)
     end
+  end
+
+  it 'does not expose unverified account-id context factories or public direct initialization' do
+    expect(described_class).not_to respond_to(:for_account)
+    expect { described_class.new(account_id: shop_a.id, shop_name: shop_a.name, channel: 'test_chat', actor_type: :service) }
+      .to raise_error(NoMethodError)
   end
 end

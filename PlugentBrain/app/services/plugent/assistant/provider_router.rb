@@ -35,10 +35,12 @@ class Plugent::Assistant::ProviderRouter
 
   def reservation_microusd(input_tokens)
     estimates = @providers.filter_map do |provider|
-      next unless provider.rates
-
-      max_tokens = provider.respond_to?(:max_output_tokens) ? provider.max_output_tokens : provider.class::MAX_OUTPUT_TOKENS
-      usd(provider.rates, input_tokens, max_tokens)
+      if provider.respond_to?(:reservation_microusd)
+        provider.reservation_microusd(input_tokens)
+      elsif provider.rates
+        max_tokens = provider.respond_to?(:max_output_tokens) ? provider.max_output_tokens : provider.class::MAX_OUTPUT_TOKENS
+        usd(provider.rates, input_tokens, max_tokens)
+      end
     end
     estimates.max || BigDecimal(0)
   end

@@ -9,6 +9,8 @@ class Plugent::Assistant::ProviderAdapter
 
   DEADLINE_SECONDS = 5
   DEFAULT_BASE_URL = nil
+  DEFAULT_FALLBACK_RATES = [BigDecimal('1.00'), BigDecimal('3.00')].freeze
+  LOCAL_HOSTS = %w[localhost 127.0.0.1 ::1 host.docker.internal].freeze
   DeadlineExceeded = Class.new(StandardError)
   Error = Class.new(StandardError) do
     attr_reader :telemetry
@@ -46,6 +48,11 @@ class Plugent::Assistant::ProviderAdapter
 
   def rates
     self.class::RATES[model]
+  end
+
+  def reservation_microusd(input_tokens)
+    input_rate, output_rate = effective_rates
+    (input_rate * input_tokens) + (output_rate * max_output_tokens)
   end
 
   def call(facts:, language:, mode: :wording, deadline: nil)
@@ -187,5 +194,26 @@ class Plugent::Assistant::ProviderAdapter
 
   def count(value)
     value if value.is_a?(Integer) && value >= 0
+  end
+
+  def effective_rates
+    configured_env_rates || rates || unlisted_rates
+  end
+
+  def configured_env_rates
+    raw_in = ENV['PLUGENT_LLM_INPUT_RATE_USD_PER_M'].presence
+    raw_out = ENV['PLUGENT_LLM_OUTPUT_RATE_USD_PER_M'].presence
+    return unless raw_in && raw_out
+
+    pair = [BigDecimal(raw_in), BigDecimal(raw_out)]
+    pair if pair.all? { |rate| rate >= 0 }
+  rescue ArgumentError
+    nil
+  end
+
+  def unlisted_rates
+    return [BigDecimal(0), BigDecimal(0)] if !@require_key && LOCAL_HOSTS.include?(@endpoint_uri&.host&.downcase)
+
+    DEFAULT_FALLBACK_RATES
   end
 end

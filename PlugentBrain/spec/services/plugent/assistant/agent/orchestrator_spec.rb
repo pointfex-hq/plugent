@@ -4,7 +4,10 @@ require 'rails_helper'
 
 RSpec.describe Plugent::Assistant::Agent::Orchestrator do
   let(:contract) { Plugent::Assistant::ProviderContract }
-  let(:context) { Plugent::AssistantContext.new(account_id: 7, shop_name: 'Kotha Fashion', channel: 'test_chat', actor_type: :owner_preview) }
+  let(:context) do
+    Plugent::AssistantContext.send(:new, account_id: 7, shop_name: 'Kotha Fashion', channel: 'test_chat', actor_type: :owner_preview)
+  end
+  let(:budget) { instance_double(Plugent::Assistant::ReplyBudget, reserve: nil) }
   let(:logs) { StringIO.new }
   let(:now) { [100.0] }
   let(:clock) { -> { now.first } }
@@ -50,6 +53,10 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       def supports_tools?
         supports_tools
       end
+
+      def reservation_microusd(input_tokens)
+        (BigDecimal('0.17') * input_tokens) + (BigDecimal('0.36') * 512)
+      end
     end.new(configured, supports_tools, 'openai/gpt-oss-20b', recorded_requests)
 
     provider.define_singleton_method(:complete) do |request|
@@ -89,7 +96,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
                                tool_response([build_call(id: 'c2', name: 'get_product_details', arguments: { 'item_id' => 101 })]),
                                text_response('Black Cotton Panjabi is BDT 1850.00 (100% Cotton, 4 in stock).')
                              ])
-    orchestrator = described_class.new(provider: provider, tools: tools, logger: Logger.new(logs), clock: clock)
+    orchestrator = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
 
     result = orchestrator.call(context: context, message: 'What is the price and material of cotton panjabi?')
 
@@ -128,7 +135,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
                                              ]),
                                text_response('I found matching shirts in the catalogue.')
                              ])
-    orchestrator = described_class.new(provider: provider, tools: guarded_tools, logger: Logger.new(logs), clock: clock)
+    orchestrator = described_class.new(provider: provider, tools: guarded_tools, budget: budget, logger: Logger.new(logs), clock: clock)
 
     result = orchestrator.call(context: context, message: 'Find a shirt')
 
@@ -150,7 +157,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
                                     tool_response([build_call(id: 'c2', name: 'search_catalogue', arguments: { 'query' => 'b' })])
                                   ])
     limits = Plugent::Assistant::Agent::Limits.from_env(max_model_rounds: 2, max_tool_calls: 4)
-    orchestrator = described_class.new(provider: loop_provider, tools: tools, limits: limits, logger: Logger.new(logs), clock: clock)
+    orchestrator = described_class.new(provider: loop_provider, tools: tools, limits: limits, budget: budget, logger: Logger.new(logs), clock: clock)
     expect(orchestrator.call(context: context, message: 'Show panjabi')).to include(outcome: 'safe_fallback', reason_code: 'budget_exhausted')
 
     tool_capped_provider = fake_provider(responses: [
@@ -160,7 +167,8 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
                                                          ])
                                          ])
     tool_limits = Plugent::Assistant::Agent::Limits.from_env(max_model_rounds: 4, max_tool_calls: 1)
-    capped = described_class.new(provider: tool_capped_provider, tools: tools, limits: tool_limits, logger: Logger.new(logs), clock: clock)
+    capped = described_class.new(provider: tool_capped_provider, tools: tools, limits: tool_limits, budget: budget,
+                                 logger: Logger.new(logs), clock: clock)
     expect(capped.call(context: context, message: 'Show panjabi')).to include(outcome: 'safe_fallback', reason_code: 'budget_exhausted')
 
     slow_provider = fake_provider(responses: [
@@ -169,30 +177,32 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
                                       tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'a' })])
                                     }
                                   ])
-    slow_orchestrator = described_class.new(provider: slow_provider, tools: tools, logger: Logger.new(logs), clock: clock)
+    slow_orchestrator = described_class.new(provider: slow_provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
     expect(slow_orchestrator.call(context: context, message: 'Show panjabi')).to include(outcome: 'safe_fallback', reason_code: 'turn_timeout')
   end
 
   it 'returns a safe fallback on provider outages, unconfigured provider, or unsupported tool capability' do
     quota_error = ->(_req) { raise Plugent::Assistant::ProviderAdapter::Error.new('provider_quota', { http_status: 429 }) }
     outage_provider = fake_provider(responses: [quota_error])
-    orchestrator = described_class.new(provider: outage_provider, tools: tools, logger: Logger.new(logs), clock: clock)
+    orchestrator = described_class.new(provider: outage_provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
     outage_result = orchestrator.call(context: context, message: 'Price of panjabi?')
     expect(outage_result).to include(outcome: 'safe_fallback', reason_code: 'provider_quota')
     expect(outage_result.dig(:trace, :events).last).to include(type: 'provider_error', error: 'provider_quota', http_status: 429)
 
     unconfigured = fake_provider(responses: [], configured: false)
-    expect(described_class.new(provider: unconfigured, tools: tools, logger: Logger.new(logs)).call(context: context, message: 'Hi'))
+    expect(described_class.new(provider: unconfigured, tools: tools, budget: budget, logger: Logger.new(logs))
+                            .call(context: context, message: 'Hi'))
       .to include(outcome: 'safe_fallback', reason_code: 'provider_unconfigured')
 
     no_tools = fake_provider(responses: [], supports_tools: false)
-    expect(described_class.new(provider: no_tools, tools: tools, logger: Logger.new(logs)).call(context: context, message: 'Hi'))
+    expect(described_class.new(provider: no_tools, tools: tools, budget: budget, logger: Logger.new(logs))
+                            .call(context: context, message: 'Hi'))
       .to include(outcome: 'safe_fallback', reason_code: 'provider_capability_unsupported')
   end
 
   it 'keeps deterministic emergency and human-handoff guardrails ahead of the model loop' do
     provider = fake_provider(responses: [])
-    orchestrator = described_class.new(provider: provider, tools: tools, logger: Logger.new(logs), clock: clock)
+    orchestrator = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
 
     gas = orchestrator.call(context: context, message: 'I smell gas leak in the kitchen')
     expect(gas).to include(outcome: 'would_handoff', reason_code: 'safety_emergency')
@@ -201,5 +211,39 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     human = orchestrator.call(context: context, message: 'Please connect me to a human agent')
     expect(human).to include(outcome: 'would_handoff', reason_code: 'human_requested')
     expect(provider.requests).to be_empty
+  end
+
+  it 'reserves daily spend via ReplyBudget before every model round' do
+    reservations = []
+    recording_budget = instance_double(Plugent::Assistant::ReplyBudget)
+    allow(recording_budget).to receive(:reserve) do |account_id, micro_bdt|
+      reservations << [account_id, micro_bdt]
+      nil
+    end
+    provider = fake_provider(responses: [
+                               tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'panjabi' })]),
+                               text_response('Found panjabi.')
+                             ])
+    orchestrator = described_class.new(provider: provider, tools: tools, budget: recording_budget, logger: Logger.new(logs), clock: clock)
+    result = orchestrator.call(context: context, message: 'Show panjabi')
+
+    expect(result[:outcome]).to eq('answer')
+    expect(reservations.map(&:first)).to eq([7, 7])
+    expect(reservations.map(&:last)).to all(be > 0)
+    expect(result.dig(:trace, :reserved_micro_bdt)).to eq(reservations.sum(&:last))
+  end
+
+  it 'blocks model calls when daily quota is exhausted or budget is unavailable' do
+    blocked_provider = fake_provider(responses: [text_response('Should not run')])
+    exhausted_budget = instance_double(Plugent::Assistant::ReplyBudget, reserve: 'shop_quota_exceeded')
+    blocked = described_class.new(provider: blocked_provider, tools: tools, budget: exhausted_budget, logger: Logger.new(logs), clock: clock)
+                             .call(context: context, message: 'Price?')
+    expect(blocked).to include(outcome: 'safe_fallback', reason_code: 'shop_quota_exceeded')
+
+    unavailable_budget = instance_double(Plugent::Assistant::ReplyBudget, reserve: 'budget_unavailable')
+    unavailable = described_class.new(provider: blocked_provider, tools: tools, budget: unavailable_budget, logger: Logger.new(logs), clock: clock)
+                                 .call(context: context, message: 'Price?')
+    expect(unavailable).to include(outcome: 'safe_fallback', reason_code: 'budget_unavailable')
+    expect(blocked_provider.requests).to be_empty
   end
 end
