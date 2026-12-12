@@ -59,7 +59,6 @@ class Plugent::Assistant::Agent::TurnTrace
   end
 
   def record_tool_result(tool:, arguments:, result:, started:)
-    @sources.concat(Array(result[:sources])) if result[:sources].present?
     @events << {
       type: 'tool_call', round: @rounds, tool: tool, arguments: arguments,
       status: result[:ok] == false ? 'error' : 'ok', error: result[:error],
