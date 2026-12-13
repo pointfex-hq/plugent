@@ -1,5 +1,7 @@
 # Team status
 
+The [v4 plan](../../plan/phase-2-improvements/README.md) is documented. Phase 2.5 assignment is pending. Start with diagnostics only after assignment.
+
 ## Start here
 
 **14 December 2026 · Phase 2 is in Owner Test Chat. Acceptance and customer activation remain pending.** The last verified application baseline is [dev at a3ddc75](https://github.com/pointfex-hq/plugent/commit/a3ddc7562bd4e5bbc9dead70cafb4b1e78f540d1) from [PR #58](https://github.com/pointfex-hq/plugent/pull/58). Fetch current dev before branching. Use the assigned revision when reproducing a result.

@@ -1,5 +1,7 @@
 # ফেজ ২ · AI Sales Assistant ও Product Discovery
 
+For remaining work use the [v4 engineering plan](phase-2-improvements/README.md). Earlier design targets below are background where they differ.
+
 > **Phase 2 scope and original work breakdown.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
 
 **Earlier checkpoint.** The local candidate at `92187e0` passed the fresh fictional evaluation and the ordinary regression. The historical reserved run scored 42/48. Commit `0a289be` covered the booking, service-price and staff-request misses with new regression cases. Team photo, language and deployment acceptance remains open. [Earlier evidence](evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze) · [Open checks](../docs/team/OPEN_ISSUES.md#phase-2-freeze)

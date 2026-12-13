@@ -1,5 +1,7 @@
 # Plugent team workflow
 
+For [Phase 2 improvements](phase-2-improvements/README.md), one assigned member owns 2.5 through A–G. Review diagnostic evidence after A before starting B.
+
 > **Use current dev for new branches. Historical branches apply only to pinned reruns.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
 
 **Earlier checkpoint.** Gate 1 Go was recorded at `cbdff1f` on `pramit/plugent-gate1-phase1-handoff` after the independent Linux Mint run passed at `f498779a8875ef313f4e00194b41b5f83b067090`. The report did not name the independent runner. Keep the recorded result and review Phase 1 contract sign-offs and integration separately. [Decision](gate-1/GO-NO-GO.md) · [Sign-off](gate-1/API-DB-SIGNOFF.md)

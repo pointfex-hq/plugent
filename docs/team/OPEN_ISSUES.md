@@ -1,10 +1,12 @@
 # Open issues
 
+The [v4 plan](../../plan/phase-2-improvements/README.md) defines the next proposed tracking issue. The first review is after PR A.
+
 [Current project status](STATUS.md) · [Proposed remaining work](../../plan/phase-2-remaining.md) · [Live GitHub issues](https://github.com/pointfex-hq/plugent/issues)
 
 ## Next tickets in dependency order
 
-Snapshot after PR #58 on 14 December 2026. Confirm issue state and assignee before starting. The proposed 2.5–2.7 work has no assigned ticket numbers here.
+Snapshot after PR #59 on 14 December 2026. Confirm issue state and assignee before starting. The proposed 2.5–2.7 work has no assigned ticket numbers here.
 
 | Issue | Outstanding evidence or decision |
 | --- | --- |

@@ -2,24 +2,24 @@
 
 > **Planning reference.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
 
-**Planning proposal · 14 December 2026.** This expands Phase 2 of the [four-phase roadmap](README.md#four-phases). The numbers below are planning references, not GitHub issue numbers or new release approvals. Check [current delivery](../docs/team/STATUS.md) and [open issues](../docs/team/OPEN_ISSUES.md) before taking a task.
+**Engineering plan v4 · 14 December 2026.** This expands Phase 2 of the [four-phase roadmap](README.md#four-phases). The numbers below are planning references, not GitHub issue numbers or new release approvals. Check [current delivery](../docs/team/STATUS.md) and [open issues](../docs/team/OPEN_ISSUES.md) before taking a task.
 
 The priority is useful seller replies when model capacity is limited. Keep development in Owner Test Chat using fictional data. Reuse the existing Rails tools, authorization, evidence validation, Redis commit and handoff boundaries.
 
 ## 2.5 · Reliability
 
-Start with 01–02. Turn the observed failures into reproducible tests before choosing a provider or changing retries.
+Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assignment sequence](phase-2-improvements/2.5-engine-reliability.md). The numbered rows track scope. PRs A–G define delivery order. Start with 01–02. Turn the observed failures into reproducible tests before choosing a provider or changing retries.
 
 | Step | Work | Evidence for review |
 | --- | --- | --- |
 | 01 | Trace one accepted turn from POST through worker, tools, Redis and GET | Count calls, queue time, reservations and final outcome without sensitive payloads |
 | 02 | Reproduce 429, HTTP 400, malformed output and timeout separately | Record sanitized failure category, retry hints and whether a tool already ran. Do not assume all failures are quota |
-| 03 | Verify capabilities, model configuration and existing fallback selection | Replay identical tool contracts across adapters. Unapproved destinations get no traffic |
-| 04 | Coordinate request and token capacity in Redis across workers and shops | Concurrent tests demonstrate fairness, bounded waits, duplicate protection and cancellation under scarcity |
+| 03 | Verify one approved model profile and disable automatic fallback | Replay identical tool contracts across adapters. Unapproved destinations get no traffic |
+| 04 | Coordinate request and token capacity in Redis across workers and shops | Use short rate windows, enforce shop bounds and admit one active preview turn per session |
 | 05 | Improve recovery within one deadline | Respect retry hints. Avoid blind retries on invalid requests or uncertain outcomes. One turn can commit only once |
 | 06 | Answer clear, verified requests locally during outages | Recheck SKU, variant, price, stock and policy. Clarify ambiguous intent. Claim handoff only after recording it |
-| 07 | Reconcile estimated reservations with available usage and costs | Test concurrent caps, missing usage, billing boundaries and provider changes |
-| 08 | Expose operational health and controls | Verify redaction, kill switch, safe recovery and per-shop visibility |
+| 07 | Move spend authority to PostgreSQL using micro-BDT | Test concurrent caps, missing usage, billing boundaries and provider changes |
+| 08 | Add Super Admin profile switching, rollback and pause | Verify redaction, kill switch, safe recovery and per-shop visibility |
 
 ## 2.6 · Seller conversations
 
@@ -41,10 +41,10 @@ Build on accepted memory and the existing recommendation evaluator. Add tools on
 
 | Step | Work | Evidence for review |
 | --- | --- | --- |
-| 18 | Keep photo suggestions optional and independently switchable | Proposed 40 development checks below. Disable suggestions for unreliable scenarios. No advanced vision rebuild |
-| 19 | Automate regression checks with scripted providers | Proposed 230 cases across discovery, memory, pricing, languages, policy, failures, handoff and isolation. Keep holdouts separate |
+| 18 | Keep photo suggestions optional and independently switchable | Use available permission-cleared examples. Disable suggestions for unreliable scenarios. No advanced vision rebuild |
+| 19 | Automate regression checks with scripted providers | About 50 development cases including 20 offline cases across discovery, memory, pricing, languages, policy, failures, handoff and isolation. Keep holdouts separate |
 | 20 | Simulate outages and races | Exercise provider failure, Redis and database issues, duplicated requests, settings changes and worker restart |
-| 21 | Run representative live development probes | Confirm provider, spend cap, privacy settings and pacing. Report failed and successful turns separately |
+| 21 | Run representative live development probes | Require written approval for the model, data, request cap and spend cap. Report failed and successful turns separately |
 | 22 | Obtain independent language review | Keep #11 and #19 separate. Score full conversations by language. Require at least 80% at 4/5 or higher and zero critical invented facts or private disclosures |
 | 23 | Verify one integrated candidate on the target host | #49 requires 100 turns across 50 concurrent conversations, zero losses, mean first reply under 10 s, at least 95 within 30 s, deletion and recovery evidence |
 | 24 | Reconcile implementation and documentation | Record exact tested tree, evidence and outstanding risks. Close only supported tickets |
@@ -52,7 +52,7 @@ Build on accepted memory and the existing recommendation evaluator. Add tools on
 
 ### Photo trial boundary
 
-Use existing permission-cleared development material where possible. The proposed split covers 10 clear products plus five each for alternate angles, changed lighting, lookalikes, wrong shop, unrelated and ambiguous photos. Report distinct images and repeated cases separately. Confirm that hidden, removed and foreign products never appear. Ask for clarification when unsure.
+Use existing permission-cleared development material where possible. Include clear products, alternate angles, changed lighting, lookalikes, wrong shop, unrelated and ambiguous photos. Report distinct images and repeated cases separately. Confirm that hidden, removed and foreign products never appear. Ask for clarification when unsure.
 
 A small trial cannot satisfy the independent 120-positive and 120-negative gate. The existing gate requires at least 102 top-three hits, at most six false accepts and zero ineligible results. If the owner chooses a text-only pilot, document the decision, disabled features, residual risks and re-entry criteria in #50 before changing release scope. Keep reviewer images out of development.
 
