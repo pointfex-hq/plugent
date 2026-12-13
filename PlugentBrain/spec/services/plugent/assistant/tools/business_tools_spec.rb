@@ -164,6 +164,90 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     registry.execute(name: name, arguments: validation.arguments, context: context, max_result_bytes: 8_192)
   end
 
+  def seed_bulk_knowledge_entries!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      rows = (1..105).map do |index|
+        { account_id: shop_a.id, kind: 'faq', title: "Filler Knowledge #{index}", body: "Filler body #{index}",
+          aliases: [], active: true, private_entry: false }
+      end
+      Plugent::KnowledgeEntry.create!(rows)
+      create_late_knowledge_fixtures!
+    end
+  end
+
+  def create_late_knowledge_fixtures!
+    {
+      shop_note: Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'policy', title: 'Late ExchangeWindow Rule',
+        body: 'Exchanges happen at DhanmondiDesk within 7 days.', aliases: ['bodol-rule'],
+        active: true, private_entry: false, timed_offer: true, expires_at: 2.days.from_now.change(usec: 0)
+      ),
+      linked_note: Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'faq', title: 'EmbroideryCare Guide',
+        body: 'Dry clean only for embroidered panjabi.', catalogue_item_id: seeded[:panjabi].id,
+        active: true, private_entry: false
+      ),
+      category_note: Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'faq', title: 'PanjabiIroning Guide',
+        body: 'Steam iron panjabi inside out.', category: '  PANJABI  ', active: true, private_entry: false
+      )
+    }
+  end
+
+  def seed_slot_and_ambiguity_knowledge!
+    seed_foreign_slot_noise!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      archived = create_catalog_item('Archived Coat', 'ARC-COAT-1', status: 'visible', price_bdt: 2000, stock: 1)
+      seed_ineligible_slot_noise!(archived)
+      archived.update!(status: 'archived')
+      seed_eligible_ambiguity_fixtures!
+    end
+  end
+
+  def seed_foreign_slot_noise!
+    Plugent::ShopContext.with(account_id: shop_b.id, actor: owner_b, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop_b.id, kind: 'policy', title: 'Foreign SlotProbeToken Policy',
+        body: 'Foreign shop note', active: true, private_entry: false
+      )
+    end
+  end
+
+  def seed_ineligible_slot_noise!(archived)
+    templates = [
+      { private_entry: true, active: true },
+      { private_entry: false, active: false },
+      { private_entry: false, active: true, expires_at: 1.hour.ago },
+      { private_entry: false, active: true, catalogue_item_id: seeded[:hidden].id },
+      { private_entry: false, active: true, catalogue_item_id: archived.id },
+      { private_entry: false, active: true, category: 'Shoes' }
+    ]
+    rows = (0...108).map do |index|
+      templates[index % templates.size].merge(
+        account_id: shop_a.id, kind: 'policy', title: "Ineligible SlotProbeToken #{index}", body: 'Must not consume slots'
+      )
+    end
+    Plugent::KnowledgeEntry.create!(rows)
+  end
+
+  def seed_eligible_ambiguity_fixtures!
+    noise = (1..102).map do |index|
+      { account_id: shop_a.id, kind: 'faq', title: "BulkNoiseTerm #{index}", body: "Noise #{index}", active: true, private_entry: false }
+    end
+    Plugent::KnowledgeEntry.create!(noise)
+    {
+      eligible: create_kb('Eligible SlotProbeToken Policy', 'Valid public policy found cleanly.'),
+      shop_return: create_kb('Shop CompetingReturn', '7-day return.'),
+      item_return: create_kb('Item CompetingReturn', '3-day exchange only.', catalogue_item_id: seeded[:panjabi].id),
+      long_note: create_kb('VerboseWarranty Policy', 'Warranty clause. ' * 60)
+    }
+  end
+
+  def create_kb(title, body, **overrides)
+    defaults = { account_id: shop_a.id, kind: 'policy', title: title, body: body, active: true, private_entry: false }
+    Plugent::KnowledgeEntry.create!(defaults.merge(overrides))
+  end
+
   it 'searches descriptions, custom fields, Bangla/Banglish queries and excludes hidden or foreign items' do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
@@ -228,6 +312,55 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
 
       blocked = run_tool('search_shop_knowledge', { 'query' => 'supplier buying cost' }, context_a)
       expect(blocked.dig(:data, :entries)).to be_empty
+    end
+  end
+
+  it 'finds late eligible knowledge beyond 100 rows by title, alias, and body across shop, category, and product scopes' do
+    late = seed_bulk_knowledge_entries!
+    expires_at = late[:shop_note].expires_at.iso8601
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      %w[ExchangeWindow bodol-rule DhanmondiDesk].each do |query|
+        hit = run_tool('search_shop_knowledge', { 'query' => query }, context_a)
+        expect(hit[:data]).to include(ambiguous: false)
+        expect(hit.dig(:data, :entries).sole).to include(
+          id: late[:shop_note].id, revision: late[:shop_note].revision, body_complete: true, expires_at: expires_at
+        )
+      end
+
+      linked = run_tool('search_shop_knowledge', { 'query' => 'EmbroideryCare', 'item_id' => seeded[:panjabi].id }, context_a)
+      expect(linked[:data]).to include(ambiguous: false)
+      expect(linked.dig(:data, :entries).map { |entry| entry[:id] }).to eq([late[:linked_note].id])
+
+      category_hit = run_tool('search_shop_knowledge', { 'query' => 'PanjabiIroning', 'item_id' => seeded[:panjabi].id }, context_a)
+      expect(category_hit.dig(:data, :entries).map { |entry| entry[:id] }).to eq([late[:category_note].id])
+
+      no_item = run_tool('search_shop_knowledge', { 'query' => 'EmbroideryCare' }, context_a)
+      expect(no_item.dig(:data, :entries)).to be_empty
+    end
+  end
+
+  it 'prevents ineligible or out-of-scope notes from consuming slots and keeps competing, capped, or truncated notes conservative' do
+    late = seed_slot_and_ambiguity_knowledge!
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      clean = run_tool('search_shop_knowledge', { 'query' => 'SlotProbeToken' }, context_a)
+      expect(clean[:data]).to include(ambiguous: false)
+      expect(clean.dig(:data, :entries).map { |entry| entry[:id] }).to eq([late[:eligible].id])
+
+      competing = run_tool('search_shop_knowledge', { 'query' => 'CompetingReturn', 'item_id' => seeded[:panjabi].id }, context_a)
+      expect(competing.dig(:data, :ambiguous)).to be(true)
+      expect(competing.dig(:data, :entries).map { |entry| entry[:id] }).to contain_exactly(late[:shop_return].id, late[:item_return].id)
+
+      truncated = run_tool('search_shop_knowledge', { 'query' => 'VerboseWarranty' }, context_a)
+      expect(truncated.dig(:data, :entries).sole).to include(id: late[:long_note].id, body_complete: false)
+
+      capped = run_tool('search_shop_knowledge', { 'query' => 'BulkNoiseTerm' }, context_a)
+      expect(capped.dig(:data, :ambiguous)).to be(true)
     end
   end
 

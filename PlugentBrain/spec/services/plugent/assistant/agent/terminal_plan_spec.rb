@@ -99,6 +99,29 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(attach(read, tool: 'search_shop_knowledge')).to be_empty
   end
 
+  it 'refuses definitive policy replies for competing applicable policies or capped incomplete coverage', :aggregate_failures do
+    shop_policy = { id: 10, revision: 1, title: 'Shop return', body: '7-day return.', body_complete: true }
+    item_policy = { id: 11, revision: 2, title: 'Item return', body: '3-day exchange.', body_complete: true }
+    competing = {
+      ok: true,
+      data: { entries: [shop_policy, item_policy], ambiguous: true },
+      sources: [shop_policy, item_policy].map { |entry| entry.slice(:id, :revision).merge(kind: 'faq') }
+    }
+    competing_claims = attach(competing, tool: 'search_shop_knowledge')
+    expect(render({ mode: 'grounded', claims: [competing_claims.first] })).to be_nil
+    expect(render_raw("GROUNDED: #{competing_claims.first['ref']}")).to be_nil
+
+    capped_turn = new_turn
+    capped = {
+      ok: true,
+      data: { entries: [shop_policy], ambiguous: true },
+      sources: [shop_policy.slice(:id, :revision).merge(kind: 'faq')]
+    }
+    capped_claims = capped_turn.evidence.attach('search_shop_knowledge', capped, account_id: 17, byte_limit: 4096).fetch(:claims, [])
+    expect(render({ mode: 'grounded', claims: capped_claims }, turn: capped_turn)).to be_nil
+    expect(render_raw("GROUNDED: #{capped_claims.first['ref']}", turn: capped_turn)).to be_nil
+  end
+
   {
     'Hi' => 'Hello!',
     'How are you?' => 'I am doing well!',
