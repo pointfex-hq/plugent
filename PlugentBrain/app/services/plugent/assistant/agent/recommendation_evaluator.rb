@@ -8,7 +8,7 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
   CAP_PREFIX = '\b(?:under|below|within|up\s+to|max(?:imum)?|budget(?:\s+of)?|cap\s+(?:of|at)|less\s+than)\s*(?:bdt|tk\.?|taka|৳)?\s*'
   CAP_SUFFIX = [
     '\s*(?:taka|tk\.?|bdt|টাকা(?:র)?)?\s*',
-    '(?:er\s+(?:moddhe|bhitore|vitore|niche)|budget|max|or\s+less|',
+    '(?:(?:er|takar)\s+(?:moddhe|bhitore|vitore|niche)\b|budget|max|or\s+less|',
     'এর\s+(?:মধ্যে|ভিতরে|ভেতরে|নিচে)|টাকার\s+(?:মধ্যে|নিচে)|টাকা\s+বা\s+কম)'
   ].join
   K_BUDGET_PATTERN = %r{
@@ -27,6 +27,7 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
   }ix
   FOREIGN_CURRENCY = /[$€£₹]|\b(?:usd|eur|gbp|inr|aud|cad|dollars?|euros?|pounds?|rupees?)\b/i
   BUDGET_CUE = /
+    \btakar\s+(?:moddhe|bhitore|vitore|niche)\b|
     \b(?:budget|(?:price|spending)\s+(?:cap|limit|range)|cap\s+(?:of|at))\b|বাজেট|
     \b(?:under|below|within|up\s+to|max(?:imum)?|less\s+than)\s+
     (?!\d+\s*(?:days?|hours?|mins?|minutes?|weeks?|months?|years?|cm|mm|inch))
