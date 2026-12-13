@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::Tools::KnowledgeSearchQuery
+  SearchText = Plugent::Assistant::Tools::SearchText
   Matching = Plugent::Assistant::Tools::TextMatching
   Result = Data.define(:entries, :scan_capped)
   MAX_QUERY_TERMS = 12
@@ -46,7 +47,7 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
   end
 
   def category_scope_predicate(categories)
-    trimmed = Arel::Nodes::NamedFunction.new('lower', [Arel::Nodes::NamedFunction.new('btrim', [@table[:category]])])
+    trimmed = Arel::Nodes::NamedFunction.new('lower', [Arel::Nodes::NamedFunction.new('btrim', [SearchText.normalized(@table[:category])])])
     quoted = categories.map { |value| Arel::Nodes.build_quoted(value) }
     @table[:catalogue_item_id].eq(nil).and(Arel::Nodes::In.new(trimmed, quoted))
   end
@@ -97,22 +98,11 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
     terms.map { |term| match_term(term) }.reduce(:or)
   end
 
-  def match_term(term)
-    term_variants(term).map { |needle| match_needle(needle) }.reduce(:or)
-  end
-
-  def term_variants(term)
-    variants = [term]
-    bangla = term.tr(Matching::ASCII_DIGITS, Matching::BANGLA_DIGITS)
-    variants << bangla if bangla != term
-    variants
-  end
-
-  def match_needle(needle)
+  def match_term(needle)
     pattern = "%#{ActiveRecord::Base.sanitize_sql_like(needle)}%"
-    columns = %i[title body kind category].map { |column| @table[column].matches(pattern) }
+    columns = %i[title body kind category].map { |column| SearchText.normalized(@table[column]).matches(pattern) }
     aliases_text = Arel::Nodes::NamedFunction.new('array_to_string', [@table[:aliases], Arel::Nodes.build_quoted(' ')])
-    columns << Arel::Nodes::Matches.new(aliases_text, Arel::Nodes.build_quoted(pattern), nil, false)
+    columns << Arel::Nodes::Matches.new(SearchText.normalized(aliases_text), Arel::Nodes.build_quoted(pattern), nil, false)
     columns.reduce(:or)
   end
 end

@@ -47,7 +47,7 @@ class Plugent::Assistant::Tools::SearchCatalogue
     table = Plugent::CatalogueItem.arel_table
     scope = Plugent::CatalogueItem.visible_to_assistant(account_id)
     scope = scope.where(kind: kind) if kind
-    scope = scope.where(table[:category].lower.eq(Matching.normalize(category))) if category
+    scope = scope.where(Plugent::Assistant::Tools::SearchText.normalized(table[:category].lower).eq(Matching.normalize(category))) if category
     scope
   end
 

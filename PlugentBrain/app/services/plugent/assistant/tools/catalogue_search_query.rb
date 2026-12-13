@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::Tools::CatalogueSearchQuery
+  SearchText = Plugent::Assistant::Tools::SearchText
   Matching = Plugent::Assistant::Tools::TextMatching
   Result = Data.define(:items, :scan_capped)
   MAX_QUERY_TERMS = 12
@@ -90,18 +91,7 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
     terms.map { |term| match_term(term) }.reduce(:or)
   end
 
-  def match_term(term)
-    term_variants(term).map { |needle| match_needle(needle) }.reduce(:or)
-  end
-
-  def term_variants(term)
-    variants = [term]
-    bangla = term.tr(Matching::ASCII_DIGITS, Matching::BANGLA_DIGITS)
-    variants << bangla if bangla != term
-    variants
-  end
-
-  def match_needle(needle)
+  def match_term(needle)
     pattern = "%#{ActiveRecord::Base.sanitize_sql_like(needle)}%"
     predicates = text_column_predicates(pattern) + custom_field_predicates(needle, pattern)
     predicates << variant_exists_predicate(pattern)
@@ -110,7 +100,7 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
 
   def text_column_predicates(pattern)
     %i[name sku normalized_sku category description].map do |column|
-      @items_table[column].matches(pattern)
+      SearchText.normalized(@items_table[column]).matches(pattern)
     end
   end
 
@@ -143,7 +133,7 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
 
   def jsonb_text_match(column, key, pattern, allowed_types)
     extracted = Arel::Nodes::InfixOperation.new('->>', column, Arel::Nodes.build_quoted(key))
-    matched = Arel::Nodes::Matches.new(extracted, Arel::Nodes.build_quoted(pattern), nil, false)
+    matched = Arel::Nodes::Matches.new(SearchText.normalized(extracted), Arel::Nodes.build_quoted(pattern), nil, false)
     Arel::Nodes::And.new([jsonb_type_check(column, key, allowed_types), matched])
   end
 

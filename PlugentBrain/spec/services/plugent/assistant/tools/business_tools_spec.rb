@@ -482,6 +482,7 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
       expect(flat[:data]).to include(mode: 'flat', fee_bdt: '75.00', needs_location: false)
     end
   end
+
   def run_bounded_details(args, context, byte_limit)
     validation = registry.validate('get_product_details', args)
     expect(validation).to be_ok, "Validation failed: #{validation.error} (#{validation.message})"
@@ -585,4 +586,31 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     end
   end
 
+  it 'matches compatibility characters and mixed Bengali digits in both searches' do
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      create_catalog_item('Ｌoom১2৩', 'MIX-01', price_bdt: 100, stock: 2)
+      create_kb('Ｌoom১2৩', 'Delivery details for this collection')
+    end
+
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      args = { 'query' => 'loom123' }
+      expect(run_tool('search_catalogue', args, context).dig(:data, :items).sole[:sku]).to eq('MIX-01')
+      expect(run_tool('search_shop_knowledge', args, context).dig(:data, :entries).sole[:title]).to eq('Ｌoom১2৩')
+    end
+  end
+
+  it 'withholds a single visible variant match when the unfiltered list is incomplete' do
+    seed_fifty_variant_item!
+    limit = Plugent::Assistant::Agent::Limits.from_env.max_tool_result_bytes
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      result = run_bounded_details({ 'sku' => 'PNJ-LONG-50V' }, context, limit)
+      expect(result.dig(:data, :item, :variants_truncated)).to be(true)
+      expect(result.dig(:data, :item, :variants).first[:options]).to include('colour' => 'Black', 'size' => 'XS')
+      enriched = attach_details_evidence(result, 'Price of Black XS?', limit)
+      expect(enriched[:variant_clarification_required]).to be(true)
+      expect(enriched.fetch(:claims, []).select { |claim| claim['item_id'] }).to be_empty
+    end
+  end
 end

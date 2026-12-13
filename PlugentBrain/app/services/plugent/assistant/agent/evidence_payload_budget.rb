@@ -9,10 +9,9 @@ class Plugent::Assistant::Agent::EvidencePayloadBudget
   end
 
   def self.ambiguous_variants?(item, matched)
-    return false if matched.empty?
-    return true if item[:variant_query_applied] && (matched.many? || item[:variants_truncated])
+    return true if item[:variants_truncated]
 
-    item[:variants_truncated] == true && matched.many?
+    item[:variant_query_applied] && matched.many?
   end
 
   def self.fit(payload:, candidates:, byte_limit:, flags: {})
