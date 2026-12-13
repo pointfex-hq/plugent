@@ -1,5 +1,7 @@
 # Phase 2.4 · Owner Test Chat and Phase 2 completion
 
+**14 December 2026** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
+
 Baseline **d640547** on `dev`, 13 December 2026. Member C owns preview reliability and evidence. The owner records the final decision in [#50](https://github.com/pointfex-hq/plugent/issues/50). Phase 2 is pending. Keep previews in Owner Test Chat with fictional data and no outbound delivery.
 
 ## What can start now

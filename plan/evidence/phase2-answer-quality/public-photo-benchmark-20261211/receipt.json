@@ -1,0 +1,35 @@
+{
+  "candidate": "53071a5f0e486437dbfd01867aff48950a67b333",
+  "source": "https://amazon-berkeley-objects.s3.amazonaws.com/index.html",
+  "scope": "score-blind public catalogue-view engineering benchmark; not approved customer-domain acceptance",
+  "result": {
+    "summary": true,
+    "positives": 120,
+    "negatives": 120,
+    "found": 79,
+    "accepted": 84,
+    "invalid": 0,
+    "recallInterval": [
+      0.5697,
+      0.7371
+    ],
+    "falseAcceptanceInterval": [
+      0.6128,
+      0.7747
+    ],
+    "p50Ms": 1189,
+    "p95Ms": 2002,
+    "pass": false
+  },
+  "decision": "NOT READY: visual quality gate failed",
+  "source_selection_sha256": "12ac9341dc578e2a7a9c3fbb60dcbc12a5cb14107d66f3ab2752cd529c471361",
+  "thresholds_changed_after_scoring": false,
+  "auth": "60 separate fictional Owner sessions provisioned locally and validated via real /api/v1/profile before HTTP uploads; normal Sidekiq used; no auth/quota weakening",
+  "quota": "80 photos/shop; 4 turns/Owner; defaults retained",
+  "limitations": [
+    "metadata-derived product labels were not independently reviewed",
+    "catalogue images rather than real buyer captures",
+    "negatives are product-disjoint public images; not the required 40 unrelated + 40 lookalike + 40 wrong-shop split",
+    "not reused for tuning or a second independent claim"
+  ]
+}

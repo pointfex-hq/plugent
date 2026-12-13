@@ -109,7 +109,9 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
     ['Recommend a panjabi under 1500', 'Recommend a panjabi under 1,500', 'Recommend a panjabi under ১,৫০০',
      'Recommend a panjabi under 1.5k BDT', 'Recommend a panjabi under 1.5k', 'Recommend a panjabi under ১.৫k',
      '১,৫০০ টাকার মধ্যে ভালো পাঞ্জাবি সাজেস্ট করুন', '১.৫k টাকার মধ্যে পাঞ্জাবি সাজেস্ট করুন',
-     '1,500 er moddhe panjabi suggest korun', '1.5k er moddhe panjabi suggest korun'].each do |prompt|
+     '1,500 er moddhe panjabi suggest korun', '1.5k er moddhe panjabi suggest korun',
+     'Recommend a panjabi with a cap of 1500 BDT', '১৫০০ টাকার নিচে পাঞ্জাবি সাজেস্ট করুন',
+     'Recommend a panjabi under 1,500 BDT, within 1.5k'].each do |prompt|
       evaluator = described_class.new(prompt, language: 'en')
       expect(evaluator.budget_bdt).to eq(BigDecimal(1500))
       expect(evaluator).not_to be_budget_unclear
@@ -132,7 +134,10 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
     ['Recommend a panjabi under 1.5k-2k BDT', 'Recommend a panjabi under 1.5kish BDT',
      'Recommend a panjabi under 1,50 BDT', 'Recommend a panjabi under 1.5m BDT',
      'Recommend a panjabi under fifteen hundred', 'Recommend a panjabi under der hajar taka',
-     'Recommend something within my budget'].each do |prompt|
+     'Recommend something within my budget', 'Recommend something under sixteen hundred',
+     'Recommend something under 1.5k USD', 'Recommend something under USD 1500',
+     'দেড় হাজার টাকার নিচে কিছু সাজেস্ট করুন', 'Recommend something below 1,200 BDT and within 2k',
+     'Recommend something within 2k and below 1,200 BDT'].each do |prompt|
       evaluator = described_class.new(prompt, language: 'en')
       expect(evaluator.budget_bdt).to be_nil
       expect(evaluator).to be_budget_unclear
@@ -145,6 +150,16 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
       expect(render_raw(turn, 'CLARIFY: budget')).to include(outcome: 'clarify', reason_code: 'clarify_budget', sources: [])
       expect(render_raw(turn, 'UNAVAILABLE')).to include(outcome: 'clarify', reason_code: 'clarify_budget', sources: [])
     end
+  end
+
+  it 'renders the same decimal cap it applied to a recommendation' do
+    item = { id: 41, revision: 1, name: 'Budget Panjabi', price_mode: 'fixed', price_bdt: '1500.50',
+             stock_state: 'in_stock', custom_fields: { 'material' => 'Cotton' }, variants: [] }
+    turn = build_turn('Recommend a panjabi within 1500.50 BDT')
+    claims = turn.evidence.attach('get_product_details', details_for(item), account_id: 17, byte_limit: 4096).fetch(:claims, [])
+    rec = claims.find { |claim| claim['kind'] == 'recommendation' }
+
+    expect(render_raw(turn, "GROUNDED: #{rec.fetch('ref')}")[:reply_text]).to include('৳1500.50', 'within your ৳1500.50 budget')
   end
 
   it 'uses variant-specific prices and hard size/availability constraints for budget recommendations', :aggregate_failures do

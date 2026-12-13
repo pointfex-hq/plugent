@@ -4,7 +4,7 @@ require 'net/http'
 
 module Plugent::Assistant
   class PhotoEncoder
-    VERSION = 'clip-vit-b32-e8518f8b-center-v1'
+    VERSION = 'clip-vit-b32-e8518f8b-center-white-v3'
     MAX_QUERY_VIEWS = 10
     class Unavailable < StandardError; end
 
@@ -22,7 +22,7 @@ module Plugent::Assistant
     def query(bytes, balanced: false)
       suffix = balanced ? '/query/balanced' : '/query'
       vectors = fetch_embeddings(bytes, suffix: suffix)['embeddings']
-      raise Unavailable unless vectors.is_a?(Array) && vectors.size.between?(1, MAX_QUERY_VIEWS) && vectors.all? { |vector| valid_vector?(vector) }
+      raise Unavailable unless vectors.is_a?(Array) && vectors.size.between?(0, MAX_QUERY_VIEWS) && vectors.all? { |vector| valid_vector?(vector) }
 
       vectors
     end
