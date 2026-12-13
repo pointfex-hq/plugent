@@ -23,13 +23,21 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
 
     context.with_read_access do |account|
       item = Plugent::CatalogueItem.visible_to_assistant(account.id).find_by(id: item_id) if item_id
-      entries = Plugent::KnowledgeEntry.where(account_id: account.id).published_for_reply.order(:id).limit(MAX_SCAN).to_a
-      ranked = rank_entries(entries, query, item)
-      build_response(ranked.first(limit), item, ambiguous: ranked.many? || entries.size == MAX_SCAN)
+      result = load_candidates(account.id, item: item, query: query)
+      ranked = rank_entries(result.entries, query, item)
+      build_response(ranked.first(limit), item, ambiguous: ranked.many? || result.scan_capped)
     end
   end
 
   private
+
+  def load_candidates(account_id, item:, query:)
+    Plugent::Assistant::Tools::KnowledgeSearchQuery.new(
+      account_id: account_id,
+      item: item,
+      max_scan: MAX_SCAN
+    ).fetch(query)
+  end
 
   def rank_entries(entries, query, item)
     normalized_query = Matching.normalize(query)
