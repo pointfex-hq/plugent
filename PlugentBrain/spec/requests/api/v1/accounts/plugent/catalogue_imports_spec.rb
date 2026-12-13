@@ -176,6 +176,53 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     )
   end
 
+  it 'keeps seller CSV values out of SQL debug logs during confirmation while preserving safe diagnostics and persistence', :aggregate_failures do
+    name_sentinel = 'SyntheticConfirmSilk8412'
+    sku_sentinel = 'SKU-ConfirmTag9531'
+    price_sentinel = '7391.25'
+    stock_sentinel = '4827'
+    material_sentinel = 'SyntheticWeave6104'
+    csv = <<~CSV
+      Product,Code,Mode,Amount,Units,Fabric,Unused
+      #{name_sentinel},#{sku_sentinel},fixed,#{price_sentinel},#{stock_sentinel},#{material_sentinel},unused
+    CSV
+    preview_id = preview(csv).dig('data', 'preview_id')
+    expect(response).to have_http_status(:created)
+
+    log = StringIO.new
+    logger = ActiveRecord::Base.logger
+    ActiveRecord::Base.logger = ActiveSupport::Logger.new(log, level: Logger::DEBUG)
+
+    begin
+      result = confirm(preview_id).fetch('data')
+    ensure
+      ActiveRecord::Base.logger = logger
+    end
+
+    expect(response).to have_http_status(:ok)
+    expect(log.string).to include('SELECT "plugent"."import_previews".*', 'UPDATE "plugent"."import_previews"')
+    expect(log.string).not_to include(
+      name_sentinel, name_sentinel.downcase,
+      sku_sentinel, sku_sentinel.downcase,
+      price_sentinel, stock_sentinel,
+      material_sentinel, material_sentinel.downcase
+    )
+
+    expect(result).to include('preview_id' => preview_id, 'created_count' => 1)
+    created_id = result.fetch('item_ids').sole
+    expect(Plugent::CatalogueItem.find(created_id)).to have_attributes(
+      account_id: shop.id,
+      name: name_sentinel,
+      sku: sku_sentinel,
+      normalized_sku: sku_sentinel.downcase,
+      price_bdt: BigDecimal(price_sentinel),
+      stock: stock_sentinel.to_i,
+      custom_fields: { 'material' => material_sentinel }
+    )
+
+    expect { expect(confirm(preview_id).fetch('data')).to eq(result) }.not_to change(Plugent::CatalogueItem, :count)
+  end
+
   it 'keeps legacy template download, preview and confirmation compatible' do
     headers = owner.create_new_auth_token
     as_runtime { get path('template'), headers: headers }
