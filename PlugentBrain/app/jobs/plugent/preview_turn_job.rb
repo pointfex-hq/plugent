@@ -54,7 +54,14 @@ class Plugent::PreviewTurnJob < ApplicationJob
   end
 
   def execute_turn(account_id:, actor:, row:, photo:, conversation:)
-    return [run_photo_turn(account_id: account_id, actor: actor, photo: photo, conversation: conversation), nil] if row[:photo]
+    if row[:photo]
+      snapshot = Plugent::Assistant::ConversationMemory.new.read_snapshot(
+        account_id: account_id, session_key: conversation, policy_revision: row[:policy_revision]
+      )
+      result = run_photo_turn(account_id: account_id, actor: actor, photo: photo, conversation: conversation)
+      proposal = Plugent::Assistant::ConversationMemory.handoff_proposal(snapshot, row[:policy_revision]) if result[:outcome] == 'would_handoff'
+      return [result, proposal]
+    end
 
     run_agent_turn(
       account_id: account_id, actor: actor, text: row.fetch(:text),
@@ -76,7 +83,6 @@ class Plugent::PreviewTurnJob < ApplicationJob
       context: context, session_key: conversation, message: text,
       persist: false, policy_revision: expected_revision
     )
-    state.apply(account_id, conversation, result[:reason_code]) if result[:outcome] == 'would_handoff'
     [format_agent_payload(result), result[:memory_proposal]]
   end
 
@@ -139,7 +145,8 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def run_photo_turn(account_id:, actor:, photo:, conversation:)
     caption = photo&.fetch(:text).to_s
     message = caption.presence || 'Photo match'
-    result = Plugent::Assistant::GroundedReply.new(account_id: account_id, actor: actor).call(
+    state = Plugent::Assistant::PreviewConversationState.new
+    result = Plugent::Assistant::GroundedReply.new(account_id: account_id, actor: actor, state: state).call(
       message: message, customer_key: "preview-owner:#{actor.id}", conversation_key: conversation,
       model_replies: false, tailored_replies: false, open_questions: false
     ) do |language|

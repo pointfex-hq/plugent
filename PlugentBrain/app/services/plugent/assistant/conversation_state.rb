@@ -66,9 +66,13 @@ class Plugent::Assistant::ConversationState
       pending_delivery_area: @redis.hexists(key, 'zone_question'), item_ids: pair&.split(',')&.map(&:to_i) }.compact
   end
 
+  def self.redis_key(account_id, conversation_key)
+    "plugent:assistant:conversation:#{account_id}:#{Digest::SHA256.hexdigest(conversation_key)}"
+  end
+
   private
 
   def redis_key(account_id, conversation_key)
-    "plugent:assistant:conversation:#{account_id}:#{Digest::SHA256.hexdigest(conversation_key)}"
+    self.class.redis_key(account_id, conversation_key)
   end
 end

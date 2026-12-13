@@ -72,6 +72,21 @@ RSpec.describe Plugent::PreviewTurnJob do
     )
   end
 
+  it 'does not apply a handoff when the final policy check suppresses it' do
+    row = { turn_id: turn_id, session_key: session_key, text: 'Staff please', policy_revision: 3 }
+    allow(store).to receive_messages(claim: row, take_photo: nil)
+    allow(runtime).to receive(:call).and_return(
+      outcome: 'would_handoff', reason_code: 'human', language: 'en', memory_proposal: { expected_version: 0, state: {} }
+    )
+    allow(policy).to receive(:present).and_return(Plugent::Assistant::PreviewPolicy::SUPPRESSED)
+
+    described_class.new.perform(account_id, actor.id, turn_id)
+
+    expect(state).not_to have_received(:apply)
+    expect(store).not_to have_received(:complete_with_memory)
+    expect(store).to have_received(:complete).with(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED)
+  end
+
   it 'suppresses turns when the assistant setting is disabled' do
     row = { turn_id: turn_id, session_key: session_key, text: 'Hello', policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: nil)

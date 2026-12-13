@@ -55,6 +55,10 @@ class Plugent::Assistant::ConversationMemory
     Array(raw_entries).filter_map { |raw| parse_entry(raw, policy_revision: policy_revision) }
   end
 
+  def self.handoff_proposal(snapshot, revision)
+    { expected_version: snapshot.fetch(:version), state: snapshot.fetch(:state).merge('policy_revision' => revision) }
+  end
+
   def read_snapshot(account_id:, session_key:, policy_revision: nil)
     return { version: 0, history: [], state: {} } unless valid_scope?(account_id, session_key)
 
