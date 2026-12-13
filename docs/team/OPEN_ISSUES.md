@@ -1,13 +1,15 @@
 # Open issues
 
-**14 December 2026** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
+**14 December 2026** · [Updated engineering checks](PHASE_2_QUALITY_CHECKS.md) cover #18, the live Groq probe and local HTTP recovery evidence. Photo development found 19/24 positives and 7/20 false accepts. Independent acceptance is pending.
+
+**Earlier baseline** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
 
 **Phase 2 completion is pending.** The [Phase 2.4 plan and closure ledger](PHASE_2_4.md) tracks preview fixes, independent checks and the final owner decision. Phase 2.3 merged through PR #43 and all seven issues are closed.
 
 Phase 2.1 is integrated into `dev` at `9b5045f`. [Team status](STATUS.md#phase-21-agentic-foundation-p21-01--p21-08) records the baseline and its verification.
 
 **Still open after Phase 2.1:**
-- Live manual execution and human Bangla/Banglish naturalness review of the 12 prepared unseen cases in `docs/P2_1_AGENT_FRESH_EVAL.json` (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`, `human_bangla_review: "pending"`). Only the single-turn opt-in live Groq smoke test (`live_groq_smoke_spec.rb`) and deterministic scripted-provider E2E specs have been executed so far.
+- Live manual execution and human Bangla/Banglish naturalness review of the 12 prepared unseen cases in `docs/P2_1_AGENT_FRESH_EVAL.json` (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`, `human_bangla_review: "pending"`). The exploratory Groq checks used separate development questions.
 - Live provider account tier/billing/ZDR verification (Groq free tier is for low-volume prototyping only, not production concurrency).
 - Phase 2.2 implementation PRs #20–#23 are merged into `dev`. Acceptance remains pending for independent verification and human review. The technical checkpoint was approved and the seller promise and budget fixes passed regression tests. Phase 2.3 expanded seller data and retrieval. Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
 
