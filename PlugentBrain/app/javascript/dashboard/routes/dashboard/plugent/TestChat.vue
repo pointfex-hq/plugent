@@ -200,18 +200,23 @@ function currency(microBdt) {
 }
 
 function toolEvents(trace) {
-  if (!trace?.events) return [];
-  return trace.events.filter(event => event.type === 'tool_call');
+  if (!Array.isArray(trace.events)) return [];
+  return trace.events.slice(0, 32).filter(event => event?.type === 'tool_call');
 }
 
 function formatTraceEvent(event) {
-  const status = event.error ? `${event.status}: ${event.error}` : event.status;
-  const args =
-    event.arguments && typeof event.arguments === 'object'
-      ? ` · ${JSON.stringify(event.arguments)}`
-      : '';
-  const summary = event.result_summary ? ` -> ${event.result_summary}` : '';
-  return `${event.tool} (${status}) · ${event.duration_ms ?? 0}ms${args}${summary}`;
+  const tools = [
+    'search_catalogue',
+    'get_product_details',
+    'get_delivery_fee',
+    'search_shop_knowledge',
+  ];
+  const tool = tools.includes(event.tool) ? event.tool : '-';
+  const status = ['ok', 'error', 'rejected'].includes(event.status)
+    ? event.status
+    : '-';
+  const ms = Number.isSafeInteger(event.duration_ms) ? event.duration_ms : 0;
+  return `${tool} (${status}) · ${ms}ms`;
 }
 
 function clearDraft() {

@@ -1,0 +1,50 @@
+# frozen_string_literal: true
+
+module Plugent::Assistant::PreviewDiagnostics
+  TOOLS = %w[search_catalogue get_product_details get_delivery_fee search_shop_knowledge].freeze
+  TYPES = %w[tool_call model_round budget_rejected provider_error safety_policy].freeze
+  FAILURES = %w[provider_unavailable provider_timeout provider_quota provider_unconfigured provider_capability_unsupported
+                provider_circuit_open provider_pricing_unconfigured invalid_output budget_unavailable budget_exhausted
+                shop_quota_exceeded turn_timeout duplicate_tool_call invalid_input abuse_boundary evidence_unavailable
+                unsafe_prompt stale_evidence customer_rate_limited].freeze
+
+  module_function
+
+  def failure(value)
+    FAILURES.include?(value) ? value : 'provider_unavailable'
+  end
+
+  def trace(value)
+    return unless value.is_a?(Hash)
+
+    events = value[:events].is_a?(Array) ? value[:events].first(32) : []
+    {
+      provider: %w[groq gemini openai_compatible].include?(value[:provider]) ? value[:provider] : nil,
+      model: known_model(value[:model]),
+      rounds: number(value[:rounds]), tool_calls: number(value[:tool_calls]),
+      duration_ms: number(value[:duration_ms]), reserved_micro_bdt: number(value[:reserved_micro_bdt]),
+      events: events.filter_map { |entry| event(entry) }
+    }
+  end
+
+  def known_model(value)
+    return unless value.is_a?(String) && value.bytesize.between?(1, 100)
+
+    names = %w[PLUGENT_GROQ_MODEL PLUGENT_GEMINI_MODEL PLUGENT_OPENAI_COMPATIBLE_MODEL PLUGENT_LLM_MODEL]
+    value if value == 'openai/gpt-oss-20b' || names.any? { |name| ENV[name] == value }
+  end
+
+  def event(entry)
+    return unless entry.is_a?(Hash) && TYPES.include?(entry[:type])
+
+    {
+      type: entry[:type], round: number(entry[:round]), duration_ms: number(entry[:duration_ms]),
+      tool: TOOLS.include?(entry[:tool]) ? entry[:tool] : nil,
+      status: %w[ok error rejected].include?(entry[:status]) ? entry[:status] : nil
+    }.compact
+  end
+
+  def number(value)
+    value if value.is_a?(Integer) && value.between?(0, 1_000_000_000_000)
+  end
+end

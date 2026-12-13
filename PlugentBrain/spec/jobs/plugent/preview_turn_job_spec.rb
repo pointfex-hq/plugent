@@ -64,7 +64,7 @@ RSpec.describe Plugent::PreviewTurnJob do
           provider: 'groq',
           model: 'openai/gpt-oss-20b',
           tool_calls: 1,
-          events: [hash_excluding(:private_reasoning)]
+          events: [hash_excluding(:private_reasoning, :arguments, :result_summary, :error)]
         )
       ),
       memory: instance_of(Plugent::Assistant::ConversationMemory),

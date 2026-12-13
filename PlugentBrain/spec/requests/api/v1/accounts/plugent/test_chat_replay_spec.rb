@@ -56,6 +56,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
   it 'suppresses replay on revision change even after global re-enable', :aggregate_failures do
     complete_turn
     expect(replay).to eq(poll)
+    expect(response.body).not_to include('old-model')
     expect(update_settings(0, assistant_enabled: false)).to eq('enabled' => false, 'reason' => 'global_disabled')
     expect(replay).to include('outcome' => 'suppressed', 'reply_text' => nil, 'sources' => [], 'cards' => [], 'trace' => nil, 'handoff' => nil)
     expect(replay).to eq(poll)

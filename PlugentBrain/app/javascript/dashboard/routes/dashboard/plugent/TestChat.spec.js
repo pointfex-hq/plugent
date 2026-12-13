@@ -166,7 +166,8 @@ it('renders the agent reply, sources, and owner-only execution trace for complet
   const trace = view.get('[data-testid="execution-trace"]');
   expect(trace.text()).toContain('groq');
   expect(trace.text()).toContain('search_catalogue');
-  expect(trace.text()).toContain('items=1');
+  expect(trace.text()).not.toContain('items=1');
+  expect(trace.text()).not.toContain('panjabi');
 });
 
 it('renders safe fallback notice on provider failure without leaking internals', async () => {

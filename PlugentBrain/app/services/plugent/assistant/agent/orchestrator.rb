@@ -190,16 +190,18 @@ class Plugent::Assistant::Agent::Orchestrator
   end
 
   def fallback_response(reason_code, language, trace, context)
+    reason_code = Plugent::Assistant::PreviewDiagnostics.failure(reason_code)
     payload = { outcome: 'safe_fallback', reason_code: reason_code, language: language, reply_text: SafetyPolicy.fallback_reply(language) }
     build_result(payload, trace, context)
   end
 
   def build_result(payload, trace, context)
     summary = trace.to_h
+    diagnostics = Plugent::Assistant::PreviewDiagnostics.trace(summary)
     @logger.info(JSON.generate(
                    event: 'plugent_agent_turn', account_id: context.account_id, channel: context.channel,
                    outcome: payload.fetch(:outcome), reason_code: payload.fetch(:reason_code),
-                   provider: summary[:provider], model: summary[:model], rounds: summary[:rounds],
+                   provider: diagnostics[:provider], model: diagnostics[:model], rounds: summary[:rounds],
                    tool_calls: summary[:tool_calls], duration_ms: summary[:duration_ms]
                  ))
     payload.merge(handoff: payload[:handoff], sources: payload.fetch(:sources, trace.sources).uniq, trace: summary)
