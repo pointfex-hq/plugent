@@ -2,7 +2,7 @@
 
 The Owner dashboard path is `/app/accounts/<accountId>/plugent/test-chat`. Use fictional text only. The screen sends a scoped request to Rails, waits for the background job, and shows the reply, waiting reason when applicable, and only the validated shop sources used. New chat starts a new preview without contacting customers. [Vue screen](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChat.vue) · [Controller](../../PlugentBrain/app/controllers/api/v1/accounts/plugent/test_chat_controller.rb) · [Job](../../PlugentBrain/app/jobs/plugent/preview_turn_job.rb)
 
-Each turn expires after 30 minutes. The queue carries the account, Owner and opaque turn ID, and the preview store removes the submitted text when the job claims it. Rails filters text and the preview token in request logs. A browser account switch or reset discards an earlier reply. Staff and other shops cannot read or send a preview using another Owner's scope. [Preview store](../../PlugentBrain/app/services/plugent/assistant/preview_turns.rb)
+Text turns expire after 30 minutes and photo turns after five minutes. The queue carries the account, Owner and opaque turn ID, and the preview store removes the submitted text when the job claims it. Rails filters text and the preview token in request logs. A browser account switch or reset discards an earlier reply. Staff and other shops cannot read or send a preview using another Owner's scope. [Preview store](../../PlugentBrain/app/services/plugent/assistant/preview_turns.rb)
 
 The live HTTP smoke passed actual dashboard login, Owner POST 202 and Sidekiq completion, cross-shop turn and token denial, Staff denial, and a 409 for changed input using the same request ID. A direct Rails/Redis probe also passed idempotent replay, source persistence and payment waiting state.
 
@@ -19,3 +19,14 @@ Set `PLUGENT_PREVIEW_FIXTURES` to the private fixture file and `PLUGENT_PREVIEW_
 Edge passed at 1440 px and 360 px using the two fictional Owner accounts. The same SKU produced different saved prices, each panel showed only the selected record, and a changed published delivery fee appeared on the next turn. The test restored original settings. Staff could neither open the composer nor submit via API. The other Owner received 404 for the first Owner’s preview. The no-match answer listed no sources, payment showed the waiting item with its reason, and New chat cleared the transcript. The browser recorded zero external requests and no live message, order or booking sends.
 
 The browser used an unminified Vite bundle built offline on the existing local development image and a sandbox-only static-path alias. A fresh minified production bundle was not verified in this checkpoint. The local Docker environment was restored after moving this run’s crash dumps and an unused temporary swap file to D:.
+
+## Check effective preview controls
+
+The checkbox edits the shop-wide assistant flag. An owner can keep it on while Test Chat is disabled by a channel override or by the server. In that case the composer stays disabled. Use **Check again** after the override changes. Settings GET and PATCH return `meta.test_chat` beside the editable `data`. Its `enabled` boolean and nullable `reason` reflect the environment switch, global flag and channel override in that order. Photo matching still has its own availability check.
+
+1. In a fictional shop, submit a text question and wait for completion. Keep the original request in the browser network panel without exporting its token.
+2. In another tab, disable the shop assistant. Replay the original POST with the same request ID and poll the turn. Expect HTTP 202 and 200 respectively, both suppressed with no reply, cards, sources, trace or old handoff. No additional job or reservation should appear.
+3. Re-enable the shop assistant. A fresh question can run. The previous revision stays suppressed. Disable only the Test Chat channel and reload. The global checkbox stays on. Verify the explanation and disabled composer in both languages.
+4. With photo matching configured, hide a previously matched product and retry the completed photo request. Check that both responses omit the hidden match. A second owner cannot read the original turn or reuse its signed session.
+
+The presentation check runs after acceptance. It does not undo committed history or resolve the separate cancellation and memory ordering decision in [checkpoint #15](https://github.com/pointfex-hq/plugent/issues/15).

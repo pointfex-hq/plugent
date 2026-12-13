@@ -202,3 +202,115 @@ it('renders safe fallback notice on provider failure without leaking internals',
   expect(view.text()).toContain('Sorry, I cannot confirm that right now.');
   expect(view.text()).toContain('Safe fallback used (provider_quota).');
 });
+
+it.each(['channel_disabled', 'environment_disabled'])(
+  'keeps the global switch editable but blocks submission for %s',
+  async reason => {
+    getWorkspace.mockResolvedValueOnce({
+      data: {
+        data: { revision: 3, assistant_enabled: true },
+        meta: { test_chat: { enabled: false, reason } },
+      },
+    });
+    const view = mountTestChat();
+    await flushPromises();
+    const toggle = view.get('[data-testid="assistant-enabled-toggle"]');
+    expect(toggle.element.checked).toBe(true);
+    expect(toggle.element.disabled).toBe(false);
+    expect(view.get('#plugent-preview-text').element.disabled).toBe(true);
+    expect(view.get('[data-testid="preview-policy"]').text()).toContain(
+      'Test Chat'
+    );
+    await view.get('form').trigger('submit');
+    expect(createWorkspaceRecord).not.toHaveBeenCalled();
+    await view.get('[data-testid="preview-policy"] button').trigger('click');
+    await flushPromises();
+    expect(view.get('#plugent-preview-text').element.disabled).toBe(false);
+    expect(updateWorkspace).not.toHaveBeenCalled();
+  }
+);
+
+it('refreshes policy after suppression and keeps the global setting unchanged', async () => {
+  const view = mountTestChat();
+  await flushPromises();
+  createWorkspaceRecord.mockResolvedValueOnce({
+    data: {
+      data: {
+        status: 'completed',
+        outcome: 'suppressed',
+        reason_code: 'assistant_disabled',
+      },
+    },
+  });
+  getWorkspace.mockResolvedValueOnce({
+    data: {
+      data: { revision: 5, assistant_enabled: true },
+      meta: { test_chat: { enabled: false, reason: 'channel_disabled' } },
+    },
+  });
+  await view.get('#plugent-preview-text').setValue('Hello');
+  await view.get('form').trigger('submit');
+  await flushPromises();
+  expect(view.get('#plugent-preview-text').element.disabled).toBe(true);
+  expect(
+    view.get('[data-testid="assistant-enabled-toggle"]').element.checked
+  ).toBe(true);
+  expect(view.text()).toContain('Test Chat is disabled for this shop.');
+});
+
+it('clears prior replies when the owner loses access', async () => {
+  const view = mountTestChat();
+  await flushPromises();
+  createWorkspaceRecord
+    .mockResolvedValueOnce({
+      data: {
+        data: {
+          status: 'completed',
+          outcome: 'answer',
+          reply_text: 'Previous reply',
+        },
+      },
+    })
+    .mockRejectedValueOnce({ response: { status: 403 } });
+  async function submit(message) {
+    await view.get('#plugent-preview-text').setValue(message);
+    await view.get('form').trigger('submit');
+    await flushPromises();
+  }
+  await submit('First');
+  expect(view.text()).toContain('Previous reply');
+  await submit('Second');
+  expect(view.text()).not.toContain('Previous reply');
+  expect(view.get('#plugent-preview-text').element.disabled).toBe(true);
+  expect(view.text()).toContain('Only the shop owner can use Test Chat.');
+});
+
+it('reloads the current global switch on a stale revision and allows a new save', async () => {
+  const view = mountTestChat();
+  await flushPromises();
+  const toggle = view.get('[data-testid="assistant-enabled-toggle"]');
+  updateWorkspace.mockRejectedValueOnce({ response: { status: 409 } });
+  getWorkspace.mockResolvedValueOnce({
+    data: {
+      data: { revision: 6, assistant_enabled: false },
+      meta: { test_chat: { enabled: false, reason: 'global_disabled' } },
+    },
+  });
+  await toggle.setValue(false);
+  await flushPromises();
+  expect(view.get('#plugent-preview-text').element.disabled).toBe(true);
+  expect(view.text()).toContain('shop assistant is off');
+  updateWorkspace.mockResolvedValueOnce({
+    data: {
+      data: { revision: 7, assistant_enabled: true },
+      meta: { test_chat: { enabled: true, reason: null } },
+    },
+  });
+  await toggle.setValue(true);
+  await flushPromises();
+  expect(updateWorkspace).toHaveBeenLastCalledWith(1, 'settings', {
+    revision: 6,
+    assistant_enabled: true,
+  });
+  expect(view.get('#plugent-preview-text').element.disabled).toBe(false);
+});

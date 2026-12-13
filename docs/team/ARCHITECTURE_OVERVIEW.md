@@ -68,7 +68,7 @@ Keep historical comparison results and holdout sets tied to their respective bas
 
 Test Chat reads the versioned shop policy before work and before presenting results. The Owner controls photo matching through `assistant_channel_overrides.test_chat.photo_matching`. Preview photos require the local encoder and volatile photo store. Set `PLUGENT_TEST_CHAT_DISABLED=true` in Rails and Sidekiq to suppress previews even when shop policy allows them. Recreate both processes with the flag unset to restore previews. Ordinary text agent turns return a safe provider-unconfigured fallback when no provider is available.
 
-Live-send and durable staff-takeover policy are future channel requirements. In Owner Test Chat today, the browser toggle reads the global assistant flag while the worker also checks the Test Chat override. Phase 2.4 should make effective preview policy visible and verify the disable path during work.
+Live-send and durable staff-takeover policy are future channel requirements. In Owner Test Chat, the browser toggle edits the global assistant flag. The composer uses the effective policy returned by settings, including the channel override and server switch. Completed retries and polls recheck eligibility and refresh photo matches. See the [owner walkthrough](TEST_CHAT.md#check-effective-preview-controls).
 
 Authorize changes through the Owner settings API, audit the revision, and resolve effective settings before work. Re-read the latest settings and conversation mode immediately before presenting a preview or sending. A queued job must not override an intervening switch-off or staff takeover. Re-enabling a feature applies to new eligible turns. An old queued result does not become eligible again.
 
