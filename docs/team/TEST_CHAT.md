@@ -30,3 +30,10 @@ The checkbox edits the shop-wide assistant flag. An owner can keep it on while T
 4. With photo matching configured, hide a previously matched product and retry the completed photo request. Check that both responses omit the hidden match. A second owner cannot read the original turn or reuse its signed session.
 
 The presentation check runs after acceptance. It does not undo committed history or resolve the separate cancellation and memory ordering decision in [checkpoint #15](https://github.com/pointfex-hq/plugent/issues/15).
+
+## Recover a preview without resending
+
+1. Use fictional data. Interrupt the network after submitting a text message or photo, then reconnect. Select **Resume checking** with the keyboard. The browser reads the original turn ID and never uploads the attachment again. A request times out after 15 seconds. Automatic checking pauses after 90 half-second intervals plus network time.
+2. While checking or paused, choose **Cancel request**. The current draft clears on confirmation and late results stay out of the transcript. If cancellation cannot be confirmed, check the turn or cancel again. Cancellation does not undo previously accepted history.
+3. An expired or missing turn clears the session token. Explicitly submitting again starts a new chat. A failed turn also requires an explicit new submission. The pending ID is held only in this mounted view. Reset, navigation and switching shops discard it and attempt cancellation.
+4. Repeat at 360 px. Switch to a second shop and verify no previous draft, reply, handoff, photo or session appears. Staff should see only the owner restriction. Check photo and handoff outcomes on the combined candidate.
