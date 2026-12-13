@@ -1,11 +1,13 @@
 # Open issues
 
+**Phase 2 completion is pending.** The [Phase 2.4 plan and closure ledger](PHASE_2_4.md) tracks preview fixes, independent checks and the final owner decision. Phase 2.3 merged through PR #43 and all seven issues are closed.
+
 Phase 2.1 is integrated into `dev` at `9b5045f`. [Team status](STATUS.md#phase-21-agentic-foundation-p21-01--p21-08) records the baseline and its verification.
 
 **Still open after Phase 2.1:**
 - Live manual execution and human Bangla/Banglish naturalness review of the 12 prepared unseen cases in `docs/P2_1_AGENT_FRESH_EVAL.json` (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`, `human_bangla_review: "pending"`). Only the single-turn opt-in live Groq smoke test (`live_groq_smoke_spec.rb`) and deterministic scripted-provider E2E specs have been executed so far.
 - Live provider account tier/billing/ZDR verification (Groq free tier is for low-volume prototyping only, not production concurrency).
-- Phase 2.2 implementation PRs #20–#23 are merged into `dev`. Acceptance remains pending while the owner fixes unsupported seller promises and budget parsing, obtains checkpoint #15 sign-off with Member C, and completes independent verification and human review. Phase 2.3 expands seller data and retrieval, and Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
+- Phase 2.2 implementation PRs #20–#23 are merged into `dev`. Acceptance remains pending while the owner fixes unsupported seller promises and budget parsing, obtains checkpoint #15 sign-off with Member C, and completes independent verification and human review. Phase 2.3 expanded seller data and retrieval. Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
 
 December 11 local audit: preview metadata retention, premature UI timeout, photo scratch storage, login-throttled acceptance setup, caption-contaminated visual scoring and blocking frontend lint findings were fixed and verified locally. The remaining independent acceptance inputs are recorded separately. [Bug ledger, commands and results](PHASE2_LOCAL_AUDIT.md)
 
