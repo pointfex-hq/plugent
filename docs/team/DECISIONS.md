@@ -1,5 +1,9 @@
 # Decisions
 
+## 14 December 2026 · Priority and approval boundary
+
+Focus on reliable seller conversations. Keep photos optional for small development checks and defer advanced visual architecture. The [proposed sequence](../../plan/phase-2-remaining.md) does not amend acceptance criteria. The owner retains the final decision in [#50](https://github.com/pointfex-hq/plugent/issues/50). [Current status](STATUS.md)
+
 Dates use the repository checkpoint dates. Approvals refer to the decision listed and do not imply team release sign-off.
 
 | Date | Decision | Alternatives and reason | Approver/evidence |

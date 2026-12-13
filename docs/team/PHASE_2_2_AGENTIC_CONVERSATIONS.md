@@ -1,6 +1,8 @@
 # Phase 2.2 · Grounded agentic selling conversations
 
-**Status** · PR #14 merged the approved specification into `dev` at `a9be291`. The owner directed integration of the original implementation PRs #20–#23 at `d0ff17a` and is taking over the remaining fixes. Acceptance remains pending on seller-claim and budget corrections, checkpoint #15 sign-off, independent verification, and human review of the 12 prepared conversations. [Current verification status](STATUS.md#phase-22-implementation)
+> Approved specification and historical task breakdown. #16–18 closed. #15 and #19 retain outstanding checks. [Current status and evidence](STATUS.md#start-here)
+
+PR #14 established the specification. PRs #20–23, #57 and #58 integrated the implementation and follow-up fixes. The technical checkpoint was approved. Independent language evaluation remains open.
 
 **Starting point** · `dev` at `9b5045f`, with PR #12 merged as `bcaea11` and PR #13 merged as `9b5045f`. Use the latest approved `origin/dev` when starting each issue. The [architecture](ARCHITECTURE_OVERVIEW.md) describes the merged system, the [status page](STATUS.md) records evidence, and the [runbook](HOW_TO_RUN.md) provides local commands.
 

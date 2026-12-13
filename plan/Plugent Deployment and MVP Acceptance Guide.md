@@ -1,5 +1,7 @@
 # Plugent deployment and MVP acceptance guide
 
+> **Deployment checklist. Release approval is pending.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
+
 Use this runbook after the four phases are complete. Run the same customer journey on either hosting route and judge it against the [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). The independent Gate 1 run passed and formal Go was recorded at `cbdff1f`. The [team status](../docs/team/STATUS.md) identifies the remaining deployment evidence. See the [Gate 1 decision](gate-1/GO-NO-GO.md). Oracle ARM64, live channels, Gemini and the complete orders workflow require their own release evidence.
 
 | Route | Use | Public entry point |

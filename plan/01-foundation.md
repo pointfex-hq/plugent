@@ -1,6 +1,8 @@
 # Phase 1 execution roadmap for four members
 
-**Current checkpoint.** Gate 1 Go is recorded at `cbdff1f`. The catalogue and tenant flows have local evidence and an independent connected browser run at `c0f41cc`. A still needs named contract approvals, staging evidence, and an accepted integration SHA. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+> **Foundation record.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
+
+**Earlier checkpoint.** Gate 1 Go is recorded at `cbdff1f`. The catalogue and tenant flows have local evidence and an independent connected browser run at `c0f41cc`. A still needs named contract approvals, staging evidence, and an accepted integration SHA. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 

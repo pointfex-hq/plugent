@@ -1,5 +1,7 @@
 # Phase 2 engineering checks · 14 December 2026
 
+> Read the follow-up on 539c252 below for the latest counts in this report. [Current status and evidence](STATUS.md#start-here)
+
 Base 048ec4e. Development evidence only. No customer traffic or independent acceptance scoring.
 
 ## Photo development

@@ -1,5 +1,17 @@
 # Plugent architecture
 
+## Current Owner Test Chat path
+
+[Delivery status](STATUS.md#start-here) · [Proposed changes](../../plan/phase-2-remaining.md) · [Implementation evidence](PHASE_2_QUALITY_CHECKS.md)
+
+1. Vue submits a scoped request to the [Rails controller](../../PlugentBrain/app/controllers/api/v1/accounts/plugent/test_chat_controller.rb). Redis tracks request identity and the signed session. The UI polls the existing turn during recovery.
+2. [PreviewTurnJob](../../PlugentBrain/app/jobs/plugent/preview_turn_job.rb) claims the turn, checks owner access and policy, and routes text through AgentRuntime. Staff waiting and safety rules take precedence over selling.
+3. The provider router supports configured adapters and bounded failover. The existing circuit breaker is process-local. Shared provider capacity scheduling and expanded outage answers are proposals. Tenant-scoped tools read approved records under PostgreSQL RLS. Rails validates evidence and renders claims.
+4. The worker rechecks eligibility before atomic Redis acceptance and history commit. PostgreSQL and Redis remain separate. Presentation revalidates current policy and photo eligibility.
+5. Optional photos use the local encoder and pgvector. Caption-free shortlists may be reduced by the colour check. Results are suggestions. Advanced vision work is deferred.
+
+Earlier interpreter and single-call constraints below describe the original response path. Use the agent sections for the current text loop. Preview does not deliver customer messages or create orders.
+
 Use this page for the current architecture and shared boundaries. [Team status](STATUS.md) records verification, the [runbook](HOW_TO_RUN.md) gives operating commands, and [open issues](OPEN_ISSUES.md#next-tickets-in-dependency-order) points to the [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md). The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) is a draft product reference. Verify implementation against the merged source.
 
 ## Modular monolith
@@ -124,20 +136,20 @@ On an authenticated text turn, `PreviewTurnJob` obtains the owner-preview contex
 
 Make messy seller data reviewable and findable. Build on pasted-note drafts and the current CSV workflow, with one flexible CSV mapping path, explicit publication and policy precedence, and tenant-scoped lexical candidate selection before caps. The MVP is owner preview and confirmation of a mapped CSV or note, followed by reproducible read-tool results for relevant products and published policies, including records outside today's first-N windows.
 
-B owns catalogue and knowledge ingestion, publication, search/read tools, and any required database migration. Work can start against the current provider-neutral tool fixtures after the shared contract is approved. Integrate with 2.2 by preserving tool names and existing fields and adding source metadata compatibly. PostgreSQL remains authoritative. Evaluate measured misses before considering text embeddings in PostgreSQL. Direct XLSX/PDF ingestion, OCR, external connectors, model-driven publishing, and a separate vector service remain outside the MVP.
+B owns catalogue and knowledge ingestion, publication, search/read tools, and any required database migration. The 2.3 implementation merged through PR #43. Preserve existing tool names and fields when extending source metadata. PostgreSQL remains authoritative. Evaluate measured misses before considering text embeddings in PostgreSQL. Direct XLSX/PDF ingestion, OCR, external connectors, model-driven publishing, and a separate vector service remain outside the MVP.
 
 ### Phase 2.4 · Reliable Owner Test Chat and release evidence · Member C
 
 Make preview recovery, effective controls, redacted diagnostics and release verification predictable. The standalone MVP exercises real Rails, Sidekiq and Redis using a scripted agent, with reproducible two-shop ownership, duplicate submit, cancellation, provider failure and kill-switch scenarios. The final integration verifies 2.2 with 2.3 data, including a desktop and mobile walkthrough, isolated runtime roles, reservations, latency and rollback behavior.
 
-C owns preview controllers, job and turn store, effective settings, polling, trace presentation, and release evidence. Start with the 2.1 runtime and fixtures. After A's accepted-history change lands, use the same commit point for retries and recovery. Keep the existing endpoints and outcomes and redact diagnostics before serialization. Account deletion and retention need an owner decision before real-data use. Live channels, analytics infrastructure and production pilot activation are outside this phase.
+C owns preview controllers, job and turn store, effective settings, polling, trace presentation, and release evidence. Retries and recovery share the accepted-history commit point introduced in 2.2. Keep the existing endpoints and outcomes and redact diagnostics before serialization. Account deletion and retention need an owner decision before real-data use. Live channels, analytics infrastructure and production pilot activation are outside this phase.
 
 ### Shared contracts and review order
 
-- A owns the shape of internal proposed conversation state. C owns preview acceptance, retry and cancellation. The first shared seam lands in P2.2-02 with C reviewing. C can build separate diagnostics, UI and failure tests in parallel.
+- A owns the shape of internal proposed conversation state. C owns preview acceptance, retry and cancellation. The shared history commit landed in PR #21. Review changes to this boundary together.
 - B owns authoritative reads, publication and migrations. A can develop with current tools and fixtures. Coordinate any additive source-field change together. Evidence uses stable IDs and current revisions plus explicit unknown or incomplete results.
 - Keep the existing account-scoped API, turn outcomes and provider-neutral tool contract. Review any additive interface changes with affected members. B coordinates schema and grants with the owner. A and C should need no planned migrations for their current MVPs.
-- Work from the latest approved `origin/dev` in separate draft PRs. Review the 2.2 evidence contract and the shared completion change early. Review 2.3 on focused two-shop data fixtures and finish 2.4 integration against the combined candidate. The owner reviews and merges. [Phase 2.2 issue sequence](PHASE_2_2_AGENTIC_CONVERSATIONS.md#merge-sequence-and-review)
+- Work from the latest approved `origin/dev` in separate draft PRs. For #49, verify the combined candidate with two-shop imports, knowledge and conversation fixtures. The owner reviews and merges. [Phase 2.2 issue sequence](PHASE_2_2_AGENTIC_CONVERSATIONS.md#merge-sequence-and-review)
 
 ## Work deferred until evidence supports it
 

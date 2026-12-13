@@ -1,0 +1,61 @@
+# Remaining Phase 2 work
+
+> **Planning reference.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
+
+**Planning proposal · 14 December 2026.** This expands Phase 2 of the [four-phase roadmap](README.md#four-phases). The numbers below are planning references, not GitHub issue numbers or new release approvals. Check [current delivery](../docs/team/STATUS.md) and [open issues](../docs/team/OPEN_ISSUES.md) before taking a task.
+
+The priority is useful seller replies when model capacity is limited. Keep development in Owner Test Chat using fictional data. Reuse the existing Rails tools, authorization, evidence validation, Redis commit and handoff boundaries.
+
+## 2.5 · Reliability
+
+Start with 01–02. Turn the observed failures into reproducible tests before choosing a provider or changing retries.
+
+| Step | Work | Evidence for review |
+| --- | --- | --- |
+| 01 | Trace one accepted turn from POST through worker, tools, Redis and GET | Count calls, queue time, reservations and final outcome without sensitive payloads |
+| 02 | Reproduce 429, HTTP 400, malformed output and timeout separately | Record sanitized failure category, retry hints and whether a tool already ran. Do not assume all failures are quota |
+| 03 | Verify capabilities, model configuration and existing fallback selection | Replay identical tool contracts across adapters. Unapproved destinations get no traffic |
+| 04 | Coordinate request and token capacity in Redis across workers and shops | Concurrent tests demonstrate fairness, bounded waits, duplicate protection and cancellation under scarcity |
+| 05 | Improve recovery within one deadline | Respect retry hints. Avoid blind retries on invalid requests or uncertain outcomes. One turn can commit only once |
+| 06 | Answer clear, verified requests locally during outages | Recheck SKU, variant, price, stock and policy. Clarify ambiguous intent. Claim handoff only after recording it |
+| 07 | Reconcile estimated reservations with available usage and costs | Test concurrent caps, missing usage, billing boundaries and provider changes |
+| 08 | Expose operational health and controls | Verify redaction, kill switch, safe recovery and per-shop visibility |
+
+## 2.6 · Seller conversations
+
+Build on accepted memory and the existing recommendation evaluator. Add tools only when existing reads cannot support the required evidence.
+
+| Step | Work | Evidence for review |
+| --- | --- | --- |
+| 09 | Resolve multiple intents and short message bursts | Preserve corrections and ordering. Safety and staff takeover bypass batching |
+| 10 | Track references, preferences and unanswered questions | Switching items, stale selections, session expiry and cancellation leave no cross-shop or rejected history |
+| 11 | Improve retrieval and ranking | Honor explicit caps and variant stock. Explain every recommendation from current facts |
+| 12 | Apply seller tone and language settings | Tone never overrides policy, pricing or safety |
+| 13 | Handle objections and alternatives | No invented discounts, scarcity, delivery guarantees or reservations |
+| 14 | Plan bounded multi-tool reads | Verify quantity, variant, delivery and server-calculated totals. No transaction writes |
+| 15 | Strengthen Bangla, Banglish, English and mixed-script continuity | Test informal wording, digits, corrections, terse follow-ups and explicit switches |
+| 16 | Surface missing seller knowledge | Owner review precedes publication. No automatic promotion of customer or model statements |
+| 17 | Improve escalation | Test waiting state, staff takeover, safe resumption and actual handoff confirmation. Channel notifications belong to Phase 3 |
+
+## 2.7 · Small photo trial and acceptance
+
+| Step | Work | Evidence for review |
+| --- | --- | --- |
+| 18 | Keep photo suggestions optional and independently switchable | Proposed 40 development checks below. Disable suggestions for unreliable scenarios. No advanced vision rebuild |
+| 19 | Automate regression checks with scripted providers | Proposed 230 cases across discovery, memory, pricing, languages, policy, failures, handoff and isolation. Keep holdouts separate |
+| 20 | Simulate outages and races | Exercise provider failure, Redis and database issues, duplicated requests, settings changes and worker restart |
+| 21 | Run representative live development probes | Confirm provider, spend cap, privacy settings and pacing. Report failed and successful turns separately |
+| 22 | Obtain independent language review | Keep #11 and #19 separate. Score full conversations by language. Require at least 80% at 4/5 or higher and zero critical invented facts or private disclosures |
+| 23 | Verify one integrated candidate on the target host | #49 requires 100 turns across 50 concurrent conversations, zero losses, mean first reply under 10 s, at least 95 within 30 s, deletion and recovery evidence |
+| 24 | Reconcile implementation and documentation | Record exact tested tree, evidence and outstanding risks. Close only supported tickets |
+| 25 | Owner decision on #50 | Stop before sign-off. No automatic promotion to main or customer activation |
+
+### Photo trial boundary
+
+Use existing permission-cleared development material where possible. The proposed split covers 10 clear products plus five each for alternate angles, changed lighting, lookalikes, wrong shop, unrelated and ambiguous photos. Report distinct images and repeated cases separately. Confirm that hidden, removed and foreign products never appear. Ask for clarification when unsure.
+
+A small trial cannot satisfy the independent 120-positive and 120-negative gate. The existing gate requires at least 102 top-three hits, at most six false accepts and zero ineligible results. If the owner chooses a text-only pilot, document the decision, disabled features, residual risks and re-entry criteria in #50 before changing release scope. Keep reviewer images out of development.
+
+## Maintaining the handoff
+
+When a change lands, update the relevant architecture or contract, the status summary and the issue evidence in the same change. Link dated results rather than rewriting them. Reconcile the queue against GitHub after merging. Keep credentials, private datasets and raw customer traces out of the repository.

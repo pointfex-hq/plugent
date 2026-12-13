@@ -1,10 +1,12 @@
 # ফেজ ২ · AI Sales Assistant ও Product Discovery
 
-**Current checkpoint.** The local candidate at `92187e0` passed the fresh fictional evaluation and the ordinary regression. The historical reserved run scored 42/48. Commit `0a289be` covered the booking, service-price and staff-request misses with new regression cases. Team photo, language and deployment acceptance remains open. [Current evidence](evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze) · [Open checks](../docs/team/OPEN_ISSUES.md#phase-2-freeze)
+> **Phase 2 scope and original work breakdown.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
+
+**Earlier checkpoint.** The local candidate at `92187e0` passed the fresh fictional evaluation and the ordinary regression. The historical reserved run scored 42/48. Commit `0a289be` covered the booking, service-price and staff-request misses with new regression cases. Team photo, language and deployment acceptance remains open. [Earlier evidence](evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze) · [Open checks](../docs/team/OPEN_ISSUES.md#phase-2-freeze)
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
-**Cleanup due for Phase 2:** C owns C05 (Plugent assistant and Gemini fallback). B checks tenant retrieval, D checks Test Chat and A reviews provider access and usage before accepting the demo. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
+**Cleanup due for Phase 2:** C owns C05 (Plugent assistant and configurable provider fallback). B checks tenant retrieval, D checks Test Chat and A reviews provider access and usage before accepting the demo. [Cleanup report](README.md#cleanup-report-and-release-decisions) · [Team handoffs and PR workflow](team-workflow.md)
 
 **SRS acceptance for this phase.** Verify dashboard Test Chat and its safe preview under FR-08, grounded multilingual behavior under FR-10–16 where applicable, FR-17–20, FR-25 and FR-27. Record AC-03/04 and grounded-answer evidence toward AC-02. Full three-channel delivery belongs to Phase 3.
 

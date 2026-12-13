@@ -1,5 +1,7 @@
 # Plugent AI engine architecture plan
 
+> Historical design draft. The current agent supports multiple tool calls. [Current status and evidence](team/STATUS.md#start-here)
+
 Review draft · 9 December 2026 · Team Pointfex
 Baseline: `pramit/phase1-catalogue` at `81e4de841b16420a8cb4af7c0ef3b1f9600b35cb` and Main SRS v1.3 (7 December 2026). Phase 1 is implemented and locally tested. Team release acceptance remains separate. The independent Gate 1 run later passed and Go was recorded at `cbdff1f`. This document records the original detailed design proposals. Follow the [canonical architecture](team/ARCHITECTURE_OVERVIEW.md) for current boundaries and rollout, and [team status](team/STATUS.md) for verified evidence.
 

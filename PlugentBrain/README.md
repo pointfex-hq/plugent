@@ -1,3 +1,5 @@
+**Plugent developers:** [Start here](../docs/team/STATUS.md#start-here) · [Run Plugent](../docs/team/HOW_TO_RUN.md) · [Agent instructions](AGENTS.md). The upstream Chatwoot README follows.
+
 <img src="./.github/screenshots/header.png#gh-light-mode-only" width="100%" alt="Header light mode"/>
 <img src="./.github/screenshots/header-dark.png#gh-dark-mode-only" width="100%" alt="Header dark mode"/>
 

@@ -1,5 +1,7 @@
 # Run Plugent locally
 
+> Start from the assigned revision or current dev. Use historical SHAs only for reproducing named runs. [Current status and evidence](STATUS.md#start-here)
+
 1. Check out the candidate named by A and record `git rev-parse HEAD`. Use Git, PowerShell, Docker Desktop in Linux mode and current Compose with `!reset`. Check RAM, Docker disk and loopback ports. [Preflight](../../plan/gate-1/README.md#pre-build-checklist)
 2. Follow the [clean Compose setup](../../plan/gate-1/README.md#setup) from the repository root. On Windows put the private sandbox state and Docker disk on D: if available. Append `-f plan/gate-1/phase1-local.override.yaml` to the base overrides before Phase 1 startup. Set `PLUGENT_REVISION` from Git. [Phase 1 setup](../../plan/evidence/phase1-progress.md#reproduce-the-local-setup)
 3. Keep private environment files outside Git. Setup variable names are `GATE1_SECRET_KEY_BASE`, `GATE1_MIGRATOR_PASSWORD`, `GATE1_RUNTIME_PASSWORD`, `GATE1_REDIS_PASSWORD`, `GATE1_SOURCE_IMAGE`, `GATE1_WEB_PORT` and `GATE1_MAIL_PORT`. The optional provider uses `GEMINI_API_KEY` and `PLUGENT_GEMINI_MODEL`. Template-only replies need no provider key. [Compose](../../plan/gate-1/compose.yaml), [adapter](../../PlugentBrain/app/services/plugent/assistant/gemini.rb)

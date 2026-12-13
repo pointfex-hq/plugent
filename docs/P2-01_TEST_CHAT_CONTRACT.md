@@ -1,5 +1,7 @@
 # P2-01 Test Chat contract
 
+> Preview API reference. Check the integrated implementation and recovery rules before changes. [Current status and evidence](team/STATUS.md#start-here)
+
 ## Current Owner Test Chat text contract
 
 The Phase 2.1 text path uses the bounded agent loop. With #16, Rails validates the terminal plan and serializes the existing `outcome`, `reply_text`, `reason_code`, `language`, `sources` and owner trace. Grounded sources include only the records used in the displayed facts. Source objects carry `kind`, `id`, `revision`, `label` and `fields_used`. Current text tool kinds are `catalogue_item`, `variant`, `business_setting` and `faq`. A variant price can cite its parent for the label or an inherited price, and variant evidence checks parent `catalogue_item_id` and shop `account_id` ownership. Direct, clarification (`clarify_item`, `clarify_variant`, `clarify_location`, `clarify_preference`, `clarify_budget`), and unavailable replies have empty shop sources. `Agent::DirectReplyBoundary` enforces the seller-evidence boundary on both `DIRECT:` and JSON `mode: "direct"` replies so model prose cannot independently state prices, fees, discounts, availability/sizing, policies, fulfillment timelines, or commitments. The safety-reference path retains its own source shape. Tool evidence handles stay inside the model loop.

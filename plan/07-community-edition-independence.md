@@ -1,5 +1,7 @@
 # Chatwoot CE boundary ও স্বাধীনভাবে চালানোর পরিকল্পনা
 
+> **Community Edition boundaries.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
+
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
 ## Current review baseline

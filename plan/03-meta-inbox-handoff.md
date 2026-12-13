@@ -1,6 +1,8 @@
 # ফেজ ৩ · Meta Channels, Unified Inbox ও Human Handoff
 
-**Current checkpoint.** Local Test Chat waiting and suppression are verified. Live Meta send/receive, staff notifications, and takeover still need channel evidence. T2 supplies settings and T8 covers burst grouping after channel deduplication. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+> **Future channel scope.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
+
+**Earlier checkpoint.** Local Test Chat waiting and suppression are verified. Live Meta send/receive, staff notifications, and takeover still need channel evidence. T2 supplies settings and T8 covers burst grouping after channel deduplication. [Architecture](../docs/team/ARCHITECTURE_OVERVIEW.md) · [Team status](../docs/team/STATUS.md) · [Next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 

@@ -1,5 +1,7 @@
 # Phase 2 photo implementation and acceptance checkpoint
 
+> Engineering evidence only. Independent acceptance is pending. [Current status and evidence](STATUS.md#start-here)
+
 ## Controlled lighting and crop rerun · December 10, 2026
 
 The original search and both similarity cutoffs (0.77 and 0.67 with a

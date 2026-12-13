@@ -1,21 +1,20 @@
 # Open issues
 
-**14 December 2026** · [Updated engineering checks](PHASE_2_QUALITY_CHECKS.md) cover #18, the live Groq probe and local HTTP recovery evidence. Photo development found 19/24 positives and 7/20 false accepts. Independent acceptance is pending.
+[Current project status](STATUS.md) · [Proposed remaining work](../../plan/phase-2-remaining.md) · [Live GitHub issues](https://github.com/pointfex-hq/plugent/issues)
 
-**Earlier baseline** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
+## Next tickets in dependency order
 
-**Phase 2 completion is pending.** The [Phase 2.4 plan and closure ledger](PHASE_2_4.md) tracks preview fixes, independent checks and the final owner decision. Phase 2.3 merged through PR #43 and all seven issues are closed.
+Snapshot after PR #58 on 14 December 2026. Confirm issue state and assignee before starting. The proposed 2.5–2.7 work has no assigned ticket numbers here.
 
-Phase 2.1 is integrated into `dev` at `9b5045f`. [Team status](STATUS.md#phase-21-agentic-foundation-p21-01--p21-08) records the baseline and its verification.
+| Issue | Outstanding evidence or decision |
+| --- | --- |
+| [#15](https://github.com/pointfex-hq/plugent/issues/15) | Technical owner and Member C approvals recorded. Confirm live evaluation settings and a named fluent reviewer separately |
+| [#11](https://github.com/pointfex-hq/plugent/issues/11) | Execute and review the 12 fresh Phase 2.1 cases under the agreed protocol |
+| [#19](https://github.com/pointfex-hq/plugent/issues/19) | Review the separate 12 Phase 2.2 conversations, report language buckets and critical errors |
+| [#49](https://github.com/pointfex-hq/plugent/issues/49) | Bring imports, variant and knowledge fixtures into one candidate walkthrough. Verify target-host performance, deletion, recovery and rollback |
+| [#50](https://github.com/pointfex-hq/plugent/issues/50) | Reconcile the evidence, including any explicit photo scope decision. Owner records the final decision last |
 
-**Still open after Phase 2.1:**
-- Live manual execution and human Bangla/Banglish naturalness review of the 12 prepared unseen cases in `docs/P2_1_AGENT_FRESH_EVAL.json` (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`, `human_bangla_review: "pending"`). The exploratory Groq checks used separate development questions.
-- Live provider account tier/billing/ZDR verification (Groq free tier is for low-volume prototyping only, not production concurrency).
-- Phase 2.2 implementation PRs #20–#23 are merged into `dev`. Acceptance remains pending for independent verification and human review. The technical checkpoint was approved and the seller promise and budget fixes passed regression tests. Phase 2.3 expanded seller data and retrieval. Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
-
-December 11 photo stress test: **visual quality remains a release blocker**. The frozen local CLIP candidate found 79/120 positives and falsely accepted 84/120 negatives. Separate DINOv2, preprocessing and score-fusion experiments did not meet both gates and were not shipped. The bulk-indexing connection backlog was fixed; 120/120 references now index. [Evidence and reproduction](../../plan/evidence/phase2-answer-quality/public-photo-benchmark-20261211.md)
-
-December 11 local audit: preview metadata retention, premature UI timeout, photo scratch storage, login-throttled acceptance setup, caption-contaminated visual scoring and blocking frontend lint findings were fixed and verified locally. The remaining independent acceptance inputs are recorded separately. [Bug ledger, commands and results](PHASE2_LOCAL_AUDIT.md)
+#32 concerns repository workflow and is tracked separately. #18 closed after PR #58. Do not reopen completed implementation work solely because a separate acceptance check remains.
 
 ## Phase 2 freeze
 
@@ -30,9 +29,9 @@ Booking, service-price and staff-request follow-up passed six newly worded regre
 
 [Teammate commands](HOW_TO_RUN.md#phase-2-teammate-checks) · [Scored evidence](../../plan/evidence/phase2-answer-quality/fresh-evaluation.md#phase-2-freeze)
 
-## Next tickets in dependency order
+## Historical backlog and release considerations
 
-PR #14 merged the [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) into `dev`. The implementation from PRs #20–#23 was integrated at `d0ff17a`. The combined candidate includes the fixes for #16 and #18. Draft PRs [#24](https://github.com/pointfex-hq/plugent/pull/24) and [#25](https://github.com/pointfex-hq/plugent/pull/25) were closed as superseded and retain the reproductions and reference commits. Checkpoint #15 has technical approval. Live settings and the reviewer remain pending. Issue #19 needs independent full Rails, Sidekiq, Redis and live Groq verification, and the human evaluation remains at 0 of 12 reviewed. [Current verification status](STATUS.md#phase-22-implementation) Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
+The following track assignments, T-series rows and earlier run notes are retained for context. Verify any unresolved release risk before rollout. Use the GitHub queue above for scheduling.
 
 ### Phase 2 answer-quality tickets
 
@@ -59,6 +58,8 @@ These are earlier acceptance and deferred items. Use the current ownership and s
 | T8 · Burst grouping. Requires T2, T7 and Phase 3 channel deduplication. | C + D, B reviews. Combine related attachments in one turn without slowing ordinary text. | Replay three rapid images, overlapping captions and duplicate events across shops. Each logical turn sends one reply. A takeover during grouping suppresses it. Record queue and response latency. |
 
 ## Release evidence still open
+
+Earlier review notes follow. See the current queue above for progress since these reviews.
 
 The original isolated evaluation found merged public drafts, a mismatched Eid FAQ and repeated framing. The later fixes and fresh results are recorded below. Gemini's active plan and limits still require console evidence. [Recorded failures and samples](../../plan/evidence/phase2-answer-quality/README.md)
 

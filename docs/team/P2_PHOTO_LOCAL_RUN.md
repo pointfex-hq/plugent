@@ -1,5 +1,7 @@
 # Run the local photo pilot
 
+> Optional development use only. Keep reviewer images separate. [Current status and evidence](STATUS.md#start-here)
+
 The model service is optional. Keep it on the same internal Docker network as Rails and Sidekiq, without a published port. The browser uses the existing authenticated Test Chat routes. Photos are never sent to Gemini. Unset `PLUGENT_PHOTO_ENCODER_URL` in both Rails and Sidekiq to disable new photo uploads. Text Test Chat remains available.
 
 Inference uses the existing per-preview-owner rate limit and a separate daily budget per shop. `PLUGENT_PHOTO_DAILY_LIMIT` defaults to 100 attempts, with days counted in Bangladesh time. A verified SKU lookup bypasses image inference. The Owner-facing usage panel shows attempts, reserved model budget, and the preview limit.

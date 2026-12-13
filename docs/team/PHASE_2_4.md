@@ -1,16 +1,20 @@
 # Phase 2.4 · Owner Test Chat and Phase 2 completion
 
+> Implementation checklist preserved from planning. #44–48 closed. Only #49 and #50 remain open in this sequence. [Current status and evidence](STATUS.md#start-here)
+
 **14 December 2026** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
 
 Baseline **d640547** on `dev`, 13 December 2026. Member C owns preview reliability and evidence. The owner records the final decision in [#50](https://github.com/pointfex-hq/plugent/issues/50). Phase 2 is pending. Keep previews in Owner Test Chat with fictional data and no outbound delivery.
 
-## What can start now
+## Original starting sequence (completed)
 
-Start [#44](https://github.com/pointfex-hq/plugent/issues/44) with a failing authenticated duplicate POST test. Complete a text turn, disable the channel, then compare replay with GET. Today the two controller paths apply different presentation rules. Check photo refresh too. In parallel, prepare the diagnostics fixtures in [#48](https://github.com/pointfex-hq/plugent/issues/48) and the Vue tests in [#47](https://github.com/pointfex-hq/plugent/issues/47).
+PRs #52–56 addressed replay, cancellation, recovery, UI and diagnostic handling. The original tasks below are preserved for regression testing. Follow [the open queue](OPEN_ISSUES.md) for remaining work.
 
 Member A and C should demonstrate [#15](https://github.com/pointfex-hq/plugent/issues/15) on real Redis before changing the shared completion boundary. Record what happens between the last database policy read and Redis acceptance. An intervening revision must suppress presentation and prevent ineligible history from influencing the next turn. Verify the current behavior before proposing a change.
 
 ## Work breakdown
+
+Rows #44–48 describe completed implementation work. #49 and #50 retain their original acceptance criteria.
 
 ### P2.4-01 · [#44](https://github.com/pointfex-hq/plugent/issues/44) Apply current preview policy to retries and show effective controls
 
@@ -76,7 +80,7 @@ Existing scripted request and job specs cover parts of this path. The combined g
 
 Track now. Close last after P2.4-06 and applicable independent checks. Owner coordinates Member A, B, C and reviewers.
 
-Merged PRs do not prove all acceptance criteria. #4–#11 and #15–#19 remain open. #27, #28 and #33–#37 are complete. PR #3 needs a comparison with current photo behavior before the freeze.
+PR #3 merged through #57. #4–10, #16–18, #27–28 and #33–37 are closed. See the [active queue](OPEN_ISSUES.md). The ledger below preserves the initial review tasks.
 
 - Map every open Phase 2 issue to merged commits, tests and missing evidence. Verify PR #3 for unique work, integrate needed changes or record why superseded. Keep #32 and unrelated release branches separate.
 - Follow the linked plan for language, photo, target-host load and restore gates. Record actual reviewers, denominators, failures, environment and rollback results. Do not reuse development scores as independent evidence.

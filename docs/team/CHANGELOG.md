@@ -1,5 +1,9 @@
 # Change history
 
+## 14 December 2026 · Phase 2 handoff
+
+[PR #58](https://github.com/pointfex-hq/plugent/pull/58) merged photo filtering, Banglish budget handling and local benchmark improvements. #18 closed. See [current status](STATUS.md), [evidence](PHASE_2_QUALITY_CHECKS.md) and [remaining proposals](../../plan/phase-2-remaining.md).
+
 Baseline `f498779` is the pinned Gate 1 candidate. [Gate evidence](../../plan/gate-1/GO-NO-GO.md). Older test results refer to combined checkpoints where a commit has no separate test record.
 
 ## bbf4270 · 2026-12-07 · Gate 1 / workflow
