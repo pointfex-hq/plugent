@@ -602,6 +602,36 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       { finish_reason: 'tool_calls', message: { role: 'assistant', tool_calls: [call] } }
     end
 
+    def budget_response(request)
+      message = JSON.parse(request.body).fetch('messages').last
+      choice = if message['role'] == 'tool'
+                 claims = JSON.parse(message.fetch('content')).fetch('claims')
+                 rec = claims.find { |claim| claim['kind'] == 'recommendation' }
+                 { finish_reason: 'stop', message: { role: 'assistant', content: "GROUNDED: #{rec.fetch('ref')}" } }
+               else
+                 scripted_choice(message)
+               end
+      { status: 200, body: { model: 'fixture', choices: [choice], usage: { prompt_tokens: 80, completion_tokens: 12 } }.to_json }
+    end
+
+    [Plugent::Assistant::Groq, Plugent::Assistant::OpenaiCompatible].each do |adapter|
+      it "grounds the same Banglish recommendation through #{adapter::NAME}" do
+        stub_request(:post, 'https://fixture.test/v1/chat/completions').to_return { |request| budget_response(request) }
+        provider = adapter.new(key: 'fictional-key', model: model, base_url: 'https://fixture.test/v1')
+        allow(provider).to receive(:rates).and_return(Plugent::Assistant::Groq::RATES.fetch(model))
+
+        as_restricted_role do
+          context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+          runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+          result = runtime.call(context: context, session_key: session_key, message: '2000 takar moddhe ekta panjabi suggest koren')
+          expect(result).to include(outcome: 'answer')
+          expect(result[:reply_text]).to include('2000', 'Cotton')
+          expect(result.dig(:trace, :tool_calls)).to eq(1)
+          expect(result[:sources].pluck(:kind)).to include('catalogue_item')
+        end
+      end
+    end
+
     {
       english: 'What is the price of PNJ-BLK-01 Black L?',
       bangla: 'PNJ-BLK-01 Black L এর দাম কত?',
