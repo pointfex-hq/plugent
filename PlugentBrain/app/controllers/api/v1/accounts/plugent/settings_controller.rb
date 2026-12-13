@@ -6,8 +6,8 @@ class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugen
             ZONE_FEES + ::Plugent::BusinessSetting::ASSISTANT_FLAGS).freeze
 
   def show
-    data = with_shop { |account| serialize(record_for(account)) }
-    render json: { data: data }
+    data = with_shop { |account| settings_response(record_for(account)) }
+    render json: data
   end
 
   def update
@@ -20,9 +20,9 @@ class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugen
       check_revision!(body['revision'], settings)
       settings.update!(attributes.merge(revision: settings.persisted? ? settings.revision + 1 : 1))
       ::Plugent::ShopContext.mark_data_started!(account)
-      serialize(settings)
+      settings_response(settings)
     end
-    render json: { data: data }
+    render json: data
   end
 
   private
@@ -54,6 +54,11 @@ class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugen
 
   def format_optional_fee(value)
     ::Plugent::Money.format(value) unless value.nil?
+  end
+
+  def settings_response(settings)
+    reason = ::Plugent::Assistant::PreviewPolicy.new(settings).disabled_reason
+    { data: serialize(settings), meta: { test_chat: { enabled: reason.nil?, reason: reason } } }
   end
 
   def serialize(settings)

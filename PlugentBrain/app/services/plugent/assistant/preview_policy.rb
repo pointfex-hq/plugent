@@ -21,11 +21,15 @@ class Plugent::Assistant::PreviewPolicy
     @settings&.revision || 0
   end
 
-  def eligible?(expected_revision)
-    return false if ENV['PLUGENT_TEST_CHAT_DISABLED'] == 'true'
+  def disabled_reason
+    return 'environment_disabled' if ENV['PLUGENT_TEST_CHAT_DISABLED'] == 'true'
+    return if @settings.nil? || @settings.assistant_flag('assistant_enabled', CHANNEL)
 
-    enabled = @settings.nil? || @settings.assistant_flag('assistant_enabled', CHANNEL)
-    enabled && (expected_revision.nil? || revision == expected_revision)
+    @settings.assistant_enabled? ? 'channel_disabled' : 'global_disabled'
+  end
+
+  def eligible?(expected_revision)
+    disabled_reason.nil? && (expected_revision.nil? || revision == expected_revision)
   end
 
   def present(payload, account_id:, conversation_key:, expected_revision:)

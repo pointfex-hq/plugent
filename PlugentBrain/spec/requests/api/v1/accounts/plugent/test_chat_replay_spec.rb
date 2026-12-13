@@ -1,0 +1,120 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe 'Owner Test Chat replay', type: :request do
+  self.use_transactional_tests = false
+
+  include ActiveJob::TestHelper
+
+  let(:shop) { create(:account) }
+  let(:owner) { create(:user, account: shop, role: :administrator) }
+  let(:other) { create(:user, account: shop, role: :administrator) }
+  let(:base) { "/api/v1/accounts/#{shop.id}/plugent" }
+  let(:path) { "#{base}/test_chat/turns" }
+  let(:id) { SecureRandom.uuid }
+  let(:params) { { request_id: id, text: 'Price?' } }
+  let(:store) { Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id) }
+  let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence) }
+
+  after do
+    redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{id}")
+    Plugent::ShopContext.with(account_id: shop.id, actor: other, write: true) do
+      Plugent::CatalogueItem.where(account_id: shop.id).delete_all
+      Plugent::BusinessSetting.where(account_id: shop.id).delete_all
+    end
+    shop.account_users.delete_all
+    [owner, other, shop].each(&:destroy!)
+  end
+
+  def complete_turn(cards: [])
+    store.create(request_id: id, text: params[:text], preview_session_id: nil, policy_revision: 0) if cards.empty?
+    row = store.claim(id)
+    result = { outcome: 'answer', language: 'en', reply_text: 'old-answer', trace: { model: 'old-model' },
+               sources: [{ label: 'old-source' }], cards: cards, handoff: { reason: 'old-handoff' } }
+    store.complete(id, row, result)
+  end
+
+  def replay
+    post path, params: params, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:accepted)
+    response.parsed_body.fetch('data')
+  end
+
+  def poll
+    get "#{path}/#{id}", headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:ok)
+    response.parsed_body.fetch('data')
+  end
+
+  def update_settings(revision, fields)
+    patch "#{base}/settings", params: fields.merge(revision: revision), headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:ok)
+    response.parsed_body.dig('meta', 'test_chat')
+  end
+
+  it 'suppresses replay on revision change even after global re-enable', :aggregate_failures do
+    complete_turn
+    expect(replay).to eq(poll)
+    expect(update_settings(0, assistant_enabled: false)).to eq('enabled' => false, 'reason' => 'global_disabled')
+    expect(replay).to include('outcome' => 'suppressed', 'reply_text' => nil, 'sources' => [], 'cards' => [], 'trace' => nil, 'handoff' => nil)
+    expect(replay).to eq(poll)
+    expect(update_settings(1, assistant_enabled: true)).to eq('enabled' => true, 'reason' => nil)
+    expect(replay.fetch('outcome')).to eq('suppressed')
+  end
+
+  it 'honors the environment switch without a revision change or another job', :aggregate_failures do
+    complete_turn
+    before_usage = Plugent::Assistant::ReplyBudget.new.usage(shop.id)
+    ClimateControl.modify(PLUGENT_TEST_CHAT_DISABLED: 'true') do
+      get "#{base}/settings", headers: owner.create_new_auth_token
+      expect(response.parsed_body.dig('meta', 'test_chat', 'reason')).to eq('environment_disabled')
+      expect(replay).to eq(poll)
+      expect(replay.fetch('outcome')).to eq('suppressed')
+    end
+    expect(enqueued_jobs.pluck(:job)).not_to include(Plugent::PreviewTurnJob)
+    expect(Plugent::Assistant::ReplyBudget.new.usage(shop.id)).to eq(before_usage)
+  end
+
+  it 'reports the channel override separately from the editable global flag' do
+    complete_turn
+    override = { test_chat: { assistant_enabled: false } }
+    expect(update_settings(0, assistant_channel_overrides: override)).to eq('enabled' => false, 'reason' => 'channel_disabled')
+    expect(response.parsed_body.dig('data', 'assistant_enabled')).to be(true)
+    expect(replay.fetch('outcome')).to eq('suppressed')
+    expect(replay).to eq(poll)
+  end
+
+  it 'isolates another owner and denies replay after loss of the owner role' do
+    complete_turn
+    session = poll.fetch('preview_session_id')
+    post path, params: params.merge(preview_session_id: session), headers: other.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:not_found)
+    get "#{path}/#{id}", headers: other.create_new_auth_token
+    expect(response).to have_http_status(:not_found)
+    owner.account_users.find_by!(account: shop).update!(role: :agent)
+    post path, params: params, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:forbidden)
+    expect(response.body).not_to include('old-answer')
+  end
+
+  it 'refreshes a hidden photo match on both replay and poll' do
+    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Hidden', status: 'hidden', price_mode: 'fixed', price_bdt: 100)
+    end
+    allow(Plugent::Assistant::PhotoEncoder).to receive(:configured?).and_return(true)
+    allow(Plugent::Assistant::PreviewPhotoPayloads).to receive(:new).and_return(instance_double(Plugent::Assistant::PreviewPhotoPayloads,
+                                                                                                set: true, take: nil, delete: true))
+    file = Rails.root.join('spec/assets/sample.png')
+    upload = Rack::Test::UploadedFile.new(file.to_s, 'image/png')
+    post path, params: params.merge(photo: upload), headers: owner.create_new_auth_token
+    expect(response).to have_http_status(:accepted)
+    complete_turn(cards: [{ id: item.id }])
+    upload = Rack::Test::UploadedFile.new(file.to_s, 'image/png')
+    post path, params: params.merge(photo: upload), headers: owner.create_new_auth_token
+    expect(response).to have_http_status(:accepted)
+    data = response.parsed_body.fetch('data')
+    expect(data).to eq(poll)
+    expect(data).to include('reason_code' => 'photo_no_match', 'cards' => [], 'sources' => [])
+  end
+end

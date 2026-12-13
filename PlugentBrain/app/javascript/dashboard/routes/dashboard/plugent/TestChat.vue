@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useAdmin } from 'dashboard/composables/useAdmin';
 import { usePlugentLocale } from './usePlugentLocale';
@@ -31,7 +31,15 @@ const retry = ref(null);
 const latest = ref(null);
 const photo = ref(null);
 const photoInput = ref(null);
-const assistantEnabled = ref(true);
+const assistantEnabled = ref(false);
+const previewReason = ref('');
+const canPreview = computed(
+  () =>
+    settingsLoaded.value &&
+    !savingSettings.value &&
+    assistantEnabled.value &&
+    !previewReason.value
+);
 const usage = ref(null);
 const usageUnavailable = ref(false);
 let session = null;
@@ -63,20 +71,53 @@ onBeforeUnmount(() => {
   reset();
 });
 
+const policyNotice = computed(() => {
+  if (previewReason.value === 'environment_disabled') {
+    return t('PLUGENT_TEST_CHAT.environment_disabled');
+  }
+  if (previewReason.value === 'global_disabled') {
+    return t('PLUGENT_TEST_CHAT.global_disabled');
+  }
+  return t('PLUGENT_TEST_CHAT.channel_disabled');
+});
+
+function applySettings({ data, meta }) {
+  settingsRevision.value = data.revision ?? 0;
+  assistantEnabled.value = data.assistant_enabled !== false;
+  const policy = meta?.test_chat;
+  previewReason.value = assistantEnabled.value ? '' : 'global_disabled';
+  if (policy?.enabled === false) {
+    previewReason.value = policy.reason || 'channel_disabled';
+  }
+  settingsLoaded.value = true;
+}
+
+function lostAccess(failure) {
+  if (![401, 403].includes(failure.response?.status)) return false;
+  reset();
+  settingsScope += 1;
+  savingSettings.value = false;
+  settingsLoaded.value = false;
+  assistantEnabled.value = false;
+  previewReason.value = '';
+  usage.value = null;
+  settingsError.value = t('PLUGENT_TEST_CHAT.owner');
+  return true;
+}
+
 async function loadSettings() {
   if (!isAdmin.value || !accountId.value) return;
   const shop = accountId.value;
+  settingsScope += 1;
   const scope = settingsScope;
+  settingsLoaded.value = false;
   try {
     const response = await getWorkspace(shop, 'settings');
     if (scope !== settingsScope) return;
-    const data = response.data.data || {};
-    settingsRevision.value = data.revision ?? 0;
-    assistantEnabled.value = data.assistant_enabled !== false;
-    settingsLoaded.value = true;
+    applySettings(response.data);
     settingsError.value = '';
-  } catch {
-    if (scope !== settingsScope) return;
+  } catch (failure) {
+    if (scope !== settingsScope || lostAccess(failure)) return;
     settingsError.value = t('PLUGENT_TEST_CHAT.settingsError');
   }
 }
@@ -96,12 +137,15 @@ async function toggleAssistant(event) {
       assistant_enabled: nextValue,
     });
     if (scope !== settingsScope) return;
-    const data = response.data.data || {};
-    settingsRevision.value = data.revision ?? settingsRevision.value + 1;
-    assistantEnabled.value = Boolean(data.assistant_enabled);
-    if (!assistantEnabled.value) reset();
-  } catch {
-    if (scope !== settingsScope) return;
+    applySettings(response.data);
+    if (previewReason.value) reset();
+  } catch (failure) {
+    if (scope !== settingsScope || lostAccess(failure)) return;
+    if (failure.response?.status === 409) {
+      savingSettings.value = false;
+      await loadSettings();
+      return;
+    }
     assistantEnabled.value = previous;
     settingsError.value = t('PLUGENT_TEST_CHAT.settingsError');
   } finally {
@@ -136,6 +180,7 @@ watch(
     settingsRevision.value = 0;
     savingSettings.value = false;
     assistantEnabled.value = false;
+    previewReason.value = '';
     usage.value = null;
     usageUnavailable.value = false;
     settingsError.value = '';
@@ -172,8 +217,7 @@ async function send() {
   const message = text.value.trim();
   const attachment = photo.value;
   if (
-    !assistantEnabled.value ||
-    !settingsLoaded.value ||
+    !canPreview.value ||
     (!message && !attachment) ||
     pending.value ||
     !isAdmin.value
@@ -218,6 +262,10 @@ async function send() {
     });
     if (!turn || version !== generation) return;
     if (turn.status !== 'completed') throw new Error('preview');
+    if (turn.reason_code === 'assistant_disabled' && !savingSettings.value) {
+      await loadSettings();
+      if (version !== generation) return;
+    }
     turns.value.push({
       message: message || t('PLUGENT_TEST_CHAT.photo'),
       ...turn,
@@ -228,8 +276,10 @@ async function send() {
     if (photoInput.value) photoInput.value.value = '';
     await nextTick();
     latest.value?.scrollIntoView?.({ block: 'nearest' });
-  } catch (_error) {
-    if (version === generation) error.value = t('PLUGENT_TEST_CHAT.error');
+  } catch (failure) {
+    if (version !== generation) return;
+    if (lostAccess(failure)) return;
+    error.value = t('PLUGENT_TEST_CHAT.error');
   } finally {
     if (version === generation) {
       pending.value = false;
@@ -372,8 +422,9 @@ async function send() {
                   :key="`${source.kind}-${source.id}`"
                   class="break-words"
                 >
-                  {{ source.label }} · {{ t('PLUGENT_TEST_CHAT.revision') }}
-                  {{ source.revision }} ·
+                  {{ source.label }} {{ t('PLUGENT_TEST_CHAT.separator') }}
+                  {{ t('PLUGENT_TEST_CHAT.revision') }} {{ source.revision }}
+                  {{ t('PLUGENT_TEST_CHAT.separator') }}
                   {{ (source.fields_used || []).join(', ') }}
                   <span v-if="source.kind === 'faq'">
                     {{
@@ -383,9 +434,10 @@ async function send() {
                     }}
                   </span>
                   <span v-if="source.reference_id">
-                    · {{ t('PLUGENT_TEST_CHAT.reference') }}
-                    {{ source.reference_id }}</span
-                  >
+                    {{ t('PLUGENT_TEST_CHAT.separator') }}
+                    {{ t('PLUGENT_TEST_CHAT.reference') }}
+                    {{ source.reference_id }}
+                  </span>
                 </li>
               </ul>
             </details>
@@ -442,11 +494,27 @@ async function send() {
             />
             {{ t('PLUGENT_TEST_CHAT.enableAssistant') }}
           </label>
+          <p
+            v-if="previewReason || settingsError"
+            role="status"
+            data-testid="preview-policy"
+            class="text-sm text-n-slate-11"
+          >
+            <span v-if="previewReason">{{ policyNotice }}</span>
+            <button
+              type="button"
+              class="underline"
+              :disabled="savingSettings"
+              @click="loadSettings"
+            >
+              {{ t('PLUGENT_TEST_CHAT.refresh') }}
+            </button>
+          </p>
           <p v-if="settingsError" role="alert" class="text-sm text-n-ruby-11">
             {{ settingsError }}
           </p>
           <label
-            v-if="assistantEnabled"
+            v-if="canPreview"
             class="grid gap-2 text-sm font-medium text-n-slate-11"
           >
             {{ t('PLUGENT_TEST_CHAT.photo') }}
@@ -471,7 +539,7 @@ async function send() {
             rows="2"
             maxlength="2000"
             :class="workspaceFieldClass"
-            :disabled="pending || !assistantEnabled"
+            :disabled="pending || !canPreview"
           />
           <p v-if="error" role="alert" class="text-sm text-n-ruby-11">
             {{ error }}
@@ -482,9 +550,11 @@ async function send() {
             class="min-h-11 w-full sm:w-auto"
             :is-loading="pending"
             :label="
-              t(pending ? 'PLUGENT_TEST_CHAT.wait' : 'PLUGENT_TEST_CHAT.send')
+              pending
+                ? t('PLUGENT_TEST_CHAT.wait')
+                : t('PLUGENT_TEST_CHAT.send')
             "
-            :disabled="pending || !assistantEnabled || (!text.trim() && !photo)"
+            :disabled="pending || !canPreview || (!text.trim() && !photo)"
           />
         </form>
         <div ref="latest" />
