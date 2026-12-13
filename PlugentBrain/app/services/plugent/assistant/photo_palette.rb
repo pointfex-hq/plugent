@@ -6,8 +6,11 @@ require 'vips'
 # suggestion, never introduce a product or bypass tenant eligibility.
 class Plugent::Assistant::PhotoPalette
   SIDE = 48
-  MIN_FOREGROUND = SIDE * SIDE / 10
+  # Narrow catalogue items may occupy only 5% of the frame.
+  MIN_FOREGROUND = (SIDE * SIDE * 0.05).ceil
   MIN_OVERLAP = 0.50
+  BIN_WIDTH = 48
+  OFFSETS = [0, BIN_WIDTH / 2].freeze
 
   def initialize(bytes)
     @query = histogram(bytes)
@@ -23,7 +26,9 @@ class Plugent::Assistant::PhotoPalette
   private
 
   def overlap(sample)
-    @query.sum { |bin, weight| [weight, sample.fetch(bin, 0)].min }
+    @query.zip(sample).sum do |query_bins, reference_bins|
+      query_bins.sum { |bin, weight| [weight, reference_bins.fetch(bin, 0)].min }
+    end.fdiv(OFFSETS.size)
   end
 
   def sample(bytes)
@@ -33,13 +38,18 @@ class Plugent::Assistant::PhotoPalette
   end
 
   def histogram(bytes)
-    bins = sample(bytes).write_to_memory.bytes.each_slice(3).filter_map do |rgb|
-      rgb.map { |channel| channel / 48 } if rgb.min < 225
-    end
-    return if bins.size < MIN_FOREGROUND
+    pixels = sample(bytes).write_to_memory.bytes.each_slice(3).reject { |rgb| rgb.min >= 225 }
+    return if pixels.size < MIN_FOREGROUND
 
-    bins.tally.transform_values { |count| count.fdiv(bins.size) }
+    # Average two grids half a bin apart so a small lighting change can cross
+    # one boundary without discarding the entire colour match.
+    OFFSETS.map { |offset| distribution(pixels, offset) }
   rescue Vips::Error
     nil
+  end
+
+  def distribution(pixels, offset)
+    bins = pixels.map { |rgb| rgb.map { |channel| (channel + offset) / BIN_WIDTH } }
+    bins.tally.transform_values { |count| count.fdiv(pixels.size) }
   end
 end
