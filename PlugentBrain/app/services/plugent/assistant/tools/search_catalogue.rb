@@ -24,21 +24,31 @@ class Plugent::Assistant::Tools::SearchCatalogue
     kind = arguments['kind'].presence
 
     context.with_read_access do |account|
-      items = load_candidates(account.id, kind: kind, category: category)
-      variants_by_item = load_variants(account.id, items)
-      ranked = rank_items(items, variants_by_item, query)
+      result = load_candidates(account.id, kind: kind, category: category, query: query)
+      variants_by_item = load_variants(account.id, result.items)
+      ranked = rank_items(result.items, variants_by_item, query)
       selected = ranked.first(limit)
-      build_response(selected, variants_by_item, total: ranked.size)
+      build_response(selected, variants_by_item, total: ranked.size, scan_capped: result.scan_capped)
     end
   end
 
   private
 
-  def load_candidates(account_id, kind:, category:)
-    scope = Plugent::CatalogueItem.where(account_id: account_id, status: 'visible')
+  def load_candidates(account_id, kind:, category:, query:)
+    scope = base_scope(account_id, kind: kind, category: category)
+    Plugent::Assistant::Tools::CatalogueSearchQuery.new(
+      base_scope: scope,
+      max_scan: MAX_SCAN,
+      exact_limit: MAX_LIMIT
+    ).fetch(query)
+  end
+
+  def base_scope(account_id, kind:, category:)
+    table = Plugent::CatalogueItem.arel_table
+    scope = Plugent::CatalogueItem.visible_to_assistant(account_id)
     scope = scope.where(kind: kind) if kind
-    scope = scope.where('LOWER(category) = ?', Matching.normalize(category)) if category
-    scope.order(:id).limit(MAX_SCAN).to_a
+    scope = scope.where(table[:category].lower.eq(Matching.normalize(category))) if category
+    scope
   end
 
   def load_variants(account_id, items)
@@ -62,7 +72,7 @@ class Plugent::Assistant::Tools::SearchCatalogue
   end
 
   def score_item(item, variants, normalized_query, query_tokens)
-    return 100 if item.normalized_sku.present? && item.normalized_sku == normalized_query
+    return 100 if exact_sku_match?(item, normalized_query)
 
     haystack = item_haystack(item, variants)
     score = 0
@@ -70,6 +80,12 @@ class Plugent::Assistant::Tools::SearchCatalogue
     score += 20 if haystack.include?(normalized_query)
     score += token_score(haystack, Matching.normalize(item.name), query_tokens)
     score
+  end
+
+  def exact_sku_match?(item, normalized_query)
+    return false if item.normalized_sku.blank?
+
+    item.normalized_sku == normalized_query || Matching.normalize(item.normalized_sku) == normalized_query
   end
 
   def item_haystack(item, variants)
@@ -95,7 +111,7 @@ class Plugent::Assistant::Tools::SearchCatalogue
     end
   end
 
-  def build_response(selected, variants_by_item, total:)
+  def build_response(selected, variants_by_item, total:, scan_capped:)
     serialized = selected.map { |item| serialize_item(item, variants_by_item.fetch(item.id, [])) }
     sources = selected.map do |item|
       {
@@ -103,7 +119,16 @@ class Plugent::Assistant::Tools::SearchCatalogue
         fields_used: %w[name sku category price stock description custom_fields]
       }
     end
-    { ok: true, data: { items: serialized, total_matches: total, truncated: total > selected.size }, sources: sources }
+    {
+      ok: true,
+      data: {
+        items: serialized,
+        total_matches: scan_capped ? nil : total,
+        truncated: scan_capped || total > selected.size,
+        coverage_complete: !scan_capped
+      },
+      sources: sources
+    }
   end
 
   def serialize_item(item, variants)
