@@ -29,6 +29,7 @@ class Plugent::Assistant::AgentRuntime
     )
     checked = revalidate_evidence(context, result)
     proposal = build_proposal(snapshot, message, checked, policy_revision)
+    proposal = Plugent::Assistant::ConversationMemory.handoff_proposal(snapshot, policy_revision) if !persist && checked[:outcome] == 'would_handoff'
     commit_proposal(context, session_key, proposal) if persist && proposal
     checked.except(:observed).merge(memory_proposal: proposal)
   end

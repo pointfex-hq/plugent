@@ -24,6 +24,7 @@ module Plugent::Assistant
     COMPLETE_AND_COMMIT = <<~LUA
       local raw = redis.call('GET', KEYS[1])
       if not raw or cjson.decode(raw).status ~= 'running' then return 'rejected' end
+      if redis.call('HGET', KEYS[4], 'reason') then return 'stale_context' end
       local cur = 0
       local prev_policy = nil
       local ctx_raw = redis.call('GET', KEYS[3])
@@ -46,6 +47,10 @@ module Plugent::Assistant
         redis.call('EXPIRE', KEYS[2], tonumber(ARGV[7]))
       end
       local next_ctx = cjson.encode({ version = cur + 1, state = next_state })
+      if ARGV[8] ~= '' then
+        redis.call('HSET', KEYS[4], 'reason', ARGV[8], 'disclosed', 'yes')
+        redis.call('EXPIRE', KEYS[4], ARGV[9])
+      end
       redis.call('SET', KEYS[3], next_ctx, 'EX', tonumber(ARGV[7]))
       redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
       return 'committed'
@@ -114,6 +119,8 @@ module Plugent::Assistant
       payload = row.except(:text, :photo).merge(result, status: 'completed')
       argv = [JSON.generate(payload)] + memory.commit_argv(memory_proposal, expected_version: memory_proposal[:expected_version])
       keys = [key(id), memory.history_key(@account_id, session_key), memory.context_key(@account_id, session_key)]
+      keys << ConversationState.redis_key(@account_id, session_key)
+      argv << (result[:outcome] == 'would_handoff' ? result.fetch(:reason_code) : '') << ConversationState::CONTEXT_TTL
       outcome = @redis.eval(COMPLETE_AND_COMMIT, keys: keys, argv: argv)
       return complete(id, row, stale_turn_payload(result)) if outcome == 'stale_context'
 
