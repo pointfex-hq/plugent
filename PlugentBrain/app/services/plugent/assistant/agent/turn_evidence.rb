@@ -31,9 +31,12 @@ class Plugent::Assistant::Agent::TurnEvidence
   def attach(tool, payload, account_id:, byte_limit:)
     return payload unless authorized_payload?(payload, account_id)
 
+    @variant_clarification_required = false
     record_search_candidates(tool, payload)
     candidates = candidates_for(tool, payload)
-    candidates.empty? ? payload : store_candidates(payload, candidates, byte_limit)
+    return payload if candidates.empty? && !@variant_clarification_required
+
+    store_candidates(payload, candidates, byte_limit)
   end
 
   def resolve(claim)
@@ -49,11 +52,11 @@ class Plugent::Assistant::Agent::TurnEvidence
   private
 
   def store_candidates(payload, candidates, byte_limit)
-    enriched = payload.merge(claims: candidates.map(&:claim))
-    enriched = enriched.merge(budget_clarification_required: true) if @recommender.budget_unclear?
-    return { ok: false, error: 'tool_result_too_large' } if JSON.generate(enriched).bytesize > byte_limit
-
-    candidates.each { |fact| remember(fact) }
+    flags = { budget_clarification_required: candidates.any? && @recommender.budget_unclear?,
+              variant_clarification_required: @variant_clarification_required }
+    enriched, kept = Plugent::Assistant::Agent::EvidencePayloadBudget.fit(payload: payload, candidates: candidates,
+                                                                          byte_limit: byte_limit, flags: flags)
+    kept.each { |fact| remember(fact) }
     enriched
   end
 
@@ -84,19 +87,13 @@ class Plugent::Assistant::Agent::TurnEvidence
     return if sources.any?(&:nil?)
 
     record = sources.last
-    descriptor = { 'kind' => kind, 'id' => record[:id], 'revision' => record[:revision], 'ref' => build_ref(kind, sources) }
+    ref = Plugent::Assistant::Agent::EvidencePayloadBudget.build_ref(kind, sources)
+    descriptor = { 'kind' => kind, 'id' => record[:id], 'revision' => record[:revision], 'ref' => ref }
     if record[:kind] == 'variant'
       descriptor['item_id'] = sources.first[:id]
       descriptor['item_revision'] = sources.first[:revision]
     end
     Fact.new(descriptor, text, sources)
-  end
-
-  def build_ref(kind, sources)
-    record = sources.last
-    parts = [kind, record[:kind], record[:id], "r#{record[:revision]}"]
-    parts.push("item#{sources.first[:id]}", "r#{sources.first[:revision]}") if record[:kind] == 'variant'
-    (parts << SecureRandom.hex(6)).join(':')
   end
 
   def product_facts(payload)
@@ -107,7 +104,7 @@ class Plugent::Assistant::Agent::TurnEvidence
     label = Templates.name(item.stringify_keys, @language)
     variants = Array(item[:variants])
     facts = material_facts(item, label)
-    facts.concat(item_values(item, item, label)) if @variant_matcher.allow_item_values?(item, variants)
+    facts.concat(item_values(item, item, label)) if !item[:variant_query_applied] && @variant_matcher.allow_item_values?(item, variants)
     (facts + variant_facts(item, variants) + [comparison_fact(item, label)]).compact
   end
 
@@ -126,13 +123,19 @@ class Plugent::Assistant::Agent::TurnEvidence
   end
 
   def variant_facts(item, variants)
-    variants.flat_map do |variant|
-      next [] unless variant_belongs?(variant, item) && @variant_matcher.match_variant?(variant, item, variants)
+    matched = variants.select { |variant| variant_belongs?(variant, item) && @variant_matcher.match_variant?(variant, item, variants) }
+    return mark_variant_ambiguous if Plugent::Assistant::Agent::EvidencePayloadBudget.ambiguous_variants?(item, matched)
 
+    matched.flat_map do |variant|
       display = @variant_matcher.display_options(variant[:options])
       @observed[:variants][variant[:id]] = { id: variant[:id], item_id: item[:id], options: display }
       item_values(item, variant, Templates.item_label(item.stringify_keys, display, @language))
     end
+  end
+
+  def mark_variant_ambiguous
+    @variant_clarification_required = true
+    []
   end
 
   def variant_belongs?(variant, item) = variant[:catalogue_item_id].nil? || variant[:catalogue_item_id] == item[:id]
