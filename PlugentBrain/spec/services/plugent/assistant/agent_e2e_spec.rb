@@ -377,4 +377,99 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       expect(tool_outputs[2]).to include('ok' => true, 'data' => include('entries' => []))
     end
   end
+
+  def seed_long_fifty_variant_e2e!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      item = Plugent::CatalogueItem.create!(
+        account_id: shop_a.id, kind: 'product', name: 'Heritage Loom Panjabi', sku: 'LOOM-50V-01',
+        category: 'Panjabi', description: ('Breathable festive Egyptian cotton handloom weave. ' * 25)[0, 1200],
+        custom_fields: { 'material' => '100% Egyptian Cotton' }, price_mode: 'fixed', price_bdt: 2850, stock: 12, status: 'visible'
+      )
+      colours = %w[Black White Navy Maroon Olive Beige Brown Grey Pink Yellow]
+      special_stock = { 21 => 0, 50 => nil }
+      variants = colours.product(%w[XS S M L XL]).each_with_index.map do |(colour, size), index|
+        pos = index + 1
+        Plugent::CatalogueVariant.create!(
+          account_id: shop_a.id, catalogue_item_id: item.id,
+          options: { 'colour' => colour, 'size' => size, 'internal_notes' => "E2ESecret#{pos}" },
+          price_bdt: pos == 50 ? nil : (1800 + (pos * 10)), stock: special_stock.fetch(pos, pos)
+        )
+      end
+      { item: item, v21: variants[20], v50: variants[49] }
+    end
+  end
+
+  def variant_details_provider(sku:, variant_query:, before_answer: nil)
+    make_provider do |request|
+      if request.messages.last.role == 'tool'
+        before_answer&.call
+        parsed = JSON.parse(request.messages.last.content)
+        variant_claims = Array(parsed['claims']).select { |claim| claim['item_id'] }
+        reply = variant_claims.any? ? "GROUNDED: #{variant_claims.map { |c| c.fetch('ref') }.join(', ')}" : 'CLARIFY: variant'
+        text_reply(reply)
+      else
+        tool_reply('v1', 'get_product_details', { 'sku' => sku, 'variant_query' => variant_query })
+      end
+    end
+  end
+
+  it 'answers positions 21 and 50 and clarifies ambiguous options within the default 4096-byte tool budget under RLS', :aggregate_failures do
+    fixture = seed_long_fifty_variant_e2e!
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      res21 = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Olive XS'), memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price and stock of LOOM-50V-01 Olive XS?', language: 'en')
+      expect(res21).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(res21[:reply_text]).to include('৳2010.00', 'out of stock')
+      expect(res21[:sources]).to include(include(kind: 'variant', id: fixture[:v21].id, revision: 1))
+
+      res50 = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Yellow XL'), memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price and stock of LOOM-50V-01 Yellow XL?', language: 'en')
+      expect(res50).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(res50[:reply_text]).to include('৳2850.00', 'availability unknown')
+      expect(res50[:sources]).to include(include(kind: 'variant', id: fixture[:v50].id, revision: 1))
+
+      memory.clear(account_id: shop_a.id, session_key: session_key)
+      ambig = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Yellow'), memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price of LOOM-50V-01 Yellow?', language: 'en')
+      expect(ambig).to include(outcome: 'clarify', reason_code: 'clarify_variant', sources: [])
+    end
+  end
+
+  it 'rejects stale variant or parent mutations after retrieving a late variant under RLS', :aggregate_failures do
+    fixture = seed_long_fifty_variant_e2e!
+    mutate_variant = lambda do
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        fixture[:v50].update!(price_bdt: 2990, revision: fixture[:v50].revision + 1)
+      end
+    end
+    mutate_parent = lambda do
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        fixture[:item].update!(price_bdt: 3100, revision: fixture[:item].revision + 1)
+      end
+    end
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      stale_variant = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Yellow XL', before_answer: mutate_variant),
+        memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price of LOOM-50V-01 Yellow XL?', language: 'en')
+      expect(stale_variant).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [])
+      expect(stale_variant[:reply_text]).not_to include('2850')
+
+      stale_parent = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Olive XS', before_answer: mutate_parent),
+        memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price of LOOM-50V-01 Olive XS?', language: 'en')
+      expect(stale_parent).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [])
+      expect(stale_parent[:reply_text]).not_to include('2010')
+    end
+  end
 end

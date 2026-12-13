@@ -164,6 +164,52 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     registry.execute(name: name, arguments: validation.arguments, context: context, max_result_bytes: 8_192)
   end
 
+  def run_bounded_details(args, context, byte_limit)
+    validation = registry.validate('get_product_details', args)
+    expect(validation).to be_ok, "Validation failed: #{validation.error} (#{validation.message})"
+    registry.execute(name: 'get_product_details', arguments: validation.arguments, context: context, max_result_bytes: byte_limit)
+  end
+
+  def attach_details_evidence(payload, question, byte_limit)
+    evidence = Plugent::Assistant::Agent::TurnEvidence.new(account_id: shop_a.id, language: 'en', question: question)
+    evidence.attach('get_product_details', payload, account_id: shop_a.id, byte_limit: byte_limit)
+  end
+
+  def seed_fifty_variant_item!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      item = create_long_fifty_variant_parent
+      variants = create_fifty_variants(item)
+      hidden_item = create_catalog_item('Hidden Fifty Parent', 'PNJ-HID-50V', status: 'hidden', price_bdt: 2000, stock: 2)
+      create_variant(hidden_item, 'L', 'hid-black-l', 2000, 2)
+      { item: item, v21: variants[20], v50: variants[49], hidden_item: hidden_item }
+    end
+  end
+
+  def create_long_fifty_variant_parent
+    Plugent::CatalogueItem.create!(
+      account_id: shop_a.id, kind: 'product', name: 'Handloom Heritage Festive Panjabi Collection / হ্যান্ডলুম পাঞ্জাবি',
+      sku: 'PNJ-LONG-50V', category: 'Panjabi',
+      description: ('Handwoven breathable pure Egyptian cotton festive wear with fine embroidery. ' * 20)[0, 1200],
+      custom_fields: { 'material' => '100% Egyptian Cotton', 'warranty_months' => 6, 'internal_notes' => 'ParentSecret' },
+      price_mode: 'fixed', price_bdt: 2850, stock: 12, status: 'visible'
+    )
+  end
+
+  def create_fifty_variants(item)
+    colours = %w[Black White Navy Maroon Olive Beige Brown Grey Pink Yellow]
+    sizes = %w[XS S M L XL]
+    special_stock = { 21 => 0, 50 => nil }
+    colours.product(sizes).each_with_index.map do |(colour, size), index|
+      position = index + 1
+      Plugent::CatalogueVariant.create!(
+        account_id: shop_a.id, catalogue_item_id: item.id,
+        options: { 'colour' => colour, 'size' => size, 'internal_notes' => "SecretVariantNote#{position}" },
+        price_bdt: position == 50 ? nil : (1800 + (position * 10)),
+        stock: special_stock.fetch(position, position)
+      )
+    end
+  end
+
   it 'searches descriptions, custom fields, Bangla/Banglish queries and excludes hidden or foreign items' do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
@@ -214,6 +260,63 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
 
       cross_shop = run_tool('get_product_details', { 'item_id' => seeded[:item_b].id }, context_a)
       expect(cross_shop[:data]).to eq(found: false, item: nil)
+    end
+  end
+
+  it 'retrieves positions 21 and 50 on a long-but-valid 50-variant item within the real 4096-byte enriched budget', :aggregate_failures do
+    fixture = seed_fifty_variant_item!
+    byte_limit = Plugent::Assistant::Agent::Limits.from_env.max_tool_result_bytes
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      pos21 = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Olive XS' }, context_a, byte_limit)
+      expect(pos21.dig(:data, :item, :variants).sole).to include(
+        id: fixture[:v21].id, revision: fixture[:v21].revision, stock: 0, stock_state: 'out_of_stock', effective_price_bdt: '2010.00'
+      )
+      expect(pos21.to_json).not_to include('SecretVariantNote')
+      ev21 = attach_details_evidence(pos21, 'Price of Olive XS?', byte_limit)
+      expect(JSON.generate(ev21).bytesize).to be <= byte_limit
+      expect(ev21[:claims].select { |c| c['item_id'] == fixture[:item].id }.pluck('kind', 'id')).to contain_exactly(
+        ['availability', fixture[:v21].id], ['price', fixture[:v21].id]
+      )
+
+      pos50 = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Yellow XL' }, context_a, byte_limit)
+      expect(pos50.dig(:data, :item, :variants).sole).to include(
+        id: fixture[:v50].id, revision: fixture[:v50].revision, stock: nil, stock_state: 'unknown', effective_price_bdt: '2850.00'
+      )
+      ev50 = attach_details_evidence(pos50, 'Price of Yellow XL?', byte_limit)
+      expect(JSON.generate(ev50).bytesize).to be <= byte_limit
+      expect(ev50[:claims].select { |c| c['item_id'] == fixture[:item].id }.pluck('kind', 'id')).to contain_exactly(
+        ['availability', fixture[:v50].id], ['price', fixture[:v50].id]
+      )
+    end
+  end
+
+  it 'keeps ambiguous, unfiltered, private-option, and hidden-parent 50-variant lookups bounded and isolated', :aggregate_failures do
+    fixture = seed_fifty_variant_item!
+    byte_limit = Plugent::Assistant::Agent::Limits.from_env.max_tool_result_bytes
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      ambiguous = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Yellow' }, context_a, byte_limit)
+      expect(ambiguous.dig(:data, :item)).to include(total_variants: 50, matched_variants: 5, variant_ambiguous: true)
+      ev_ambig = attach_details_evidence(ambiguous, 'Price of Yellow?', byte_limit)
+      expect(ev_ambig[:variant_clarification_required]).to be(true)
+      expect(ev_ambig.fetch(:claims, []).select { |c| c['item_id'] }).to be_empty
+
+      unfiltered = run_bounded_details({ 'sku' => 'PNJ-LONG-50V' }, context_a, byte_limit)
+      expect(unfiltered.dig(:data, :item)).to include(total_variants: 50, variants_truncated: true)
+      ev_unfilt = attach_details_evidence(unfiltered, 'Tell me about PNJ-LONG-50V', byte_limit)
+      expect(ev_unfilt[:ok]).to be(true)
+      expect(JSON.generate(ev_unfilt).bytesize).to be <= byte_limit
+
+      private_query = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'SecretVariantNote50' }, context_a, byte_limit)
+      expect(private_query.dig(:data, :item, :variants)).to be_empty
+
+      hidden_lookup = run_bounded_details({ 'item_id' => fixture[:hidden_item].id, 'variant_query' => 'Black L' }, context_a, byte_limit)
+      expect(hidden_lookup[:data]).to eq(found: false, item: nil)
     end
   end
 
