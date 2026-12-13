@@ -164,6 +164,51 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     registry.execute(name: name, arguments: validation.arguments, context: context, max_result_bytes: 8_192)
   end
 
+  def seed_bulk_catalogue_items!(count: 205)
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      rows = (1..count).map do |index|
+        {
+          account_id: shop_a.id, kind: 'product', name: "Bulk Cotton Shirt #{index}", sku: "BULK-SHIRT-#{index}",
+          category: 'Shirts', description: "Everyday shirt #{index}", price_mode: 'fixed', price_bdt: 850,
+          stock: 5, status: 'visible', custom_fields: { 'material' => 'Cotton', 'internal_notes' => 'HiddenBulkSecret' }
+        }
+      end
+      Plugent::CatalogueItem.create!(rows)
+      create_late_catalogue_fixtures!
+    end
+  end
+
+  def create_late_catalogue_fixtures!
+    late_visible = create_catalog_item(
+      'Late Festive Silk Panjabi / লাল সিল্ক পাঞ্জাবি', 'SLK-LATE-901',
+      description: 'Handcrafted festive Eid silk panjabi.', price_bdt: 2450, stock: 3,
+      custom_fields: { 'material' => 'Silk', 'assistant_aliases' => 'lal panjabi, eid silk', 'internal_notes' => 'LateSecretTag' }
+    )
+    Plugent::CatalogueVariant.create!(
+      account_id: shop_a.id, catalogue_item_id: late_visible.id,
+      options: { 'colour' => 'Crimson', 'size' => 'XXL', 'internal_notes' => 'LateVariantSecret' },
+      price_bdt: 2550, stock: 2
+    )
+    hidden = create_catalog_item('Hidden Phantom Silk', 'HID-PHANTOM-ZZZ', status: 'hidden', price_bdt: 2500, stock: 1)
+    archived = create_catalog_item('Archived Phantom Silk', 'ARC-PHANTOM-ZZZ', status: 'archived', price_bdt: 2500, stock: 1)
+    late_service = create_catalog_item(
+      'Express Silk Tailoring', 'SRV-SILK-206',
+      kind: 'service', category: 'Services', price_mode: 'quote', price_bdt: nil, stock: nil
+    )
+    { late_visible: late_visible, late_service: late_service, hidden: hidden, archived: archived }
+  end
+
+  def seed_foreign_lookalike!
+    Plugent::ShopContext.with(account_id: shop_b.id, actor: owner_b, write: true) do
+      Plugent::CatalogueItem.create!(
+        account_id: shop_b.id, kind: 'product', name: 'Foreign Late Silk Panjabi / লাল সিল্ক পাঞ্জাবি',
+        sku: 'SLK-LATE-901', category: 'Panjabi', description: 'Foreign lookalike silk panjabi',
+        price_mode: 'fixed', price_bdt: 1999, stock: 9, status: 'visible',
+        custom_fields: { 'material' => 'Silk', 'assistant_aliases' => 'lal panjabi' }
+      )
+    end
+  end
+
   it 'searches descriptions, custom fields, Bangla/Banglish queries and excludes hidden or foreign items' do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
@@ -186,6 +231,58 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
       expect(private_probe.dig(:data, :items)).to be_empty
       variant_probe = run_tool('search_catalogue', { 'query' => 'VariantSecretSupplier' }, context_a)
       expect(variant_probe.dig(:data, :items)).to be_empty
+    end
+  end
+
+  it 'finds late visible exact SKUs and Bangla/Banglish/English items beyond the 200-row scan window' do
+    late = seed_bulk_catalogue_items!
+    seed_foreign_lookalike!
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      sku_hit = run_tool('search_catalogue', { 'query' => 'SLK-LATE-901' }, context_a)
+      expect(sku_hit[:data]).to include(total_matches: 1, truncated: false, coverage_complete: true)
+      expect(sku_hit.dig(:data, :items).map { |row| row[:id] }).to eq([late[:late_visible].id])
+
+      details_hit = run_tool('get_product_details', { 'sku' => 'SLK-LATE-901' }, context_a)
+      expect(details_hit.dig(:data, :item, :id)).to eq(late[:late_visible].id)
+
+      bangla_hit = run_tool('search_catalogue', { 'query' => 'লাল সিল্ক পাঞ্জাবিটা' }, context_a)
+      expect(bangla_hit.dig(:data, :items).first[:id]).to eq(late[:late_visible].id)
+
+      banglish_hit = run_tool('search_catalogue', { 'query' => 'lal panjabi' }, context_a)
+      expect(banglish_hit.dig(:data, :items).first[:id]).to eq(late[:late_visible].id)
+
+      variant_hit = run_tool('search_catalogue', { 'query' => 'Crimson XXL' }, context_a)
+      expect(variant_hit.dig(:data, :items).map { |row| row[:id] }).to eq([late[:late_visible].id])
+    end
+  end
+
+  it 'preserves kind/category filters, excludes private or non-visible lookalikes, and reports capped coverage honestly' do
+    late = seed_bulk_catalogue_items!
+    foreign = seed_foreign_lookalike!
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      service_hit = run_tool('search_catalogue', { 'query' => 'silk', 'kind' => 'service', 'category' => 'services' }, context_a)
+      expect(service_hit.dig(:data, :items).map { |row| row[:id] }).to eq([late[:late_service].id])
+
+      silk_ids = run_tool('search_catalogue', { 'query' => 'Silk', 'limit' => 10 }, context_a).dig(:data, :items).map { |row| row[:id] }
+      expect(silk_ids).to contain_exactly(late[:late_visible].id, late[:late_service].id)
+      expect(silk_ids).not_to include(late[:hidden].id, late[:archived].id, foreign.id)
+
+      hidden_and_private = %w[HID-PHANTOM-ZZZ ARC-PHANTOM-ZZZ LateSecretTag LateVariantSecret].flat_map do |query|
+        run_tool('search_catalogue', { 'query' => query }, context_a).dig(:data, :items)
+      end
+      expect(hidden_and_private).to be_empty
+
+      capped = run_tool('search_catalogue', { 'query' => 'Bulk Cotton Shirt', 'limit' => 5 }, context_a)
+      expect(capped[:data]).to include(total_matches: nil, truncated: true, coverage_complete: false)
+
+      empty_query = run_tool('search_catalogue', { 'limit' => 3 }, context_a)
+      expect(empty_query[:data]).to include(total_matches: nil, truncated: true, coverage_complete: false)
     end
   end
 
