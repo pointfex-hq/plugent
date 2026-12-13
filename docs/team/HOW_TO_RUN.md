@@ -206,3 +206,16 @@ docker stats --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' $rails $sidekiq $en
 ```
 
 Expect 100 completed turns, zero lost conversations, average time to first reply below 10 seconds and at least 95 turns within 30 seconds. Record p50/p95 end-to-end, worker and queue timings from the isolated deployment, peak memory and whether any service restarted. Test deletion and restore with the [target checklist](P2_PHOTO_LOCAL_RUN.md#rehearse-the-seven-day-deletion-rule-before-using-real-buyer-photos) and your actual backup jobs. Capture Redis `SAVE`, a PostgreSQL `pg_dump -Fc -Z 0` and a storage backup. Restore into a fresh, isolated stack with `pg_restore --exit-on-error`, a fresh volatile Redis and the recovered storage. Reapply pending deletions before workers resume. Expect cancelled requests to stay 404 and restored requests with missing bytes to return `photo_expired` without cards. Verify logs, temporary files, object versions and backup copies meet the seven-day requirement. [Local staging procedure and results](P2_PHOTO_STAGING_RESTORE.md)
+
+## Interrupted Owner Test Chat workers
+
+Use a disposable Linux Rails test database and isolated Redis with no real provider credentials or other workers. The probe creates fictional owners and shops, starts Sidekiq on a unique queue, kills its own child and advances the test turn's TTL. Discard the stack afterwards. From PlugentBrain run both cases.
+
+```bash
+RAILS_ENV=test PLUGENT_DISPOSABLE_STACK=1 PROBE_BEFORE_DISPATCH=1 bundle exec ruby script/plugent_preview_interruption.rb
+RAILS_ENV=test PLUGENT_DISPOSABLE_STACK=1 bundle exec ruby script/plugent_preview_interruption.rb
+```
+
+Expected in the first case: zero calls and reservations. In the second case the scripted provider reserves once and blocks. Redelivery before and after the deadline must leave exactly one call, the same reservation, zero history and a failed turn. No external request is sent.
+
+A queued request can be submitted again with its original ID during the first 60 seconds. A single worker can claim it. Running turns have 150 seconds from claim, allowing for the 120-second maximum agent timeout. The next read, delivery or completion after the deadline records a failure atomically. Unobserved records expire normally. A Redis outage cannot establish whether a call ran. Resume reading the same ID when Redis returns. Never automatically reissue uncertain work or refund its reservation. A lost Redis dataset or expired ID cannot prove prior execution. Drain old workers on rollout because older completion scripts lack the claim check.
