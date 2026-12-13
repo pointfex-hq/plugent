@@ -90,9 +90,19 @@ class Plugent::CatalogueImport
   end
 
   def write_items!(entry)
-    items = entry.rows.map { |attrs| Plugent::CatalogueItem.create!(attrs.merge('account' => @account)) }
+    items = silence_item_write_logs do
+      entry.rows.map { |attrs| Plugent::CatalogueItem.create!(attrs.merge('account' => @account)) }
+    end
     result = { 'preview_id' => entry.id, 'created_count' => items.size, 'item_ids' => items.map(&:id) }
     entry.update!(result: result, rows: [], accepted: [], notes: [], replay_until: REPLAY_WINDOW.from_now)
     result
+  end
+
+  def silence_item_write_logs(&)
+    logger = Plugent::CatalogueItem.logger
+    return yield unless logger.respond_to?(:silence)
+
+    # Keep confirmed seller CSV values out of SQL debug logs while preserving surrounding transaction diagnostics.
+    logger.silence(Logger::INFO, &)
   end
 end
