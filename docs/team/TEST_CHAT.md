@@ -37,3 +37,7 @@ The presentation check runs after acceptance. It does not undo committed history
 2. While checking or paused, choose **Cancel request**. The current draft clears on confirmation and late results stay out of the transcript. If cancellation cannot be confirmed, check the turn or cancel again. Cancellation does not undo previously accepted history.
 3. An expired or missing turn clears the session token. Explicitly submitting again starts a new chat. A failed turn also requires an explicit new submission. The pending ID is held only in this mounted view. Reset, navigation and switching shops discard it and attempt cancellation.
 4. Repeat at 360 px. Switch to a second shop and verify no previous draft, reply, handoff, photo or session appears. Staff should see only the owner restriction. Check photo and handoff outcomes on the combined candidate.
+
+## Diagnostic visibility
+
+Only the initiating owner can read a preview trace. The worker stores counts, bounded numeric timing and reservation values, configured model identifiers, recognized provider names and up to 32 events with approved types, tools and statuses. Raw arguments, summaries, provider messages and captions are excluded. Reads apply the same filter to older records. Authorized replies and evidence remain separate. Trace lifetime follows the turn in Redis (30 minutes for text and five for photos). Decide account deletion, log retention and backup expiry before using real customer data.

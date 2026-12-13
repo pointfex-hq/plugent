@@ -226,6 +226,17 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(slow_orchestrator.call(context: context, message: 'Show panjabi')).to include(outcome: 'safe_fallback', reason_code: 'turn_timeout')
   end
 
+  it 'keeps unrecognized provider messages out of diagnostics and logs' do
+    failure = ->(_req) { raise Plugent::Assistant::ProviderAdapter::Error.new('PrivateCaption42', {}) }
+    provider = fake_provider(responses: [failure])
+    runner = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+    result = runner.call(context: context, message: 'Price?')
+
+    expect(result[:reason_code]).to eq('provider_unavailable')
+    expect(logs.string).not_to include('PrivateCaption42')
+    expect(Plugent::Assistant::PreviewDiagnostics.trace(result[:trace]).to_json).not_to include('PrivateCaption42')
+  end
+
   it 'returns a safe fallback on provider outages, unconfigured provider, or unsupported tool capability' do
     quota_error = ->(_req) { raise Plugent::Assistant::ProviderAdapter::Error.new('provider_quota', { http_status: 429 }) }
     outage_provider = fake_provider(responses: [quota_error])

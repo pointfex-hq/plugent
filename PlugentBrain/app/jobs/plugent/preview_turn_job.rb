@@ -95,23 +95,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
       sources: Array(result[:sources]),
       handoff: result[:handoff],
       cards: [],
-      trace: sanitize_trace(result[:trace])
-    }
-  end
-
-  def sanitize_trace(trace)
-    return unless trace.is_a?(Hash)
-
-    {
-      provider: trace[:provider],
-      model: trace[:model],
-      rounds: trace[:rounds],
-      tool_calls: trace[:tool_calls],
-      duration_ms: trace[:duration_ms],
-      reserved_micro_bdt: trace[:reserved_micro_bdt],
-      events: Array(trace[:events]).map do |event|
-        event.slice(:type, :round, :tool, :arguments, :status, :error, :result_summary, :duration_ms, :finish_reason, :reason_code)
-      end
+      trace: Plugent::Assistant::PreviewDiagnostics.trace(result[:trace])
     }
   end
 

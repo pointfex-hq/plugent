@@ -112,7 +112,10 @@ class Plugent::Assistant::PreviewTurns
   end
 
   def public_data(row)
-    row.except(:text, :photo, :minimum_ttl, :claim_token, :digest, :session_key, :policy_revision)
+    data = row.except(:text, :photo, :minimum_ttl, :claim_token, :digest, :session_key, :policy_revision)
+    data[:reason_code] = Plugent::Assistant::PreviewDiagnostics.failure(data[:reason_code]) if data[:outcome] == 'safe_fallback' && data[:trace]
+    data[:trace] = Plugent::Assistant::PreviewDiagnostics.trace(data[:trace]) if data[:trace]
+    data
   end
 
   def stale_turn_payload(result)
