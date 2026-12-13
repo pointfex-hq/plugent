@@ -314,3 +314,150 @@ it('reloads the current global switch on a stale revision and allows a new save'
   });
   expect(view.get('#plugent-preview-text').element.disabled).toBe(false);
 });
+
+async function submitPreview(view, message = 'Price?') {
+  await view.get('#plugent-preview-text').setValue(message);
+  await view.get('form').trigger('submit');
+  await flushPromises();
+}
+
+const completed = {
+  data: {
+    data: {
+      status: 'completed',
+      reply_text: 'Current answer',
+      preview_session_id: 'session',
+    },
+  },
+};
+
+it('checks the original ID after a lost POST response and blocks duplicate submits', async () => {
+  createWorkspaceRecord.mockRejectedValueOnce(new Error('offline'));
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view);
+  const id = createWorkspaceRecord.mock.calls[0][2].request_id;
+  await view.get('form').trigger('submit');
+  getWorkspace.mockResolvedValueOnce(completed);
+  await view.get('[data-testid="resume-preview"]').trigger('click');
+  await flushPromises();
+  expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+  expect(getWorkspace).toHaveBeenCalledWith(
+    1,
+    `test_chat/turns/${id}`,
+    expect.any(Object)
+  );
+  expect(view.text()).toContain('Current answer');
+});
+
+it('pauses after 90 polls and resumes with a read', async () => {
+  const view = mountTestChat();
+  await flushPromises();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const running = { data: { data: { status: 'running', turn_id: 'turn' } } };
+    createWorkspaceRecord.mockResolvedValueOnce(running);
+    const defaultGet = getWorkspace.getMockImplementation();
+    getWorkspace.mockImplementation((shop, path) =>
+      path.endsWith('/turn') ? Promise.resolve(running) : defaultGet(shop, path)
+    );
+    await submitPreview(view);
+    await vi.advanceTimersByTimeAsync(45000);
+    expect(view.get('#plugent-preview-text').element.disabled).toBe(true);
+    getWorkspace.mockResolvedValueOnce(completed);
+    await view.get('[data-testid="resume-preview"]').trigger('click');
+    await flushPromises();
+    expect(view.text()).toContain('Current answer');
+    expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('cancels a pending request and ignores the late answer', async () => {
+  let finish;
+  createWorkspaceRecord.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    })
+  );
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view);
+  await view.get('form').trigger('submit');
+  expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+  await view.get('[data-testid="cancel-preview"]').trigger('click');
+  await flushPromises();
+  finish(completed);
+  await flushPromises();
+  expect(view.text()).not.toContain('Current answer');
+  expect(deleteWorkspaceRecord).toHaveBeenCalledTimes(1);
+  expect(view.get('#plugent-preview-text').element.disabled).toBe(false);
+});
+
+it('drops paused requests when switching shops or losing owner access', async () => {
+  createWorkspaceRecord.mockRejectedValueOnce(new Error('offline'));
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view);
+  state.accountId.value = 2;
+  await flushPromises();
+  expect(deleteWorkspaceRecord.mock.calls[0][0]).toBe(1);
+  expect(view.find('[data-testid="resume-preview"]').exists()).toBe(false);
+  expect(view.get('#plugent-preview-text').element.value).toBe('');
+  state.isAdmin.value = false;
+  await flushPromises();
+  expect(view.find('form').exists()).toBe(false);
+});
+
+it('releases a failed turn and uses a fresh ID only on explicit submission', async () => {
+  createWorkspaceRecord
+    .mockResolvedValueOnce({ data: { data: { status: 'failed' } } })
+    .mockResolvedValueOnce(completed);
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view);
+  expect(view.get('[role="alert"]').text()).toContain('failed');
+  await submitPreview(view);
+  const ids = createWorkspaceRecord.mock.calls.map(call => call[2].request_id);
+  expect(new Set(ids).size).toBe(2);
+});
+
+it('retains the request after a failed cancel and releases it on expiry', async () => {
+  createWorkspaceRecord.mockRejectedValueOnce(new Error('offline'));
+  deleteWorkspaceRecord.mockRejectedValueOnce(new Error('network'));
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view);
+  await view.get('[data-testid="cancel-preview"]').trigger('click');
+  await flushPromises();
+  expect(view.text()).toContain('Cancellation could not be confirmed');
+  getWorkspace.mockRejectedValueOnce({ response: { status: 404 } });
+  await view.get('[data-testid="resume-preview"]').trigger('click');
+  await flushPromises();
+  expect(view.text()).toContain('unavailable or expired');
+  expect(view.find('[data-testid="cancel-preview"]').exists()).toBe(false);
+  expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+});
+
+it('cancels a paused photo on unmount without uploading it again', async () => {
+  createWorkspaceRecord.mockRejectedValueOnce(new Error('offline'));
+  const view = mountTestChat();
+  await flushPromises();
+  const input = view.get('input[type="file"]');
+  Object.defineProperty(input.element, 'files', {
+    value: [new File(['sample'], 'sample.png')],
+  });
+  await input.trigger('change');
+  await view.get('form').trigger('submit');
+  await flushPromises();
+  const form = createWorkspaceRecord.mock.calls[0][2];
+  expect(form.get('photo').name).toBe('sample.png');
+  view.unmount();
+  wrapper = null;
+  expect(deleteWorkspaceRecord).toHaveBeenCalledWith(
+    1,
+    `test_chat/turns/${form.get('request_id')}`
+  );
+  expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+});

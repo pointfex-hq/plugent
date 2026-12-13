@@ -27,7 +27,9 @@ const settingsError = ref('');
 const settingsLoaded = ref(false);
 const savingSettings = ref(false);
 const settingsRevision = ref(0);
-const retry = ref(null);
+const activeRequest = ref(null);
+const cancelling = ref(false);
+const requestTimeout = 15000;
 const latest = ref(null);
 const photo = ref(null);
 const photoInput = ref(null);
@@ -46,13 +48,11 @@ let session = null;
 let generation = 0;
 let settingsScope = 0;
 let controller;
-let activeRequest = null;
 
 function reset() {
-  if (activeRequest) {
-    const { shop, id } = activeRequest;
+  if (activeRequest.value && !cancelling.value) {
+    const { shop, id } = activeRequest.value;
     deleteWorkspaceRecord(shop, `${path}/${id}`).catch(() => {});
-    activeRequest = null;
   }
   generation += 1;
   controller?.abort();
@@ -61,7 +61,8 @@ function reset() {
   text.value = '';
   turns.value = [];
   error.value = '';
-  retry.value = null;
+  activeRequest.value = null;
+  cancelling.value = false;
   photo.value = null;
   if (photoInput.value) photoInput.value.value = '';
 }
@@ -213,55 +214,88 @@ function formatTraceEvent(event) {
   return `${event.tool} (${status}) · ${event.duration_ms ?? 0}ms${args}${summary}`;
 }
 
-async function send() {
-  const message = text.value.trim();
-  const attachment = photo.value;
+function clearDraft() {
+  text.value = '';
+  photo.value = null;
+  if (photoInput.value) photoInput.value.value = '';
+}
+
+async function cancelTurn() {
+  if (!activeRequest.value || cancelling.value) return;
+  const { shop, id } = activeRequest.value;
+  generation += 1;
+  const version = generation;
+  controller?.abort();
+  pending.value = false;
+  cancelling.value = true;
+  error.value = '';
+  try {
+    await deleteWorkspaceRecord(shop, `${path}/${id}`, undefined, {
+      timeout: requestTimeout,
+    });
+    if (version !== generation) return;
+    activeRequest.value = null;
+    clearDraft();
+    loadUsage();
+  } catch (failure) {
+    if (version !== generation || lostAccess(failure)) return;
+    error.value = t('PLUGENT_TEST_CHAT.cancelFailed');
+  } finally {
+    if (version === generation) cancelling.value = false;
+  }
+}
+
+function handleTurnError(failure) {
+  if (lostAccess(failure)) return;
+  const status = failure.response?.status;
+  if (status === 404) {
+    activeRequest.value = null;
+    session = null;
+    error.value = t('PLUGENT_TEST_CHAT.expired');
+  } else if (status >= 400 && status < 500 && status !== 408) {
+    activeRequest.value = null;
+    error.value = t('PLUGENT_TEST_CHAT.error');
+  } else {
+    error.value = t('PLUGENT_TEST_CHAT.interrupted');
+  }
+}
+
+async function checkTurn(body) {
   if (
-    !canPreview.value ||
-    (!message && !attachment) ||
+    !activeRequest.value ||
     pending.value ||
-    !isAdmin.value
+    cancelling.value ||
+    !canPreview.value
   )
     return;
-  const shop = accountId.value;
+  const { shop, id, message } = activeRequest.value;
   const version = generation;
   controller = new AbortController();
-  const { signal } = controller;
-  const requestId =
-    retry.value?.text === message && retry.value.photo === attachment
-      ? retry.value.id
-      : crypto.randomUUID();
-  retry.value = { text: message, photo: attachment, id: requestId };
-  let body = {
-    request_id: requestId,
-    preview_session_id: session,
-    text: message,
+  const options = { signal: controller.signal, timeout: requestTimeout };
+  const readTurn = async () => {
+    const response = await getWorkspace(shop, `${path}/${id}`, options);
+    return response.data.data;
   };
-  if (attachment) {
-    const form = new FormData();
-    form.append('request_id', requestId);
-    if (session) form.append('preview_session_id', session);
-    form.append('text', message);
-    form.append('photo', attachment);
-    body = form;
-  }
-  activeRequest = { shop, id: requestId };
   pending.value = true;
   error.value = '';
   try {
-    const result = await createWorkspaceRecord(shop, path, body, { signal });
+    const initial = body
+      ? (await createWorkspaceRecord(shop, path, body, options)).data.data
+      : await readTurn();
     if (version !== generation) return;
-    let turn = result.data.data;
-    session = turn.preview_session_id;
-    turn = await pollPreviewTurn(turn, {
+    session = initial.preview_session_id || session;
+    const turn = await pollPreviewTurn(initial, {
       isCurrent: () => version === generation,
-      readTurn: async id => {
-        const response = await getWorkspace(shop, `${path}/${id}`, { signal });
-        return response.data.data;
-      },
+      readTurn,
     });
     if (!turn || version !== generation) return;
-    if (turn.status !== 'completed') throw new Error('preview');
+    if (turn.status === 'failed') {
+      activeRequest.value = null;
+      error.value = t('PLUGENT_TEST_CHAT.failed');
+      return;
+    }
+    if (turn.status !== 'completed') return;
+    activeRequest.value = null;
     if (turn.reason_code === 'assistant_disabled' && !savingSettings.value) {
       await loadSettings();
       if (version !== generation) return;
@@ -270,23 +304,47 @@ async function send() {
       message: message || t('PLUGENT_TEST_CHAT.photo'),
       ...turn,
     });
-    text.value = '';
-    retry.value = null;
-    photo.value = null;
-    if (photoInput.value) photoInput.value.value = '';
+    clearDraft();
     await nextTick();
     latest.value?.scrollIntoView?.({ block: 'nearest' });
   } catch (failure) {
-    if (version !== generation) return;
-    if (lostAccess(failure)) return;
-    error.value = t('PLUGENT_TEST_CHAT.error');
+    if (version === generation) handleTurnError(failure);
   } finally {
     if (version === generation) {
       pending.value = false;
-      activeRequest = null;
       loadUsage();
     }
   }
+}
+
+const progressLabel = computed(() => {
+  if (cancelling.value) return t('PLUGENT_TEST_CHAT.cancelling');
+  if (pending.value) return t('PLUGENT_TEST_CHAT.wait');
+  return t('PLUGENT_TEST_CHAT.paused');
+});
+
+function send() {
+  const message = text.value.trim();
+  if (
+    pending.value ||
+    !canPreview.value ||
+    (!message && !photo.value) ||
+    activeRequest.value ||
+    !isAdmin.value
+  )
+    return;
+
+  const id = crypto.randomUUID();
+  activeRequest.value = { shop: accountId.value, id, message };
+  let body = { request_id: id, preview_session_id: session, text: message };
+  if (photo.value) {
+    body = new FormData();
+    body.append('request_id', id);
+    if (session) body.append('preview_session_id', session);
+    body.append('text', message);
+    body.append('photo', photo.value);
+  }
+  checkTurn(body);
 }
 </script>
 
@@ -401,7 +459,10 @@ async function send() {
                 :account-id="accountId"
                 :card="card"
                 @choose="
-                  text = t('PLUGENT_TEST_CHAT.askPrice', { product: $event })
+                  !activeRequest &&
+                    (text = t('PLUGENT_TEST_CHAT.askPrice', {
+                      product: $event,
+                    }))
                 "
               />
             </ul>
@@ -523,7 +584,7 @@ async function send() {
               type="file"
               accept="image/jpeg,image/png,image/webp"
               :class="workspaceFileClass"
-              :disabled="pending"
+              :disabled="!!activeRequest || pending"
               @change="photo = $event.target.files?.[0] ?? null"
             />
           </label>
@@ -539,21 +600,43 @@ async function send() {
             rows="2"
             maxlength="2000"
             :class="workspaceFieldClass"
-            :disabled="pending || !canPreview"
+            :disabled="!!activeRequest || pending || !canPreview"
           />
           <p v-if="error" role="alert" class="text-sm text-n-ruby-11">
             {{ error }}
           </p>
+          <div v-if="activeRequest" class="space-y-2">
+            <p role="status" class="text-sm text-n-slate-11">
+              {{ progressLabel }}
+            </p>
+            <div class="flex flex-wrap gap-3">
+              <button
+                v-if="!pending && !cancelling"
+                type="button"
+                data-testid="resume-preview"
+                class="min-h-11 rounded-lg bg-n-brand px-4 text-white"
+                :disabled="!canPreview"
+                @click="checkTurn()"
+              >
+                {{ t('PLUGENT_TEST_CHAT.resume') }}
+              </button>
+              <button
+                type="button"
+                data-testid="cancel-preview"
+                class="min-h-11 rounded-lg border border-n-weak px-4"
+                :disabled="cancelling"
+                @click="cancelTurn"
+              >
+                {{ t('PLUGENT_TEST_CHAT.cancel') }}
+              </button>
+            </div>
+          </div>
           <Button
+            v-else
             type="submit"
             icon="i-lucide-arrow-up"
             class="min-h-11 w-full sm:w-auto"
-            :is-loading="pending"
-            :label="
-              pending
-                ? t('PLUGENT_TEST_CHAT.wait')
-                : t('PLUGENT_TEST_CHAT.send')
-            "
+            :label="t('PLUGENT_TEST_CHAT.send')"
             :disabled="pending || !canPreview || (!text.trim() && !photo)"
           />
         </form>
