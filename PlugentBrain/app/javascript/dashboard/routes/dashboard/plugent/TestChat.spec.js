@@ -461,3 +461,27 @@ it('cancels a paused photo on unmount without uploading it again', async () => {
   );
   expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  ['PhotoMatchCard', 'card', { cards: [{ id: 71, name: 'Sample' }] }],
+  ['TestChatHandoff', 'handoff', { handoff: { reason: 'payment_proof' } }],
+])(
+  'presents recovered %s only in the original shop',
+  async (component, prop, fields) => {
+    createWorkspaceRecord.mockRejectedValueOnce(new Error('offline'));
+    const view = mountTestChat();
+    await flushPromises();
+    await submitPreview(view);
+    getWorkspace.mockResolvedValueOnce({
+      data: { data: { status: 'completed', ...fields } },
+    });
+    await view.get('[data-testid="resume-preview"]').trigger('click');
+    await flushPromises();
+    expect(view.getComponent({ name: component }).props(prop)).toEqual(
+      fields.cards?.[0] || fields.handoff
+    );
+    state.accountId.value = 2;
+    await flushPromises();
+    expect(view.findComponent({ name: component }).exists()).toBe(false);
+  }
+);
