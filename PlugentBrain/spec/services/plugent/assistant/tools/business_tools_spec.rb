@@ -164,6 +164,135 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     registry.execute(name: name, arguments: validation.arguments, context: context, max_result_bytes: 8_192)
   end
 
+  def seed_bulk_catalogue_items!(count: 205)
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      rows = (1..count).map do |index|
+        {
+          account_id: shop_a.id, kind: 'product', name: "Bulk Cotton Shirt #{index}", sku: "BULK-SHIRT-#{index}",
+          category: 'Shirts', description: "Everyday shirt #{index}", price_mode: 'fixed', price_bdt: 850,
+          stock: 5, status: 'visible', custom_fields: { 'material' => 'Cotton', 'internal_notes' => 'HiddenBulkSecret' }
+        }
+      end
+      Plugent::CatalogueItem.create!(rows)
+      create_late_catalogue_fixtures!
+    end
+  end
+
+  def create_late_catalogue_fixtures!
+    late_visible = create_catalog_item(
+      'Late Festive Silk Panjabi / লাল সিল্ক পাঞ্জাবি', 'SLK-LATE-901',
+      description: 'Handcrafted festive Eid silk panjabi.', price_bdt: 2450, stock: 3,
+      custom_fields: { 'material' => 'Silk', 'assistant_aliases' => 'lal panjabi, eid silk', 'internal_notes' => 'LateSecretTag' }
+    )
+    Plugent::CatalogueVariant.create!(
+      account_id: shop_a.id, catalogue_item_id: late_visible.id,
+      options: { 'colour' => 'Crimson', 'size' => 'XXL', 'internal_notes' => 'LateVariantSecret' },
+      price_bdt: 2550, stock: 2
+    )
+    hidden = create_catalog_item('Hidden Phantom Silk', 'HID-PHANTOM-ZZZ', status: 'hidden', price_bdt: 2500, stock: 1)
+    archived = create_catalog_item('Archived Phantom Silk', 'ARC-PHANTOM-ZZZ', status: 'archived', price_bdt: 2500, stock: 1)
+    late_service = create_catalog_item(
+      'Express Silk Tailoring', 'SRV-SILK-206',
+      kind: 'service', category: 'Services', price_mode: 'quote', price_bdt: nil, stock: nil
+    )
+    { late_visible: late_visible, late_service: late_service, hidden: hidden, archived: archived }
+  end
+
+  def seed_foreign_lookalike!
+    Plugent::ShopContext.with(account_id: shop_b.id, actor: owner_b, write: true) do
+      Plugent::CatalogueItem.create!(
+        account_id: shop_b.id, kind: 'product', name: 'Foreign Late Silk Panjabi / লাল সিল্ক পাঞ্জাবি',
+        sku: 'SLK-LATE-901', category: 'Panjabi', description: 'Foreign lookalike silk panjabi',
+        price_mode: 'fixed', price_bdt: 1999, stock: 9, status: 'visible',
+        custom_fields: { 'material' => 'Silk', 'assistant_aliases' => 'lal panjabi' }
+      )
+    end
+  end
+
+  def seed_bulk_knowledge_entries!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      rows = (1..105).map do |index|
+        { account_id: shop_a.id, kind: 'faq', title: "Filler Knowledge #{index}", body: "Filler body #{index}",
+          aliases: [], active: true, private_entry: false }
+      end
+      Plugent::KnowledgeEntry.create!(rows)
+      create_late_knowledge_fixtures!
+    end
+  end
+
+  def create_late_knowledge_fixtures!
+    {
+      shop_note: Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'policy', title: 'Late ExchangeWindow Rule',
+        body: 'Exchanges happen at DhanmondiDesk within 7 days.', aliases: ['bodol-rule'],
+        active: true, private_entry: false, timed_offer: true, expires_at: 2.days.from_now.change(usec: 0)
+      ),
+      linked_note: Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'faq', title: 'EmbroideryCare Guide',
+        body: 'Dry clean only for embroidered panjabi.', catalogue_item_id: seeded[:panjabi].id,
+        active: true, private_entry: false
+      ),
+      category_note: Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'faq', title: 'PanjabiIroning Guide',
+        body: 'Steam iron panjabi inside out.', category: '  PANJABI  ', active: true, private_entry: false
+      )
+    }
+  end
+
+  def seed_slot_and_ambiguity_knowledge!
+    seed_foreign_slot_noise!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      archived = create_catalog_item('Archived Coat', 'ARC-COAT-1', status: 'visible', price_bdt: 2000, stock: 1)
+      seed_ineligible_slot_noise!(archived)
+      archived.update!(status: 'archived')
+      seed_eligible_ambiguity_fixtures!
+    end
+  end
+
+  def seed_foreign_slot_noise!
+    Plugent::ShopContext.with(account_id: shop_b.id, actor: owner_b, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop_b.id, kind: 'policy', title: 'Foreign SlotProbeToken Policy',
+        body: 'Foreign shop note', active: true, private_entry: false
+      )
+    end
+  end
+
+  def seed_ineligible_slot_noise!(archived)
+    templates = [
+      { private_entry: true, active: true },
+      { private_entry: false, active: false },
+      { private_entry: false, active: true, expires_at: 1.hour.ago },
+      { private_entry: false, active: true, catalogue_item_id: seeded[:hidden].id },
+      { private_entry: false, active: true, catalogue_item_id: archived.id },
+      { private_entry: false, active: true, category: 'Shoes' }
+    ]
+    rows = (0...108).map do |index|
+      templates[index % templates.size].merge(
+        account_id: shop_a.id, kind: 'policy', title: "Ineligible SlotProbeToken #{index}", body: 'Must not consume slots'
+      )
+    end
+    Plugent::KnowledgeEntry.create!(rows)
+  end
+
+  def seed_eligible_ambiguity_fixtures!
+    noise = (1..102).map do |index|
+      { account_id: shop_a.id, kind: 'faq', title: "BulkNoiseTerm #{index}", body: "Noise #{index}", active: true, private_entry: false }
+    end
+    Plugent::KnowledgeEntry.create!(noise)
+    {
+      eligible: create_kb('Eligible SlotProbeToken Policy', 'Valid public policy found cleanly.'),
+      shop_return: create_kb('Shop CompetingReturn', '7-day return.'),
+      item_return: create_kb('Item CompetingReturn', '3-day exchange only.', catalogue_item_id: seeded[:panjabi].id),
+      long_note: create_kb('VerboseWarranty Policy', 'Warranty clause. ' * 60)
+    }
+  end
+
+  def create_kb(title, body, **overrides)
+    defaults = { account_id: shop_a.id, kind: 'policy', title: title, body: body, active: true, private_entry: false }
+    Plugent::KnowledgeEntry.create!(defaults.merge(overrides))
+  end
+
   it 'searches descriptions, custom fields, Bangla/Banglish queries and excludes hidden or foreign items' do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
@@ -186,6 +315,58 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
       expect(private_probe.dig(:data, :items)).to be_empty
       variant_probe = run_tool('search_catalogue', { 'query' => 'VariantSecretSupplier' }, context_a)
       expect(variant_probe.dig(:data, :items)).to be_empty
+    end
+  end
+
+  it 'finds late visible exact SKUs and Bangla/Banglish/English items beyond the 200-row scan window' do
+    late = seed_bulk_catalogue_items!
+    seed_foreign_lookalike!
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      sku_hit = run_tool('search_catalogue', { 'query' => 'SLK-LATE-901' }, context_a)
+      expect(sku_hit[:data]).to include(total_matches: 1, truncated: false, coverage_complete: true)
+      expect(sku_hit.dig(:data, :items).map { |row| row[:id] }).to eq([late[:late_visible].id])
+
+      details_hit = run_tool('get_product_details', { 'sku' => 'SLK-LATE-901' }, context_a)
+      expect(details_hit.dig(:data, :item, :id)).to eq(late[:late_visible].id)
+
+      bangla_hit = run_tool('search_catalogue', { 'query' => 'লাল সিল্ক পাঞ্জাবিটা' }, context_a)
+      expect(bangla_hit.dig(:data, :items).first[:id]).to eq(late[:late_visible].id)
+
+      banglish_hit = run_tool('search_catalogue', { 'query' => 'lal panjabi' }, context_a)
+      expect(banglish_hit.dig(:data, :items).first[:id]).to eq(late[:late_visible].id)
+
+      variant_hit = run_tool('search_catalogue', { 'query' => 'Crimson XXL' }, context_a)
+      expect(variant_hit.dig(:data, :items).map { |row| row[:id] }).to eq([late[:late_visible].id])
+    end
+  end
+
+  it 'preserves kind/category filters, excludes private or non-visible lookalikes, and reports capped coverage honestly' do
+    late = seed_bulk_catalogue_items!
+    foreign = seed_foreign_lookalike!
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      service_hit = run_tool('search_catalogue', { 'query' => 'silk', 'kind' => 'service', 'category' => 'services' }, context_a)
+      expect(service_hit.dig(:data, :items).map { |row| row[:id] }).to eq([late[:late_service].id])
+
+      silk_ids = run_tool('search_catalogue', { 'query' => 'Silk', 'limit' => 10 }, context_a).dig(:data, :items).map { |row| row[:id] }
+      expect(silk_ids).to contain_exactly(late[:late_visible].id, late[:late_service].id)
+      expect(silk_ids).not_to include(late[:hidden].id, late[:archived].id, foreign.id)
+
+      hidden_and_private = %w[HID-PHANTOM-ZZZ ARC-PHANTOM-ZZZ LateSecretTag LateVariantSecret].flat_map do |query|
+        run_tool('search_catalogue', { 'query' => query }, context_a).dig(:data, :items)
+      end
+      expect(hidden_and_private).to be_empty
+
+      capped = run_tool('search_catalogue', { 'query' => 'Bulk Cotton Shirt', 'limit' => 5 }, context_a)
+      expect(capped[:data]).to include(total_matches: nil, truncated: true, coverage_complete: false)
+
+      empty_query = run_tool('search_catalogue', { 'limit' => 3 }, context_a)
+      expect(empty_query[:data]).to include(total_matches: nil, truncated: true, coverage_complete: false)
     end
   end
 
@@ -231,6 +412,55 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     end
   end
 
+  it 'finds late eligible knowledge beyond 100 rows by title, alias, and body across shop, category, and product scopes' do
+    late = seed_bulk_knowledge_entries!
+    expires_at = late[:shop_note].expires_at.iso8601
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      %w[ExchangeWindow bodol-rule DhanmondiDesk].each do |query|
+        hit = run_tool('search_shop_knowledge', { 'query' => query }, context_a)
+        expect(hit[:data]).to include(ambiguous: false)
+        expect(hit.dig(:data, :entries).sole).to include(
+          id: late[:shop_note].id, revision: late[:shop_note].revision, body_complete: true, expires_at: expires_at
+        )
+      end
+
+      linked = run_tool('search_shop_knowledge', { 'query' => 'EmbroideryCare', 'item_id' => seeded[:panjabi].id }, context_a)
+      expect(linked[:data]).to include(ambiguous: false)
+      expect(linked.dig(:data, :entries).map { |entry| entry[:id] }).to eq([late[:linked_note].id])
+
+      category_hit = run_tool('search_shop_knowledge', { 'query' => 'PanjabiIroning', 'item_id' => seeded[:panjabi].id }, context_a)
+      expect(category_hit.dig(:data, :entries).map { |entry| entry[:id] }).to eq([late[:category_note].id])
+
+      no_item = run_tool('search_shop_knowledge', { 'query' => 'EmbroideryCare' }, context_a)
+      expect(no_item.dig(:data, :entries)).to be_empty
+    end
+  end
+
+  it 'prevents ineligible or out-of-scope notes from consuming slots and keeps competing, capped, or truncated notes conservative' do
+    late = seed_slot_and_ambiguity_knowledge!
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      clean = run_tool('search_shop_knowledge', { 'query' => 'SlotProbeToken' }, context_a)
+      expect(clean[:data]).to include(ambiguous: false)
+      expect(clean.dig(:data, :entries).map { |entry| entry[:id] }).to eq([late[:eligible].id])
+
+      competing = run_tool('search_shop_knowledge', { 'query' => 'CompetingReturn', 'item_id' => seeded[:panjabi].id }, context_a)
+      expect(competing.dig(:data, :ambiguous)).to be(true)
+      expect(competing.dig(:data, :entries).map { |entry| entry[:id] }).to contain_exactly(late[:shop_return].id, late[:item_return].id)
+
+      truncated = run_tool('search_shop_knowledge', { 'query' => 'VerboseWarranty' }, context_a)
+      expect(truncated.dig(:data, :entries).sole).to include(id: late[:long_note].id, body_complete: false)
+
+      capped = run_tool('search_shop_knowledge', { 'query' => 'BulkNoiseTerm' }, context_a)
+      expect(capped.dig(:data, :ambiguous)).to be(true)
+    end
+  end
+
   it 'quotes flat and zoned delivery fees accurately across Banglish/Bangla/English and clarifies peri-urban areas' do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
@@ -250,6 +480,137 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
 
       flat = run_tool('get_delivery_fee', {}, context_b)
       expect(flat[:data]).to include(mode: 'flat', fee_bdt: '75.00', needs_location: false)
+    end
+  end
+
+  def run_bounded_details(args, context, byte_limit)
+    validation = registry.validate('get_product_details', args)
+    expect(validation).to be_ok, "Validation failed: #{validation.error} (#{validation.message})"
+    registry.execute(name: 'get_product_details', arguments: validation.arguments, context: context, max_result_bytes: byte_limit)
+  end
+
+  def attach_details_evidence(payload, question, byte_limit)
+    evidence = Plugent::Assistant::Agent::TurnEvidence.new(account_id: shop_a.id, language: 'en', question: question)
+    evidence.attach('get_product_details', payload, account_id: shop_a.id, byte_limit: byte_limit)
+  end
+
+  def seed_fifty_variant_item!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      item = create_long_fifty_variant_parent
+      variants = create_fifty_variants(item)
+      hidden_item = create_catalog_item('Hidden Fifty Parent', 'PNJ-HID-50V', status: 'hidden', price_bdt: 2000, stock: 2)
+      create_variant(hidden_item, 'L', 'hid-black-l', 2000, 2)
+      { item: item, v21: variants[20], v50: variants[49], hidden_item: hidden_item }
+    end
+  end
+
+  def create_long_fifty_variant_parent
+    Plugent::CatalogueItem.create!(
+      account_id: shop_a.id, kind: 'product', name: 'Handloom Heritage Festive Panjabi Collection / হ্যান্ডলুম পাঞ্জাবি',
+      sku: 'PNJ-LONG-50V', category: 'Panjabi',
+      description: ('Handwoven breathable pure Egyptian cotton festive wear with fine embroidery. ' * 20)[0, 1200],
+      custom_fields: { 'material' => '100% Egyptian Cotton', 'warranty_months' => 6, 'internal_notes' => 'ParentSecret' },
+      price_mode: 'fixed', price_bdt: 2850, stock: 12, status: 'visible'
+    )
+  end
+
+  def create_fifty_variants(item)
+    colours = %w[Black White Navy Maroon Olive Beige Brown Grey Pink Yellow]
+    sizes = %w[XS S M L XL]
+    special_stock = { 21 => 0, 50 => nil }
+    colours.product(sizes).each_with_index.map do |(colour, size), index|
+      position = index + 1
+      Plugent::CatalogueVariant.create!(
+        account_id: shop_a.id, catalogue_item_id: item.id,
+        options: { 'colour' => colour, 'size' => size, 'internal_notes' => "SecretVariantNote#{position}" },
+        price_bdt: position == 50 ? nil : (1800 + (position * 10)),
+        stock: special_stock.fetch(position, position)
+      )
+    end
+  end
+
+  it 'retrieves positions 21 and 50 on a long-but-valid 50-variant item within the real 4096-byte enriched budget', :aggregate_failures do
+    fixture = seed_fifty_variant_item!
+    byte_limit = Plugent::Assistant::Agent::Limits.from_env.max_tool_result_bytes
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      pos21 = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Olive XS' }, context_a, byte_limit)
+      expect(pos21.dig(:data, :item, :variants).sole).to include(
+        id: fixture[:v21].id, revision: fixture[:v21].revision, stock: 0, stock_state: 'out_of_stock', effective_price_bdt: '2010.00'
+      )
+      expect(pos21.to_json).not_to include('SecretVariantNote')
+      ev21 = attach_details_evidence(pos21, 'Price of Olive XS?', byte_limit)
+      expect(JSON.generate(ev21).bytesize).to be <= byte_limit
+      expect(ev21[:claims].select { |c| c['item_id'] == fixture[:item].id }.pluck('kind', 'id')).to contain_exactly(
+        ['availability', fixture[:v21].id], ['price', fixture[:v21].id]
+      )
+
+      pos50 = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Yellow XL' }, context_a, byte_limit)
+      expect(pos50.dig(:data, :item, :variants).sole).to include(
+        id: fixture[:v50].id, revision: fixture[:v50].revision, stock: nil, stock_state: 'unknown', effective_price_bdt: '2850.00'
+      )
+      ev50 = attach_details_evidence(pos50, 'Price of Yellow XL?', byte_limit)
+      expect(JSON.generate(ev50).bytesize).to be <= byte_limit
+      expect(ev50[:claims].select { |c| c['item_id'] == fixture[:item].id }.pluck('kind', 'id')).to contain_exactly(
+        ['availability', fixture[:v50].id], ['price', fixture[:v50].id]
+      )
+    end
+  end
+
+  it 'keeps ambiguous, unfiltered, private-option, and hidden-parent 50-variant lookups bounded and isolated', :aggregate_failures do
+    fixture = seed_fifty_variant_item!
+    byte_limit = Plugent::Assistant::Agent::Limits.from_env.max_tool_result_bytes
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      ambiguous = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Yellow' }, context_a, byte_limit)
+      expect(ambiguous.dig(:data, :item)).to include(total_variants: 50, matched_variants: 5, variant_ambiguous: true)
+      ev_ambig = attach_details_evidence(ambiguous, 'Price of Yellow?', byte_limit)
+      expect(ev_ambig[:variant_clarification_required]).to be(true)
+      expect(ev_ambig.fetch(:claims, []).select { |c| c['item_id'] }).to be_empty
+
+      unfiltered = run_bounded_details({ 'sku' => 'PNJ-LONG-50V' }, context_a, byte_limit)
+      expect(unfiltered.dig(:data, :item)).to include(total_variants: 50, variants_truncated: true)
+      ev_unfilt = attach_details_evidence(unfiltered, 'Tell me about PNJ-LONG-50V', byte_limit)
+      expect(ev_unfilt[:ok]).to be(true)
+      expect(JSON.generate(ev_unfilt).bytesize).to be <= byte_limit
+
+      private_query = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'SecretVariantNote50' }, context_a, byte_limit)
+      expect(private_query.dig(:data, :item, :variants)).to be_empty
+
+      hidden_lookup = run_bounded_details({ 'item_id' => fixture[:hidden_item].id, 'variant_query' => 'Black L' }, context_a, byte_limit)
+      expect(hidden_lookup[:data]).to eq(found: false, item: nil)
+    end
+  end
+
+  it 'matches compatibility characters and mixed Bengali digits in both searches' do
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      create_catalog_item('Ｌoom১2৩', 'MIX-01', price_bdt: 100, stock: 2)
+      create_kb('Ｌoom১2৩', 'Delivery details for this collection')
+    end
+
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      args = { 'query' => 'loom123' }
+      expect(run_tool('search_catalogue', args, context).dig(:data, :items).sole[:sku]).to eq('MIX-01')
+      expect(run_tool('search_shop_knowledge', args, context).dig(:data, :entries).sole[:title]).to eq('Ｌoom১2৩')
+    end
+  end
+
+  it 'withholds a single visible variant match when the unfiltered list is incomplete' do
+    seed_fifty_variant_item!
+    limit = Plugent::Assistant::Agent::Limits.from_env.max_tool_result_bytes
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      result = run_bounded_details({ 'sku' => 'PNJ-LONG-50V' }, context, limit)
+      expect(result.dig(:data, :item, :variants_truncated)).to be(true)
+      expect(result.dig(:data, :item, :variants).first[:options]).to include('colour' => 'Black', 'size' => 'XS')
+      enriched = attach_details_evidence(result, 'Price of Black XS?', limit)
+      expect(enriched[:variant_clarification_required]).to be(true)
+      expect(enriched.fetch(:claims, []).select { |claim| claim['item_id'] }).to be_empty
     end
   end
 end

@@ -377,4 +377,212 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       expect(tool_outputs[2]).to include('ok' => true, 'data' => include('entries' => []))
     end
   end
+
+  def linked_faq_provider(query:, item_id:, before_answer: nil)
+    make_provider do |request|
+      if request.messages.last.role == 'tool'
+        before_answer&.call
+        claims = JSON.parse(request.messages.last.content).fetch('claims')
+        text_reply("GROUNDED: #{claims.first.fetch('ref')}")
+      else
+        tool_reply('k1', 'search_shop_knowledge', { 'query' => query, 'item_id' => item_id })
+      end
+    end
+  end
+
+  it 'rechecks linked-product visibility on hide and unhide before final admission under RLS', :aggregate_failures do
+    linked_faq = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'policy', title: 'Embroidery Care Guide',
+        body: 'Dry clean only for Midnight embroidery.', catalogue_item_id: seeded[:panjabi].id,
+        active: true, private_entry: false
+      )
+    end
+    original_revision = linked_faq.revision
+    hide_item = lambda do
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        seeded[:panjabi].update!(status: 'hidden', revision: seeded[:panjabi].revision + 1)
+      end
+    end
+    hide_provider = linked_faq_provider(query: 'Embroidery Care Guide', item_id: seeded[:panjabi].id, before_answer: hide_item)
+    unhidden_provider = linked_faq_provider(query: 'Embroidery Care Guide', item_id: seeded[:panjabi].id)
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      hidden_result = Plugent::Assistant::AgentRuntime.new(provider: hide_provider, memory: memory, budget: budget).call(
+        context: context_a, session_key: session_key, message: 'How should I care for Midnight Panjabi?', language: 'en'
+      )
+      expect(hidden_result).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [])
+      expect(hidden_result[:reply_text]).not_to include('Dry clean only')
+
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        expect(linked_faq.reload).to have_attributes(active: true, private_entry: false, revision: original_revision)
+        seeded[:panjabi].update!(status: 'visible', revision: seeded[:panjabi].revision + 1)
+      end
+
+      restored_result = Plugent::Assistant::AgentRuntime.new(provider: unhidden_provider, memory: memory, budget: budget).call(
+        context: context_a, session_key: session_key, message: 'How should I care for Midnight Panjabi?', language: 'en'
+      )
+      expect(restored_result).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(restored_result[:reply_text]).to include('Dry clean only for Midnight embroidery.')
+      expect(restored_result[:sources]).to contain_exactly(include(kind: 'faq', id: linked_faq.id, revision: original_revision))
+    end
+  end
+
+  it 'rejects linked-product FAQ admission when the linked product is archived mid-turn under RLS', :aggregate_failures do
+    archivable_item, archived_faq = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      second_item = Plugent::CatalogueItem.create!(
+        account_id: shop_a.id, kind: 'product', name: 'Archive Test Jacket', sku: 'ARC-JKT-01',
+        price_mode: 'quote', status: 'visible'
+      )
+      second_faq = Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'policy', title: 'Jacket Storage Note',
+        body: 'Store in breathable garment bag.', catalogue_item_id: second_item.id,
+        active: true, private_entry: false
+      )
+      [second_item, second_faq]
+    end
+    archive_item = lambda do
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        archivable_item.update!(status: 'archived', revision: archivable_item.revision + 1)
+      end
+    end
+    archive_provider = linked_faq_provider(query: 'Jacket Storage Note', item_id: archivable_item.id, before_answer: archive_item)
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      archived_result = Plugent::Assistant::AgentRuntime.new(provider: archive_provider, memory: memory, budget: budget).call(
+        context: context_a, session_key: session_key, message: 'How do I store the jacket?', language: 'en'
+      )
+      expect(archived_result).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [])
+      expect(archived_result[:reply_text]).not_to include('breathable garment bag')
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        expect(archived_faq.reload).to have_attributes(active: true, private_entry: false, revision: 1)
+      end
+    end
+  end
+
+  it 'keeps shop-wide knowledge valid while rejecting foreign, expired, and stale-revision FAQ sources under RLS', :aggregate_failures do
+    expired_faq = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'policy', title: 'Expired Promo', body: 'Expired offer.',
+        active: true, private_entry: false, timed_offer: true, expires_at: 1.minute.ago
+      )
+    end
+    foreign_faq = Plugent::ShopContext.with(account_id: shop_b.id, actor: owner_b, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop_b.id, kind: 'policy', title: 'Beta Policy', body: 'Shop Beta only.',
+        active: true, private_entry: false
+      )
+    end
+    rechecker = Plugent::Assistant::Agent::EvidenceRechecker.new
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: seeded[:showroom].id, revision: seeded[:showroom].revision }]))
+        .to be(true)
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: seeded[:showroom].id, revision: seeded[:showroom].revision + 1 }]))
+        .to be(false)
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: expired_faq.id, revision: expired_faq.revision }]))
+        .to be(false)
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: foreign_faq.id, revision: foreign_faq.revision }]))
+        .to be(false)
+    end
+  end
+
+  def seed_long_fifty_variant_e2e!
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      item = Plugent::CatalogueItem.create!(
+        account_id: shop_a.id, kind: 'product', name: 'Heritage Loom Panjabi', sku: 'LOOM-50V-01',
+        category: 'Panjabi', description: ('Breathable festive Egyptian cotton handloom weave. ' * 25)[0, 1200],
+        custom_fields: { 'material' => '100% Egyptian Cotton' }, price_mode: 'fixed', price_bdt: 2850, stock: 12, status: 'visible'
+      )
+      colours = %w[Black White Navy Maroon Olive Beige Brown Grey Pink Yellow]
+      special_stock = { 21 => 0, 50 => nil }
+      variants = colours.product(%w[XS S M L XL]).each_with_index.map do |(colour, size), index|
+        pos = index + 1
+        Plugent::CatalogueVariant.create!(
+          account_id: shop_a.id, catalogue_item_id: item.id,
+          options: { 'colour' => colour, 'size' => size, 'internal_notes' => "E2ESecret#{pos}" },
+          price_bdt: pos == 50 ? nil : (1800 + (pos * 10)), stock: special_stock.fetch(pos, pos)
+        )
+      end
+      { item: item, v21: variants[20], v50: variants[49] }
+    end
+  end
+
+  def variant_details_provider(sku:, variant_query:, before_answer: nil)
+    make_provider do |request|
+      if request.messages.last.role == 'tool'
+        before_answer&.call
+        parsed = JSON.parse(request.messages.last.content)
+        variant_claims = Array(parsed['claims']).select { |claim| claim['item_id'] }
+        reply = variant_claims.any? ? "GROUNDED: #{variant_claims.map { |c| c.fetch('ref') }.join(', ')}" : 'CLARIFY: variant'
+        text_reply(reply)
+      else
+        tool_reply('v1', 'get_product_details', { 'sku' => sku, 'variant_query' => variant_query })
+      end
+    end
+  end
+
+  it 'answers positions 21 and 50 and clarifies ambiguous options within the default 4096-byte tool budget under RLS', :aggregate_failures do
+    fixture = seed_long_fifty_variant_e2e!
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      res21 = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Olive XS'), memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price and stock of LOOM-50V-01 Olive XS?', language: 'en')
+      expect(res21).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(res21[:reply_text]).to include('৳2010.00', 'out of stock')
+      expect(res21[:sources]).to include(include(kind: 'variant', id: fixture[:v21].id, revision: 1))
+
+      res50 = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Yellow XL'), memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price and stock of LOOM-50V-01 Yellow XL?', language: 'en')
+      expect(res50).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(res50[:reply_text]).to include('৳2850.00', 'availability unknown')
+      expect(res50[:sources]).to include(include(kind: 'variant', id: fixture[:v50].id, revision: 1))
+
+      memory.clear(account_id: shop_a.id, session_key: session_key)
+      ambig = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Yellow'), memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price of LOOM-50V-01 Yellow?', language: 'en')
+      expect(ambig).to include(outcome: 'clarify', reason_code: 'clarify_variant', sources: [])
+    end
+  end
+
+  it 'rejects stale variant or parent mutations after retrieving a late variant under RLS', :aggregate_failures do
+    fixture = seed_long_fifty_variant_e2e!
+    mutate_variant = lambda do
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        fixture[:v50].update!(price_bdt: 2990, revision: fixture[:v50].revision + 1)
+      end
+    end
+    mutate_parent = lambda do
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        fixture[:item].update!(price_bdt: 3100, revision: fixture[:item].revision + 1)
+      end
+    end
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      stale_variant = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Yellow XL', before_answer: mutate_variant),
+        memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price of LOOM-50V-01 Yellow XL?', language: 'en')
+      expect(stale_variant).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [])
+      expect(stale_variant[:reply_text]).not_to include('2850')
+
+      stale_parent = Plugent::Assistant::AgentRuntime.new(
+        provider: variant_details_provider(sku: 'LOOM-50V-01', variant_query: 'Olive XS', before_answer: mutate_parent),
+        memory: memory, budget: budget
+      ).call(context: context_a, session_key: session_key, message: 'Price of LOOM-50V-01 Olive XS?', language: 'en')
+      expect(stale_parent).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [])
+      expect(stale_parent[:reply_text]).not_to include('2010')
+    end
+  end
 end

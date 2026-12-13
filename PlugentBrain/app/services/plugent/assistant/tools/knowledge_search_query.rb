@@ -1,0 +1,108 @@
+# frozen_string_literal: true
+
+class Plugent::Assistant::Tools::KnowledgeSearchQuery
+  SearchText = Plugent::Assistant::Tools::SearchText
+  Matching = Plugent::Assistant::Tools::TextMatching
+  Result = Data.define(:entries, :scan_capped)
+  MAX_QUERY_TERMS = 12
+
+  def initialize(account_id:, item:, max_scan:)
+    @account_id = account_id
+    @item = item
+    @max_scan = max_scan
+    @table = Plugent::KnowledgeEntry.arel_table
+  end
+
+  def fetch(query)
+    raw_terms = extract_terms(query)
+    terms = raw_terms.first(MAX_QUERY_TERMS)
+    collected, lexical_capped = append_lexical_candidates(terms)
+    Result.new(entries: collected, scan_capped: lexical_capped || raw_terms.size > MAX_QUERY_TERMS)
+  end
+
+  def scoped_relation(query)
+    terms = extract_terms(query).first(MAX_QUERY_TERMS)
+    scope = applicable_scope
+    return scope.order(:account_id, :id).limit(@max_scan + 1) if terms.empty?
+
+    predicate = terms.size > 1 ? match_all_terms(terms) : match_any_term(terms)
+    scope.where(predicate).order(:account_id, :id).limit(@max_scan + 1)
+  end
+
+  private
+
+  def applicable_scope
+    Plugent::KnowledgeEntry.eligible_for_assistant(@account_id).where(scope_predicate)
+  end
+
+  def scope_predicate
+    shop_wide = @table[:catalogue_item_id].eq(nil).and(@table[:category].eq(nil).or(@table[:category].eq('')))
+    return shop_wide unless @item
+
+    applicable = shop_wide.or(@table[:catalogue_item_id].eq(@item.id))
+    categories = normalized_category_keys(@item.category)
+    return applicable if categories.empty?
+
+    applicable.or(category_scope_predicate(categories))
+  end
+
+  def category_scope_predicate(categories)
+    trimmed = Arel::Nodes::NamedFunction.new('lower', [Arel::Nodes::NamedFunction.new('btrim', [SearchText.normalized(@table[:category])])])
+    quoted = categories.map { |value| Arel::Nodes.build_quoted(value) }
+    @table[:catalogue_item_id].eq(nil).and(Arel::Nodes::In.new(trimmed, quoted))
+  end
+
+  def normalized_category_keys(category)
+    return [] if category.blank?
+
+    normalized = Matching.normalize(category)
+    raw = category.to_s.unicode_normalize(:nfkc).downcase.squish
+    bangla = normalized.tr(Matching::ASCII_DIGITS, Matching::BANGLA_DIGITS)
+    [normalized, raw, bangla].reject(&:blank?).uniq
+  end
+
+  def extract_terms(query)
+    tokens = Matching.tokens(query)
+    return tokens if tokens.any?
+
+    normalized = Matching.normalize(query)
+    normalized.present? ? [normalized] : []
+  end
+
+  def append_lexical_candidates(terms)
+    return [[], false] if terms.empty?
+
+    collected = []
+    scan_capped = false
+    collected, scan_capped = append_candidates(collected, match_all_terms(terms)) if terms.size > 1
+    return [collected, true] if scan_capped
+
+    append_candidates(collected, match_any_term(terms))
+  end
+
+  def append_candidates(collected, predicate)
+    remaining = @max_scan - collected.size
+    scope = applicable_scope.where(predicate)
+    scope = scope.where.not(id: collected.map(&:id)) if collected.any?
+    return [collected, scope.exists?] if remaining <= 0
+
+    rows = scope.order(:account_id, :id).limit(remaining + 1).to_a
+    [collected + rows.first(remaining), rows.size > remaining]
+  end
+
+  def match_all_terms(terms)
+    terms.map { |term| match_term(term) }.reduce(:and)
+  end
+
+  def match_any_term(terms)
+    terms.map { |term| match_term(term) }.reduce(:or)
+  end
+
+  def match_term(needle)
+    pattern = "%#{ActiveRecord::Base.sanitize_sql_like(needle)}%"
+    columns = %i[title body kind category].map { |column| SearchText.normalized(@table[column]).matches(pattern) }
+    aliases_text = Arel::Nodes::NamedFunction.new('array_to_string', [@table[:aliases], Arel::Nodes.build_quoted(' ')])
+    columns << Arel::Nodes::Matches.new(SearchText.normalized(aliases_text), Arel::Nodes.build_quoted(pattern), nil, false)
+    columns.reduce(:or)
+  end
+end

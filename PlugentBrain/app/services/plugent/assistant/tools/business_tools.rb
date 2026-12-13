@@ -9,7 +9,8 @@ class Plugent::Assistant::Tools::BusinessTools
     },
     {
       name: 'get_product_details',
-      description: 'Fetch details for one visible product or service by item_id or SKU (description, custom attributes, variants, price, stock).',
+      description: 'Fetch details for one visible product or service by item_id or SKU (description, custom attributes, variants, price, stock). ' \
+                   'Pass variant_query (e.g. "Black L") when checking a specific variant or when variants_truncated is true.',
       klass: Plugent::Assistant::Tools::GetProductDetails
     },
     {

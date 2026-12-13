@@ -43,7 +43,7 @@ class Plugent::Assistant::Agent::EvidenceRechecker
   end
 
   def valid_knowledge?(account_id, entries)
-    rows = Plugent::KnowledgeEntry.where(account_id: account_id).published_for_reply.where(id: entries.pluck(:id)).index_by(&:id)
+    rows = Plugent::KnowledgeEntry.eligible_for_assistant(account_id).where(id: entries.pluck(:id)).index_by(&:id)
     revisions_match?(rows, entries)
   end
 
