@@ -377,4 +377,117 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       expect(tool_outputs[2]).to include('ok' => true, 'data' => include('entries' => []))
     end
   end
+
+  def linked_faq_provider(query:, item_id:, before_answer: nil)
+    make_provider do |request|
+      if request.messages.last.role == 'tool'
+        before_answer&.call
+        claims = JSON.parse(request.messages.last.content).fetch('claims')
+        text_reply("GROUNDED: #{claims.first.fetch('ref')}")
+      else
+        tool_reply('k1', 'search_shop_knowledge', { 'query' => query, 'item_id' => item_id })
+      end
+    end
+  end
+
+  it 'rechecks linked-product visibility on hide and unhide before final admission under RLS', :aggregate_failures do
+    linked_faq = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'policy', title: 'Embroidery Care Guide',
+        body: 'Dry clean only for Midnight embroidery.', catalogue_item_id: seeded[:panjabi].id,
+        active: true, private_entry: false
+      )
+    end
+    original_revision = linked_faq.revision
+    hide_item = lambda do
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        seeded[:panjabi].update!(status: 'hidden', revision: seeded[:panjabi].revision + 1)
+      end
+    end
+    hide_provider = linked_faq_provider(query: 'Embroidery Care Guide', item_id: seeded[:panjabi].id, before_answer: hide_item)
+    unhidden_provider = linked_faq_provider(query: 'Embroidery Care Guide', item_id: seeded[:panjabi].id)
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      hidden_result = Plugent::Assistant::AgentRuntime.new(provider: hide_provider, memory: memory, budget: budget).call(
+        context: context_a, session_key: session_key, message: 'How should I care for Midnight Panjabi?', language: 'en'
+      )
+      expect(hidden_result).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [])
+      expect(hidden_result[:reply_text]).not_to include('Dry clean only')
+
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        expect(linked_faq.reload).to have_attributes(active: true, private_entry: false, revision: original_revision)
+        seeded[:panjabi].update!(status: 'visible', revision: seeded[:panjabi].revision + 1)
+      end
+
+      restored_result = Plugent::Assistant::AgentRuntime.new(provider: unhidden_provider, memory: memory, budget: budget).call(
+        context: context_a, session_key: session_key, message: 'How should I care for Midnight Panjabi?', language: 'en'
+      )
+      expect(restored_result).to include(outcome: 'answer', reason_code: 'agent_answer')
+      expect(restored_result[:reply_text]).to include('Dry clean only for Midnight embroidery.')
+      expect(restored_result[:sources]).to contain_exactly(include(kind: 'faq', id: linked_faq.id, revision: original_revision))
+    end
+  end
+
+  it 'rejects linked-product FAQ admission when the linked product is archived mid-turn under RLS', :aggregate_failures do
+    archivable_item, archived_faq = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      second_item = Plugent::CatalogueItem.create!(
+        account_id: shop_a.id, kind: 'product', name: 'Archive Test Jacket', sku: 'ARC-JKT-01',
+        price_mode: 'quote', status: 'visible'
+      )
+      second_faq = Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'policy', title: 'Jacket Storage Note',
+        body: 'Store in breathable garment bag.', catalogue_item_id: second_item.id,
+        active: true, private_entry: false
+      )
+      [second_item, second_faq]
+    end
+    archive_item = lambda do
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        archivable_item.update!(status: 'archived', revision: archivable_item.revision + 1)
+      end
+    end
+    archive_provider = linked_faq_provider(query: 'Jacket Storage Note', item_id: archivable_item.id, before_answer: archive_item)
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      archived_result = Plugent::Assistant::AgentRuntime.new(provider: archive_provider, memory: memory, budget: budget).call(
+        context: context_a, session_key: session_key, message: 'How do I store the jacket?', language: 'en'
+      )
+      expect(archived_result).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [])
+      expect(archived_result[:reply_text]).not_to include('breathable garment bag')
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        expect(archived_faq.reload).to have_attributes(active: true, private_entry: false, revision: 1)
+      end
+    end
+  end
+
+  it 'keeps shop-wide knowledge valid while rejecting foreign, expired, and stale-revision FAQ sources under RLS', :aggregate_failures do
+    expired_faq = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop_a.id, kind: 'policy', title: 'Expired Promo', body: 'Expired offer.',
+        active: true, private_entry: false, timed_offer: true, expires_at: 1.minute.ago
+      )
+    end
+    foreign_faq = Plugent::ShopContext.with(account_id: shop_b.id, actor: owner_b, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop_b.id, kind: 'policy', title: 'Beta Policy', body: 'Shop Beta only.',
+        active: true, private_entry: false
+      )
+    end
+    rechecker = Plugent::Assistant::Agent::EvidenceRechecker.new
+
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: seeded[:showroom].id, revision: seeded[:showroom].revision }]))
+        .to be(true)
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: seeded[:showroom].id, revision: seeded[:showroom].revision + 1 }]))
+        .to be(false)
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: expired_faq.id, revision: expired_faq.revision }]))
+        .to be(false)
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: foreign_faq.id, revision: foreign_faq.revision }]))
+        .to be(false)
+    end
+  end
 end
