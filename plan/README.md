@@ -1,5 +1,7 @@
 # Plugent delivery plan
 
+Use the [Phase 2 improvement plan](phase-2-improvements/README.md) for the current scope, delivery order and review gates.
+
 > **Four-phase roadmap.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
 
 ## Cleanup report and release decisions

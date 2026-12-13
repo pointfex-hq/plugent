@@ -1,5 +1,7 @@
 # Plugent
 
+See the [Phase 2 improvement plan](plan/phase-2-improvements/README.md) for the current delivery sequence and acceptance evidence.
+
 **Start with [current team status](docs/team/STATUS.md#start-here).** The seller assistant is in Owner Test Chat. [Open issues](docs/team/OPEN_ISSUES.md) track acceptance. [Remaining Phase 2 work](plan/phase-2-remaining.md) prioritizes reliable conversations and a small optional photo trial.
 
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<plan/Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.

@@ -1,5 +1,7 @@
 # Plugent architecture
 
+The [v4 design decisions](../../plan/phase-2-improvements/architecture-decisions.md) cover planned PostgreSQL spend accounting, runtime profile switching and the separate live delivery requirements. The preview path below describes current behavior.
+
 ## Current Owner Test Chat path
 
 [Delivery status](STATUS.md#start-here) · [Proposed changes](../../plan/phase-2-remaining.md) · [Implementation evidence](PHASE_2_QUALITY_CHECKS.md)
