@@ -1,5 +1,7 @@
 # Open issues
 
+**14 December 2026** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
+
 **Phase 2 completion is pending.** The [Phase 2.4 plan and closure ledger](PHASE_2_4.md) tracks preview fixes, independent checks and the final owner decision. Phase 2.3 merged through PR #43 and all seven issues are closed.
 
 Phase 2.1 is integrated into `dev` at `9b5045f`. [Team status](STATUS.md#phase-21-agentic-foundation-p21-01--p21-08) records the baseline and its verification.
@@ -7,7 +9,7 @@ Phase 2.1 is integrated into `dev` at `9b5045f`. [Team status](STATUS.md#phase-2
 **Still open after Phase 2.1:**
 - Live manual execution and human Bangla/Banglish naturalness review of the 12 prepared unseen cases in `docs/P2_1_AGENT_FRESH_EVAL.json` (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`, `human_bangla_review: "pending"`). Only the single-turn opt-in live Groq smoke test (`live_groq_smoke_spec.rb`) and deterministic scripted-provider E2E specs have been executed so far.
 - Live provider account tier/billing/ZDR verification (Groq free tier is for low-volume prototyping only, not production concurrency).
-- Phase 2.2 implementation PRs #20–#23 are merged into `dev`. Acceptance remains pending while the owner fixes unsupported seller promises and budget parsing, obtains checkpoint #15 sign-off with Member C, and completes independent verification and human review. Phase 2.3 expanded seller data and retrieval. Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
+- Phase 2.2 implementation PRs #20–#23 are merged into `dev`. Acceptance remains pending for independent verification and human review. The technical checkpoint was approved and the seller promise and budget fixes passed regression tests. Phase 2.3 expanded seller data and retrieval. Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
 
 December 11 photo stress test: **visual quality remains a release blocker**. The frozen local CLIP candidate found 79/120 positives and falsely accepted 84/120 negatives. Separate DINOv2, preprocessing and score-fusion experiments did not meet both gates and were not shipped. The bulk-indexing connection backlog was fixed; 120/120 references now index. [Evidence and reproduction](../../plan/evidence/phase2-answer-quality/public-photo-benchmark-20261211.md)
 
@@ -28,7 +30,7 @@ Booking, service-price and staff-request follow-up passed six newly worded regre
 
 ## Next tickets in dependency order
 
-PR #14 merged the [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) into `dev`. The implementation from PRs #20–#23 was integrated at `d0ff17a`. Keep #16 and #18 open for the owner’s remaining fixes. Draft PRs [#24](https://github.com/pointfex-hq/plugent/pull/24) and [#25](https://github.com/pointfex-hq/plugent/pull/25) were closed as superseded and retain the reproductions and reference commits. Checkpoint #15 sign-off remains open. Issue #19 needs independent full Rails, Sidekiq, Redis and live Groq verification, and the human evaluation remains at 0 of 12 reviewed. [Current verification status](STATUS.md#phase-22-implementation) Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
+PR #14 merged the [Phase 2.2 specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) into `dev`. The implementation from PRs #20–#23 was integrated at `d0ff17a`. The combined candidate includes the fixes for #16 and #18. Draft PRs [#24](https://github.com/pointfex-hq/plugent/pull/24) and [#25](https://github.com/pointfex-hq/plugent/pull/25) were closed as superseded and retain the reproductions and reference commits. Checkpoint #15 has technical approval. Live settings and the reviewer remain pending. Issue #19 needs independent full Rails, Sidekiq, Redis and live Groq verification, and the human evaluation remains at 0 of 12 reviewed. [Current verification status](STATUS.md#phase-22-implementation) Start from the verified SHA and use the [task template](../../PlugentBrain/AGENTS.md#plugent-task-entry). Live customer rollout has separate evidence and approval.
 
 ### Phase 2 answer-quality tickets
 

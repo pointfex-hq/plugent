@@ -1,5 +1,7 @@
 # Team status
 
+**14 December 2026** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
+
 **Phase 2 completion is pending.** The [Phase 2.4 plan and closure ledger](PHASE_2_4.md) tracks preview fixes, independent checks and the final owner decision. Phase 2.3 merged through PR #43 and all seven issues are closed.
 
 Read the [architecture](ARCHITECTURE_OVERVIEW.md), [agent entry instructions](../../PlugentBrain/AGENTS.md#plugent-task-entry), [run guide](HOW_TO_RUN.md), and [next tickets](OPEN_ISSUES.md#next-tickets-in-dependency-order). The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) is the draft product reference. The [team workflow](../../plan/team-workflow.md) describes review.
@@ -49,13 +51,13 @@ Integrated into `dev` at `9b5045f`. [PR #12](https://github.com/pointfex-hq/plug
 
 The owner approved the phase allocation in the [architecture roadmap](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration) and the [Phase 2.2 product rules](PHASE_2_2_AGENTIC_CONVERSATIONS.md#owner-approved-product-rules). PR #14 merged the [specification](PHASE_2_2_AGENTIC_CONVERSATIONS.md) at `a9be291`.
 
-The owner directed the original implementation merge into `dev` in order #20 → #21 → #22 → #23. The implementation baseline is `d0ff17a`. **Phase 2.2 acceptance and release readiness remain pending.** The owner is taking over the remaining fixes and verification. The superseded draft fix PRs are closed, with their branches and technical findings retained.
+The owner directed the original implementation merge into `dev` in order #20 → #21 → #22 → #23. The implementation baseline is `d0ff17a`. **Phase 2.2 acceptance and release readiness remain pending.** The owner integrated and verified both reference fixes on the combined candidate. The superseded draft fix PRs are closed, with their branches and technical findings retained.
 
 | Capability | Implementation and evidence |
 |---|---|
-| #16 seller claims | [PR #20](https://github.com/pointfex-hq/plugent/pull/20) merged at `0fe96dd`. Adds typed seller evidence, variant filtering, and a direct-reply screen. Unsupported implied seller commitments can still pass in general conversation. The owner fix and regression verification are pending. [Reference PR #24](https://github.com/pointfex-hq/plugent/pull/24) |
-| #17 accepted context and final fact refresh | [PR #21](https://github.com/pointfex-hq/plugent/pull/21) merged at `2a9def9`. Adds typed context, evidence rechecks, and the atomic Redis completion and policy-revision history transition. Owner and Member C sign-off on [checkpoint #15](https://github.com/pointfex-hq/plugent/issues/15) is pending. |
-| #18 multilingual recommendations | [PR #22](https://github.com/pointfex-hq/plugent/pull/22) merged at `b66eb90`. Adds evidence-backed recommendations and budget shorthand support. Conflicting caps can select the higher amount, and related budget parsing and validation still need the owner’s fix and regression verification. [Reference PR #25](https://github.com/pointfex-hq/plugent/pull/25) |
+| #16 seller claims | [PR #20](https://github.com/pointfex-hq/plugent/pull/20) merged at `0fe96dd`. Adds typed seller evidence, variant filtering, and a direct-reply screen. Commit 5fc89e3 rejects the reproduced implied seller commitments. [Reference PR #24](https://github.com/pointfex-hq/plugent/pull/24) |
+| #17 accepted context and final fact refresh | [PR #21](https://github.com/pointfex-hq/plugent/pull/21) merged at `2a9def9`. Adds typed context, evidence rechecks, and the atomic Redis completion and policy-revision history transition. Owner and Member C approved the [technical checkpoint](https://github.com/pointfex-hq/plugent/issues/15). |
+| #18 multilingual recommendations | [PR #22](https://github.com/pointfex-hq/plugent/pull/22) merged at `b66eb90`. Adds evidence-backed recommendations and budget shorthand support. Commit 70b5817 adds regression coverage and requests clarification for conflicting caps. [Reference PR #25](https://github.com/pointfex-hq/plugent/pull/25) |
 | #19 integrated MVP evaluation | [PR #23](https://github.com/pointfex-hq/plugent/pull/23) merged at `d0ff17a`. Adds authenticated Owner Test Chat regressions and a prepared 12-case human evaluation fixture. **0 of 12 conversations reviewed.** The named reviewer, approved Groq configuration, and acceptance evidence are pending. |
 | Live Groq smoke | The implementation author reported that the synthetic `openai/gpt-oss-20b` smoke returned `100% Cotton` and `৳1750.00` from `get_product_details`, with the cited record and matching usage reservation. Independent live Groq verification is pending. |
 
