@@ -1,6 +1,6 @@
 # Team status
 
-The [v4 plan](../../plan/phase-2-improvements/README.md) is documented. Phase 2.5 assignment is pending. Start with diagnostics only after assignment.
+The [v4 plan](../../plan/phase-2-improvements/README.md) is documented. @scoobydoosifat owns 2.5 ([#61](https://github.com/pointfex-hq/plugent/issues/61)). @Celestial-Pramit owns 2.6 ([#69](https://github.com/pointfex-hq/plugent/issues/69)). Wait for 2.5 integration and acceptance before starting 2.6.
 
 ## Start here
 
