@@ -8,7 +8,8 @@ require 'active_support/core_ext/integer/time'
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
 
-  config.cache_classes = false
+  # The disposable Sidekiq benchmark runs a fixed application tree, as production does.
+  config.cache_classes = ENV['PLUGENT_DISPOSABLE_STACK'] == '1' && ENV['PLUGENT_PREVIEW_BENCHMARK'] == '1'
 
   # Do not eager load code on boot. This avoids loading your whole application
   # just for the purpose of running a single test. If you are using a tool that

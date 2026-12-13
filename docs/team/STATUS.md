@@ -1,6 +1,8 @@
 # Team status
 
-**14 December 2026** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
+**14 December 2026** · [Updated engineering checks](PHASE_2_QUALITY_CHECKS.md) cover #18, the live Groq probe and local HTTP recovery evidence. Photo development found 19/24 positives and 7/20 false accepts. Independent acceptance is pending.
+
+**Earlier baseline** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
 
 **Phase 2 completion is pending.** The [Phase 2.4 plan and closure ledger](PHASE_2_4.md) tracks preview fixes, independent checks and the final owner decision. Phase 2.3 merged through PR #43 and all seven issues are closed.
 

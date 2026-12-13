@@ -3,6 +3,7 @@
 # Disposable local integration check. This uses Rails integration sessions, not the target-host HTTP benchmark.
 abort 'Disposable test stack required' unless ENV['RAILS_ENV'] == 'test' && ENV['PLUGENT_DISPOSABLE_STACK'] == '1'
 
+ENV['PLUGENT_PREVIEW_BENCHMARK'] = '1'
 require_relative '../config/environment'
 require 'sidekiq/rails'
 require 'timeout'

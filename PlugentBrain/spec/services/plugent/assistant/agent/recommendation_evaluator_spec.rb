@@ -109,6 +109,7 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
     ['Recommend a panjabi under 1500', 'Recommend a panjabi under 1,500', 'Recommend a panjabi under ১,৫০০',
      'Recommend a panjabi under 1.5k BDT', 'Recommend a panjabi under 1.5k', 'Recommend a panjabi under ১.৫k',
      '১,৫০০ টাকার মধ্যে ভালো পাঞ্জাবি সাজেস্ট করুন', '১.৫k টাকার মধ্যে পাঞ্জাবি সাজেস্ট করুন',
+     '1500 takar moddhe ekta panjabi suggest koren.', '1.5k takar niche panjabi suggest korun',
      '1,500 er moddhe panjabi suggest korun', '1.5k er moddhe panjabi suggest korun',
      'Recommend a panjabi with a cap of 1500 BDT', '১৫০০ টাকার নিচে পাঞ্জাবি সাজেস্ট করুন',
      'Recommend a panjabi under 1,500 BDT, within 1.5k'].each do |prompt|
@@ -134,6 +135,7 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
     ['Recommend a panjabi under 1.5k-2k BDT', 'Recommend a panjabi under 1.5kish BDT',
      'Recommend a panjabi under 1,50 BDT', 'Recommend a panjabi under 1.5m BDT',
      'Recommend a panjabi under fifteen hundred', 'Recommend a panjabi under der hajar taka',
+     '1,50 takar moddhe suggest korun', '1500 takar moddhe but under 1.2k',
      'Recommend something within my budget', 'Recommend something under sixteen hundred',
      'Recommend something under 1.5k USD', 'Recommend something under USD 1500',
      'দেড় হাজার টাকার নিচে কিছু সাজেস্ট করুন', 'Recommend something below 1,200 BDT and within 2k',

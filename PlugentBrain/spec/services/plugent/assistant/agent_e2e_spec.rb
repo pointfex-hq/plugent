@@ -585,4 +585,79 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       expect(stale_parent[:reply_text]).not_to include('2010')
     end
   end
+
+  describe 'Groq multilingual price lookup with scripted HTTP responses' do
+    model = 'openai/gpt-oss-20b'
+    endpoint = 'https://api.groq.com/openai/v1/chat/completions'
+
+    def scripted_choice(message)
+      if message['role'] == 'tool'
+        claims = JSON.parse(message.fetch('content')).fetch('claims')
+        price = claims.find { |claim| claim['kind'] == 'price' && claim['item_id'] == seeded[:panjabi].id }
+        return { finish_reason: 'stop', message: { role: 'assistant', content: "GROUNDED: #{price.fetch('ref')}" } }
+      end
+
+      function = { name: 'get_product_details', arguments: { sku: 'PNJ-BLK-01' }.to_json }
+      call = { id: 'price_lookup', type: 'function', function: function }
+      { finish_reason: 'tool_calls', message: { role: 'assistant', tool_calls: [call] } }
+    end
+
+    def budget_response(request)
+      message = JSON.parse(request.body).fetch('messages').last
+      choice = if message['role'] == 'tool'
+                 claims = JSON.parse(message.fetch('content')).fetch('claims')
+                 rec = claims.find { |claim| claim['kind'] == 'recommendation' }
+                 { finish_reason: 'stop', message: { role: 'assistant', content: "GROUNDED: #{rec.fetch('ref')}" } }
+               else
+                 scripted_choice(message)
+               end
+      { status: 200, body: { model: 'fixture', choices: [choice], usage: { prompt_tokens: 80, completion_tokens: 12 } }.to_json }
+    end
+
+    [Plugent::Assistant::Groq, Plugent::Assistant::OpenaiCompatible].each do |adapter|
+      it "grounds the same Banglish recommendation through #{adapter::NAME}" do
+        stub_request(:post, 'https://fixture.test/v1/chat/completions').to_return { |request| budget_response(request) }
+        provider = adapter.new(key: 'fictional-key', model: model, base_url: 'https://fixture.test/v1')
+        allow(provider).to receive(:rates).and_return(Plugent::Assistant::Groq::RATES.fetch(model))
+
+        as_restricted_role do
+          context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+          runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+          result = runtime.call(context: context, session_key: session_key, message: '2000 takar moddhe ekta panjabi suggest koren')
+          expect(result).to include(outcome: 'answer')
+          expect(result[:reply_text]).to include('2000', 'Cotton')
+          expect(result.dig(:trace, :tool_calls)).to eq(1)
+          expect(result[:sources].pluck(:kind)).to include('catalogue_item')
+        end
+      end
+    end
+
+    {
+      english: 'What is the price of PNJ-BLK-01 Black L?',
+      bangla: 'PNJ-BLK-01 Black L এর দাম কত?',
+      banglish: 'PNJ-BLK-01 Black L er dam koto?',
+      mixed: 'PNJ-BLK-01 Black L এর price কত?'
+    }.each do |language, prompt|
+      it "grounds the #{language} price question in the current shop" do
+        stub_request(:post, endpoint).to_return do |request|
+          messages = JSON.parse(request.body).fetch('messages')
+          expect(messages.find { |msg| msg['role'] == 'user' }.fetch('content')).to include(prompt)
+          choice = scripted_choice(messages.last)
+          { status: 200, body: { model: model, choices: [choice], usage: { prompt_tokens: 80, completion_tokens: 12 } }.to_json }
+        end
+
+        as_restricted_role do
+          context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+          provider = Plugent::Assistant::Groq.new(key: 'fictional-key', model: model, base_url: 'https://api.groq.com/openai/v1')
+          runtime = Plugent::Assistant::AgentRuntime.new(provider: provider, memory: memory, budget: budget)
+          result = runtime.call(context: context, session_key: session_key, message: prompt)
+          expect(result).to include(outcome: 'answer')
+          expect(result[:reply_text]).to include('1900.00', 'Black', 'L')
+          expect(result.dig(:trace, :tool_calls)).to eq(1)
+          expect(result[:sources].pluck(:kind)).to include('catalogue_item', 'variant')
+        end
+        expect(WebMock).to have_requested(:post, endpoint).twice
+      end
+    end
+  end
 end
