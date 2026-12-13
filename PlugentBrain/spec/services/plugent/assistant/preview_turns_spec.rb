@@ -9,14 +9,18 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
   let(:state) { Plugent::Assistant::ConversationState.new(redis: redis) }
   let(:id) { SecureRandom.uuid }
   let(:session) { "preview:#{row.fetch(:session_key)}" }
+  let(:sessions) { [] }
   let(:row) do
     store.create(request_id: id, text: 'Staff please', preview_session_id: nil, policy_revision: 3)
-    store.claim(id)
+    store.claim(id).tap { |claim| sessions << "preview:#{claim.fetch(:session_key)}" }
   end
 
   after do
-    memory.clear(account_id: 90, session_key: session)
-    redis.del("plugent:test_chat:90:91:#{id}", Plugent::Assistant::ConversationState.redis_key(90, session))
+    sessions.each do |claimed_session|
+      memory.clear(account_id: 90, session_key: claimed_session)
+      redis.del(Plugent::Assistant::ConversationState.redis_key(90, claimed_session))
+    end
+    redis.del("plugent:test_chat:90:91:#{id}")
   end
 
   def accept(reason = 'staff_requested')
@@ -54,5 +58,67 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
     expect(state.waiting_reason(90, session)).to be_nil
     accept('safety_emergency')
     expect(state.waiting_reason(90, session)).to eq('safety_emergency')
+  end
+
+  describe 'interruption recovery' do
+    let(:key) { "plugent:test_chat:90:91:#{id}" }
+
+    it 'keeps polling errors retryable without revealing Redis details' do
+      row
+      allow(redis).to receive(:eval).and_raise(Redis::BaseError, 'sensitive-host')
+      expect { store.show(id) }.to raise_error(Plugent::RequestError) do |error|
+        expect(error.message).not_to include('sensitive-host')
+      end
+    end
+
+    it 'bounds queued photos and never exposes expired bytes' do
+      photos = instance_double(Plugent::Assistant::PreviewPhotoPayloads, set: true)
+      photo_store = described_class.new(account_id: 90, actor_id: 91, redis: redis, photos: photos)
+      photo_store.create(request_id: id, text: 'Caption', preview_session_id: nil, photo: 'image')
+      redis.expire(key, 230)
+      expect(photo_store.show(id)).to include(status: 'failed', reason_code: 'preview_queue_timeout')
+      expect(photo_store.claim(id)).to be_nil
+      expect(redis.get(key)).not_to include('Caption', 'image')
+      redis.del(key)
+      expect { photo_store.show(id) }.to raise_error(Plugent::RequestError)
+    end
+
+    it 'fails a lost enqueue without executing the late delivery' do
+      store.create(request_id: id, text: 'Staff please', preview_session_id: nil)
+      redis.expire(key, 1600)
+      expect(store.claim(id)).to be_nil
+      expect(store.show(id)).to include(status: 'failed', reason_code: 'preview_queue_timeout')
+      expect(redis.get(key)).not_to include('Staff please')
+    end
+
+    it 'rejects late memory and handoff completion even before polling' do
+      row
+      redis.expire(key, 1500)
+      expect(accept).to be(false)
+      expect(state.waiting_reason(90, session)).to be_nil
+      expect(memory.read_snapshot(account_id: 90, session_key: session)[:version]).to eq(0)
+      expect(store.show(id)).to include(status: 'failed', reason_code: 'preview_worker_timeout')
+    end
+
+    it 'never reclaims uncertain work and returns a stable failure on replay' do
+      row
+      expect(store.claim(id)).to be_nil
+      redis.expire(key, 1500)
+      failed = store.show(id)
+      expect(failed).to include(status: 'failed', reason_code: 'preview_worker_timeout')
+      expect(store.create(request_id: id, text: 'Staff please', preview_session_id: nil)).to eq(failed)
+      expect(store.complete(id, row, { outcome: 'answer' })).to be_falsey
+      expect(failed.keys).not_to include(:claim_token, :minimum_ttl, :text)
+    end
+
+    it 'fences a former worker after expiry and deliberate ID reuse' do
+      old = row
+      redis.del(key)
+      store.create(request_id: id, text: 'New question', preview_session_id: nil)
+      current = store.claim(id)
+      expect(store.complete(id, old, { outcome: 'answer' })).to be_falsey
+      expect(store.complete(id, current, { outcome: 'clarify' })).to be_truthy
+      expect(store.show(id)).to include(outcome: 'clarify')
+    end
   end
 end
