@@ -9,6 +9,8 @@ Phase 2.1 is integrated into `dev` at `9b5045f`. [Team status](STATUS.md#phase-2
 - Live provider account tier/billing/ZDR verification (Groq free tier is for low-volume prototyping only, not production concurrency).
 - Phase 2.2 implementation PRs #20–#23 are merged into `dev`. Acceptance remains pending while the owner fixes unsupported seller promises and budget parsing, obtains checkpoint #15 sign-off with Member C, and completes independent verification and human review. Phase 2.3 expanded seller data and retrieval. Phase 2.4 hardens Owner Test Chat and verifies the combined candidate. [Ownership and integration](ARCHITECTURE_OVERVIEW.md#phase-2224-ownership-and-integration)
 
+December 11 photo stress test: **visual quality remains a release blocker**. The frozen local CLIP candidate found 79/120 positives and falsely accepted 84/120 negatives. Separate DINOv2, preprocessing and score-fusion experiments did not meet both gates and were not shipped. The bulk-indexing connection backlog was fixed; 120/120 references now index. [Evidence and reproduction](../../plan/evidence/phase2-answer-quality/public-photo-benchmark-20261211.md)
+
 December 11 local audit: preview metadata retention, premature UI timeout, photo scratch storage, login-throttled acceptance setup, caption-contaminated visual scoring and blocking frontend lint findings were fixed and verified locally. The remaining independent acceptance inputs are recorded separately. [Bug ledger, commands and results](PHASE2_LOCAL_AUDIT.md)
 
 ## Phase 2 freeze

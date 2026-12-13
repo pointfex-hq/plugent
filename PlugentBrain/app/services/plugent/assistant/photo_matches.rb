@@ -52,8 +52,7 @@ module Plugent::Assistant
         end
 
         query_hue = PhotoWarmHue.measure(bytes) unless requested_colour
-        cards = ranked_cards(@encoder.query(bytes), requested_colour, query_hue, size)
-        cards = ranked_cards(@encoder.query(bytes, balanced: true), requested_colour, query_hue, size) if cards.empty?
+        cards = query_cards(bytes, requested_colour, query_hue, size)
       end
       { outcome: cards.empty? ? 'clarify' : 'answer', reason_code: cards.empty? ? 'photo_no_match' : 'photo_candidates',
         language: language, reply_text: labels.fetch(cards.empty? ? 1 : 0), cards: cards, sources: cards.map { |entry| entry.fetch(:source) } }
@@ -81,6 +80,14 @@ module Plugent::Assistant
 
     private
 
+    def query_cards(bytes, requested_colour, query_hue, size)
+      vectors = @encoder.query(bytes)
+      cards = ranked_cards(vectors, requested_colour, query_hue, size)
+      return cards if cards.any? || vectors.empty?
+
+      ranked_cards(@encoder.query(bytes, balanced: true), requested_colour, query_hue, size)
+    end
+
     def direct_cards(text, requested_colour, size)
       normalized = Router.new.normalize(text.to_s)
       codes = normalized.scan(Router::SKU).uniq
@@ -93,6 +100,8 @@ module Plugent::Assistant
     end
 
     def ranked_cards(vectors, requested_colour, query_hue, size)
+      return [] if vectors.empty?
+
       in_shop do
         scope = Plugent::CatalogueImage.where(account_id: @account_id, catalogue_item_id: eligible_items.select(:id),
                                               photo_embedding_version: PhotoEncoder::VERSION)
