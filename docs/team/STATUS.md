@@ -1,16 +1,39 @@
 # Team status
 
-**14 December 2026** · [Updated engineering checks](PHASE_2_QUALITY_CHECKS.md) cover #18, the live Groq probe and local HTTP recovery evidence. Photo development found 19/24 positives and 7/20 false accepts. Independent acceptance is pending.
+## Start here
 
-**Earlier baseline** · [Combined candidate results and remaining checks](PHASE_2_4_EVIDENCE.md) supersede the initial work list below. Formal sign-off is pending.
+**14 December 2026 · Phase 2 is in Owner Test Chat. Acceptance and customer activation remain pending.** The last verified application baseline is [dev at a3ddc75](https://github.com/pointfex-hq/plugent/commit/a3ddc7562bd4e5bbc9dead70cafb4b1e78f540d1) from [PR #58](https://github.com/pointfex-hq/plugent/pull/58). Fetch current dev before branching. Use the assigned revision when reproducing a result.
 
-**Phase 2 completion is pending.** The [Phase 2.4 plan and closure ledger](PHASE_2_4.md) tracks preview fixes, independent checks and the final owner decision. Phase 2.3 merged through PR #43 and all seven issues are closed.
+**Reliable text replies for sellers are the priority.** Begin with [provider failure diagnosis and capacity planning](../../plan/phase-2-remaining.md). Keep the existing photo matcher optional for small development trials. Advanced visual architecture and collecting 1,500 images are outside the current work.
 
-Read the [architecture](ARCHITECTURE_OVERVIEW.md), [agent entry instructions](../../PlugentBrain/AGENTS.md#plugent-task-entry), [run guide](HOW_TO_RUN.md), and [next tickets](OPEN_ISSUES.md#next-tickets-in-dependency-order). The [Main SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>) is the draft product reference. The [team workflow](../../plan/team-workflow.md) describes review.
+| Area | Integrated into dev | Still to prove |
+| --- | --- | --- |
+| 1 · Foundation | Gate 1 independent boot decision recorded | Check [contract approvals](../../plan/gate-1/API-DB-SIGNOFF.md) separately |
+| 2.1 · Agent | Scoped read-only tools, bounded provider loop, Redis memory, Owner Test Chat | Fresh evaluation #11 |
+| 2.2 · Conversations | Typed seller evidence, corrected selections, verified recommendations, budget fixes through #58. #16–18 closed | #15 technical checkpoint approved by the owner and Member C. Evaluation setup remains open. #19 has 0/12 human reviews |
+| 2.3 · Seller data | Catalogue imports, variants and published knowledge through #43. #27–28 and #33–37 closed | Include these fixtures in combined verification |
+| 2.4 · Preview | Recovery, replay, cancellation and bounded diagnostics. #44–48 closed | #49 integrated environment and recovery evidence, then #50 owner decision |
+| 3 and 4 | Planned channels, inbox and transaction workflows | No customer sends, orders or pilot authorization follows from preview tests |
 
-**December 11 local Phase 2 update:** engineering, browser and local worker-load checks pass, but photo quality is **not acceptance-ready**. A frozen public stress test found 79/120 positives and falsely accepted 84/120 negatives. Experimental alternatives did not meet both gates and were not shipped. [Current result and reproduction](../../plan/evidence/phase2-answer-quality/public-photo-benchmark-20261211.md)
+### What passed and what failed
 
-**Gate 1 Go was recorded on 10 December 2026** at `cbdff1f` on `pramit/plugent-gate1-phase1-handoff`. The independent Linux Mint run passed at `f498779a8875ef313f4e00194b41b5f83b067090`. The tester’s name was absent from the supplied report. Gate 1 closes the independent foundation boot check. Phase 1 contract sign-offs, acceptance, and integration into `dev` remain separate. [Decision and image evidence](../../plan/gate-1/GO-NO-GO.md) · [Phase 1 sign-off](../../plan/gate-1/API-DB-SIGNOFF.md)
+- [Latest checks](PHASE_2_QUALITY_CHECKS.md) cover 273 Ruby examples with zero failures and one optional smoke skipped, eight encoder tests and 11 clean Ruby files. The local scripted HTTP run completed 100/100 turns across 50 conversations with a 2.005 s mean first reply. The deployment host and real provider have not passed this test.
+- The first live Groq development run hit quota on 7/12 turns. A paced Banglish retry grounded a recommendation, but the material follow-up returned HTTP 400. The precise cause is unknown. A paid plan alone cannot establish reliability.
+- The development photo run found 19/24 positives and falsely accepted 7/20 negatives. Keep unverified suggestions out of purchase decisions. The [independent acceptance criteria](PHASE_2_4.md#independent-acceptance-and-freeze) still apply unless the owner records a scope change.
+
+### Which document governs what?
+
+| Question | Start with |
+| --- | --- |
+| What shipped and what remains? | This page, then [open work](OPEN_ISSUES.md) and the linked GitHub issue for live state and assignment |
+| What does the code do? | [Architecture](ARCHITECTURE_OVERVIEW.md), [preview contract](../P2-01_TEST_CHAT_CONTRACT.md) and the code at the revision being tested |
+| What should we build next? | [Remaining plan](../../plan/phase-2-remaining.md) and [four-phase roadmap](../../plan/README.md#four-phases). Proposals do not assign work |
+| What is required for approval? | [SRS](<../../plan/Plugent Main SRS by Team Pointfex.md>), [decision log](DECISIONS.md) and [acceptance packet](../../plan/phase-2-acceptance/README.md) |
+| How do I contribute? | [Workflow](../../plan/team-workflow.md), [runbook](HOW_TO_RUN.md) and [agent instructions](../../PlugentBrain/AGENTS.md#plugent-task-entry) |
+
+## Historical verification records
+
+The sections below preserve earlier results, ownership and pending items as recorded at those revisions. Use the summary above for current state. Never carry a score or approval forward to a different revision without evidence.
 
 ## Phase 2 T1 sign-off
 

@@ -1,5 +1,7 @@
 # P2-04 photo matching and P2-05b Test Chat plan
 
+> Historical photo design. Advanced photo work is deferred. [Current status and evidence](STATUS.md#start-here)
+
 December 9, 2026 · Design for Orion's approval
 
 ## Starting choice

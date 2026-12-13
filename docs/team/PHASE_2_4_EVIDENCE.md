@@ -1,5 +1,7 @@
 # Phase 2.4 combined candidate · 14 December 2026
 
+> Dated snapshot. PR #58 subsequently closed #18. Later results are linked from team status. [Current status and evidence](STATUS.md#start-here)
+
 Engineering verification only. The [freeze criteria](PHASE_2_4.md#independent-acceptance-and-freeze) remain open. No production traffic or owner decision.
 
 ## Scope and issue ledger

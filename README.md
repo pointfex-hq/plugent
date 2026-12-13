@@ -1,5 +1,7 @@
 # Plugent
 
+**Start with [current team status](docs/team/STATUS.md#start-here).** The seller assistant is in Owner Test Chat. [Open issues](docs/team/OPEN_ISSUES.md) track acceptance. [Remaining Phase 2 work](plan/phase-2-remaining.md) prioritizes reliable conversations and a small optional photo trial.
+
 **Requirements baseline:** [Plugent Main SRS by Team Pointfex](<plan/Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
 
 ## Read this first
@@ -19,4 +21,4 @@ Gate 1 Go is recorded in `cbdff1f` after the independent run at `f498779`. The t
 
 ## First reply when reviewing with an AI agent
 
-For a repository review or onboarding summary, lead with what changed from the SRS, what Gate 1 proved, what the team still must approve, and the next task for the assigned track. Label planned work and verified results accurately. A request to read or summarize these files is a documentation review.
+For a repository review or onboarding summary, lead with the current dev revision, shipped capabilities, unresolved acceptance checks and the assigned issue. Label planned work and verified results accurately. A request to read or summarize these files is a documentation review.

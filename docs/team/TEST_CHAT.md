@@ -1,6 +1,8 @@
 # P2-05a Test Chat
 
-The Owner dashboard path is `/app/accounts/<accountId>/plugent/test-chat`. Use fictional text only. The screen sends a scoped request to Rails, waits for the background job, and shows the reply, waiting reason when applicable, and only the validated shop sources used. New chat starts a new preview without contacting customers. [Vue screen](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChat.vue) · [Controller](../../PlugentBrain/app/controllers/api/v1/accounts/plugent/test_chat_controller.rb) · [Job](../../PlugentBrain/app/jobs/plugent/preview_turn_job.rb)
+> Owner-only preview. No outbound customer delivery. [Current status and evidence](STATUS.md#start-here)
+
+The Owner dashboard path is `/app/accounts/<accountId>/plugent/test-chat`. Use fictional messages and approved development images when photo preview is enabled. The screen sends a scoped request to Rails, waits for the background job, and shows the reply, waiting reason when applicable, and only the validated shop sources used. New chat starts a new preview without contacting customers. [Vue screen](../../PlugentBrain/app/javascript/dashboard/routes/dashboard/plugent/TestChat.vue) · [Controller](../../PlugentBrain/app/controllers/api/v1/accounts/plugent/test_chat_controller.rb) · [Job](../../PlugentBrain/app/jobs/plugent/preview_turn_job.rb)
 
 Text turns expire after 30 minutes and photo turns after five minutes. The queue carries the account, Owner and opaque turn ID, and the preview store removes the submitted text when the job claims it. Rails filters text and the preview token in request logs. A browser account switch or reset discards an earlier reply. Staff and other shops cannot read or send a preview using another Owner's scope. [Preview store](../../PlugentBrain/app/services/plugent/assistant/preview_turns.rb)
 

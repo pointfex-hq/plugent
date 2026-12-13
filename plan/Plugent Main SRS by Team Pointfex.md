@@ -1,5 +1,7 @@
 # Plugent Main SRS by Team Pointfex
 
+> **Requirements baseline. Proposed subphases do not amend requirements.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
+
 **Version 1.3 working baseline · 7 December 2026 · Team Pointfex**
 
 This Markdown is the requirements and acceptance baseline for all four phase plans, MVP demos, handoffs and release checks. It updates the original Word SRS v1.2, which remains archived in the workspace for provenance and original artwork. Existing requirement IDs are preserved, including retired IDs for traceability.
