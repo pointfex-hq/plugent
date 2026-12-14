@@ -50,6 +50,45 @@ RSpec.describe Plugent::Assistant::SpendLedger do
     previous.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
   end
 
+  it 'reserves with the configured conversion rate and rejects invalid prices' do
+    guard = Plugent::Assistant::Agent::BudgetGuard.new(budget: Object.new, rate_limiter: nil)
+    trace = Plugent::Assistant::Agent::TurnTrace.new(started: 0, timeout_seconds: 1, initial_model: 'fixture', clock: -> { 0 })
+    with_env('PLUGENT_USD_TO_BDT_RATE' => '140.5') do
+      expect(Plugent::Assistant::ProviderPricing.usd_to_bdt_rate).to eq(BigDecimal('140.5'))
+    end
+    with_env('PLUGENT_USD_TO_BDT_RATE' => '0') do
+      expect { guard.reserve(context: nil, microusd: 1, trace: trace) }
+        .to raise_error(Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured')
+    end
+  end
+
+  it 'keeps the legacy debit if the first PostgreSQL reservation rolls back' do
+    date = Time.current.in_time_zone('Asia/Dhaka').to_date
+    key = "plugent:reply:spend:#{shop_a.id}:#{date.iso8601}"
+    redis.set(key, '800')
+    ledger = described_class.new(redis: redis)
+    with_env('PLUGENT_LLM_DAILY_MICRO_BDT' => '1000') do
+      expect do
+        ledger.reserve!(account_id: shop_a.id, reserved_micro_bdt: 500, profile: profile, turn_id: 'over-cap')
+      end.to raise_error(Plugent::Assistant::ReplyBudget::Rejected, 'shop_quota_exceeded')
+      expect(redis.get(key)).to eq('800')
+    end
+  ensure
+    redis.del(key)
+  end
+
+  it 'stores the fingerprint of the dispatched profile including its endpoint and revision' do
+    budget = Plugent::Assistant::ReplyBudget.new(redis: redis)
+    meta = { profile_key: profile.key, profile_fingerprint: profile.fingerprint, rates: profile.rates,
+             provider: profile.provider, model: profile.model }
+    reservation = budget.reserve_attempt(account_id: shop_a.id, micro_bdt: 500, turn_id: 'fingerprint', meta: meta)
+    Account.transaction do
+      Account.connection.execute("SELECT set_config('plugent.runtime_role', 'assistant', true)")
+      Account.connection.execute("SELECT set_config('plugent.account_id', '#{shop_a.id}', true)")
+      expect(Plugent::LlmAttemptLedger.find(reservation.attempt_id).profile_fingerprint).to eq(profile.fingerprint)
+    end
+  end
+
   it 'prevents overspending the last budget slot across concurrent threads' do
     with_env('PLUGENT_LLM_DAILY_MICRO_BDT' => '1000', 'PLUGENT_PLATFORM_DAILY_MICRO_BDT' => '5000') do
       ledger = described_class.new(redis: redis)

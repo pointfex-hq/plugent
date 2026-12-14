@@ -20,9 +20,9 @@ class Plugent::Assistant::LlmRuntimeControlService
     @store.current(role: 'super_admin')
   end
 
-  def verify_profile!(profile_key:, actor_id:, replay_runner: nil)
+  def verify_profile!(profile_key:, actor_id:, replay_runner: nil, &block)
     profile = fetch_eligible_profile!(profile_key)
-    run_compatibility_replay!(profile, replay_runner)
+    run_compatibility_replay!(profile, replay_runner || block)
     @store.with_control_tx do
       control = @store.locked_current
       verified = control.verified_fingerprints.merge(
@@ -39,9 +39,9 @@ class Plugent::Assistant::LlmRuntimeControlService
   def activate!(profile_key:, actor_id:, expected_lock_version:, drain_timeout: DEFAULT_DRAIN_TIMEOUT, &active_turns)
     profile = fetch_eligible_profile!(profile_key)
     ensure_verified!(profile)
-    begin_drain!(actor_id: actor_id, expected_lock_version: expected_lock_version)
+    generation = begin_drain!(actor_id: actor_id, expected_lock_version: expected_lock_version)
     drained = wait_for_drain(drain_timeout, &active_turns)
-    finalize_switch!(profile: profile, actor_id: actor_id, action: 'activate', drained: drained)
+    finalize_switch!(generation: generation, profile: profile, actor_id: actor_id, action: 'activate', drained: drained)
   end
 
   def restore_previous!(actor_id:, expected_lock_version:, drain_timeout: DEFAULT_DRAIN_TIMEOUT, &active_turns)
@@ -51,9 +51,9 @@ class Plugent::Assistant::LlmRuntimeControlService
 
     profile = fetch_eligible_profile!(prev_key)
     ensure_restorable!(current, profile)
-    begin_drain!(actor_id: actor_id, expected_lock_version: expected_lock_version)
+    generation = begin_drain!(actor_id: actor_id, expected_lock_version: expected_lock_version)
     drained = wait_for_drain(drain_timeout, &active_turns)
-    finalize_switch!(profile: profile, actor_id: actor_id, action: 'restore', drained: drained)
+    finalize_switch!(generation: generation, profile: profile, actor_id: actor_id, action: 'restore', drained: drained)
   end
 
   def pause!(actor_id:, expected_lock_version:)
@@ -66,17 +66,22 @@ class Plugent::Assistant::LlmRuntimeControlService
 
   def resolve_active_router(data_class: 'fictional_only')
     control = @store.current(role: 'assistant')
+    return unavailable_router if control.active_profile_key.blank? && ENV['PLUGENT_LLM_PROFILES_JSON'].present?
     return if control.active_profile_key.blank?
 
     profile = @registry.fetch(control.active_profile_key)
-    return unless profile && profile.fingerprint == control.active_profile_fingerprint
+    return unavailable_router unless profile && profile.fingerprint == control.active_profile_fingerprint
 
     @registry.build_router(profile, require_tools: true, data_class: data_class)
   rescue Plugent::Assistant::LlmProfile::EligibilityError, ActiveRecord::ActiveRecordError, PG::Error
-    nil
+    unavailable_router
   end
 
   private
+
+  def unavailable_router
+    Plugent::Assistant::ProviderRouter.new(providers: [], allow_fallback: false)
+  end
 
   def fetch_eligible_profile!(profile_key)
     profile = @registry.fetch(profile_key)
@@ -102,10 +107,11 @@ class Plugent::Assistant::LlmRuntimeControlService
   def run_compatibility_replay!(profile, replay_runner)
     router = @registry.build_router(profile, require_tools: true, data_class: 'fictional_only',
                                              circuit: Plugent::Assistant::ProviderCircuit.new)
-    return true unless replay_runner
+    raise ProfileRejectedError, 'compatibility_replay_failed' unless router.configured? && router.supports_tools?
+    raise ProfileRejectedError, 'compatibility_replay_required' unless replay_runner
 
     passed = replay_runner.call(profile, router)
-    raise ProfileRejectedError, 'compatibility_replay_failed' unless passed
+    raise ProfileRejectedError, 'compatibility_replay_failed' unless passed == true
   end
 
   def begin_drain!(actor_id:, expected_lock_version:)
@@ -113,7 +119,10 @@ class Plugent::Assistant::LlmRuntimeControlService
       control = @store.locked_current
       raise StaleEditError, 'stale_lock_version' unless control.lock_version == expected_lock_version.to_i
 
+      raise StaleEditError, 'already_draining' if control.draining?
+
       control.update!(draining: true, generation: control.generation + 1, updated_by_id: actor_id)
+      control.generation
     end
   end
 
@@ -128,9 +137,11 @@ class Plugent::Assistant::LlmRuntimeControlService
     end
   end
 
-  def finalize_switch!(profile:, actor_id:, action:, drained:)
+  def finalize_switch!(generation:, profile:, actor_id:, action:, drained:)
     @store.with_control_tx do
       control = @store.locked_current
+      raise StaleEditError, 'drain_interrupted' unless control.draining? && control.generation == generation
+
       return record_drain_timeout!(control, profile, actor_id) unless drained
 
       apply_profile_flip!(control, profile, actor_id, action)

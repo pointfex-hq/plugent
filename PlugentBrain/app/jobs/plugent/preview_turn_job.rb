@@ -80,6 +80,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
       context: context, session_key: conversation, message: row.fetch(:text),
       persist: false, policy_revision: row[:policy_revision], turn_id: row[:turn_id]
     }
+    call_args[:expected_generation] = row[:expected_generation] if row[:expected_generation].present?
     call_args[:claim_token] = row[:claim_token] if row[:claim_token].present?
     result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(**call_args)
     [format_agent_payload(result), result[:memory_proposal]]

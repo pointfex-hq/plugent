@@ -13,7 +13,7 @@ class Plugent::Assistant::Agent::BudgetGuard
   def reserve(context:, microusd:, trace:, meta: {})
     check_generation!(trace)
     check_rate_limit!(context.account_id, meta)
-    micro_bdt = (microusd * Plugent::Assistant::GroundedReply::USD_BDT).ceil
+    micro_bdt = (microusd * Plugent::Assistant::ProviderPricing.usd_to_bdt_rate).ceil
     return reserve_durable(context, micro_bdt, trace, meta) if @budget.is_a?(Plugent::Assistant::ReplyBudget)
 
     error = @budget.reserve(context.account_id, micro_bdt)
@@ -57,7 +57,8 @@ class Plugent::Assistant::Agent::BudgetGuard
     reservation = @budget.reserve_attempt(
       account_id: context.account_id, micro_bdt: micro_bdt, turn_id: trace.turn_id, attempt_no: trace.rounds, meta: merged_meta
     )
-    fenced = !@budget.mark_dispatching(account_id: context.account_id, attempt_id: reservation.attempt_id, claim_token: trace.claim_token)
+    fenced = !@budget.mark_dispatching(account_id: context.account_id, attempt_id: reservation.attempt_id,
+                                       claim_token: trace.claim_token, expected_generation: trace.expected_generation)
     raise Plugent::Assistant::ReplyBudget::Rejected, 'attempt_fenced' if fenced
 
     trace.record_budget_reservation(micro_bdt)

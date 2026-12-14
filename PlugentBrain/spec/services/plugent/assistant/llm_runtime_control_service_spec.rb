@@ -35,6 +35,75 @@ RSpec.describe Plugent::Assistant::LlmRuntimeControlService do
     shop.destroy!
   end
 
+  it 'detects a queued turn through Redis and rejects its stale generation after a pause and resume' do
+    turns = Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id, redis: redis)
+    id = SecureRandom.uuid
+    turns.create(request_id: id, preview_session_id: nil, text: 'fixture')
+    expect(store.active_redis_turn_count(redis: redis)).to be_positive
+    row = turns.claim(id)
+    service.pause!(actor_id: owner.id, expected_lock_version: service.state.lock_version)
+    service.resume!(actor_id: owner.id, expected_lock_version: service.state.lock_version)
+    guard = Plugent::Assistant::Agent::BudgetGuard.new(budget: nil, rate_limiter: nil)
+    trace = instance_double(Plugent::Assistant::Agent::TurnTrace, expected_generation: row.fetch(:expected_generation))
+    expect { guard.check_generation!(trace) }.to raise_error(Plugent::Assistant::ReplyBudget::Rejected, 'stale_generation')
+  ensure
+    turns.cancel(id)
+  end
+
+  it 'fences an attempt if an emergency pause lands after reservation' do
+    ledger = Plugent::Assistant::SpendLedger.new(redis: redis)
+    generation = service.state.generation
+    attempt = ledger.reserve!(account_id: shop.id, reserved_micro_bdt: 300, profile: economy, turn_id: 'pause-race')
+    service.pause!(actor_id: owner.id, expected_lock_version: service.state.lock_version)
+    allowed = ledger.mark_dispatching!(account_id: shop.id, attempt_id: attempt.attempt_id, expected_generation: generation)
+    expect(allowed).to be(false)
+    expect(ledger.cancel_before_dispatch!(account_id: shop.id, attempt_id: attempt.attempt_id)).to be(true)
+  end
+
+  it 'runs the offline tool serializer before recording a verified profile' do
+    with_env('SYN_GROQ_KEY' => 'synthetic', 'SYN_GEMINI_KEY' => 'synthetic') do
+      [economy, balanced].each do |profile|
+        service.verify_profile!(profile_key: profile.key, actor_id: 1) { |_candidate, router| router.replay_tool_contract? }
+        expect(service.state.verified_fingerprints.dig(profile.key, 'fingerprint')).to eq(profile.fingerprint)
+      end
+    end
+  end
+
+  it 'rejects missing and unsuccessful replay evidence' do
+    with_env('SYN_GROQ_KEY' => 'synthetic') do
+      expect { service.verify_profile!(profile_key: 'economy', actor_id: 1) }
+        .to raise_error(described_class::ProfileRejectedError, 'compatibility_replay_required')
+      expect { service.verify_profile!(profile_key: 'economy', actor_id: 1) { false } }
+        .to raise_error(described_class::ProfileRejectedError, 'compatibility_replay_failed')
+      expect(service.state.verified_fingerprints).to be_empty
+    end
+  end
+
+  it 'does not override an emergency pause during a drain' do
+    with_env('SYN_GROQ_KEY' => 'synthetic') do
+      service.verify_profile!(profile_key: 'economy', actor_id: 1) { true }
+      expect do
+        service.activate!(profile_key: 'economy', actor_id: 1, expected_lock_version: service.state.lock_version) do
+          service.pause!(actor_id: 2, expected_lock_version: service.state.lock_version)
+          0
+        end
+      end.to raise_error(described_class::StaleEditError)
+      expect(service.state).to be_paused
+      expect(service.state.active_profile_key).to be_nil
+    end
+  end
+
+  it 'blocks dispatch if runtime controls or the active profile are unavailable' do
+    allow(store).to receive(:current).and_raise(ActiveRecord::ConnectionNotEstablished)
+    expect(store.paused?).to be(true)
+    expect(service.resolve_active_router).not_to be_configured
+  end
+
+  it 'never routes a missing active profile to the environment provider' do
+    allow(store).to receive(:current).and_return(Plugent::LlmRuntimeControl.new(active_profile_key: 'retired'))
+    expect(service.resolve_active_router).not_to be_configured
+  end
+
   def clean_controls
     store.with_control_tx do
       Plugent::LlmControlAudit.delete_all

@@ -1,11 +1,12 @@
 <section class="main-content__body">
   <header class="mb-6">
+    <%= link_to "Back to Super Admin", super_admin_root_path %>
     <h1 class="text-xl font-semibold">Plugent LLM Runtime Controls</h1>
     <p class="text-sm">Approved read-only server profiles. No API keys or endpoints are editable here.</p>
   </header>
 
   <div class="mb-6 p-4 border rounded" data-testid="active-control-summary">
-    <p><strong>Active profile:</strong> <%= @control.active_profile_key || 'none (env default)' %></p>
+    <p><strong>Active profile:</strong> <%= @control.active_profile_key || (ENV['PLUGENT_LLM_PROFILES_JSON'].present? ? 'none (inactive)' : 'environment default') %></p>
     <p><strong>Previous profile:</strong> <%= @control.previous_profile_key || 'none' %></p>
     <p><strong>Generation:</strong> <%= @control.generation %></p>
     <p><strong>Status:</strong> <%= @control.paused? ? 'Paused' : (@control.draining? ? 'Draining' : 'Active') %></p>

@@ -5,6 +5,13 @@ module Plugent::Assistant::ProviderPricing
 
   module_function
 
+  def usd_to_bdt_rate
+    value = BigDecimal(ENV.fetch('PLUGENT_USD_TO_BDT_RATE', '125'), exception: false)
+    return value if value&.finite? && value.positive?
+
+    raise Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured'
+  end
+
   def reservation_microusd(adapter, http_request, request)
     input_rate, output_rate = resolve_rates(adapter)
     # Reserve one token per wire byte plus template framing. This includes tool

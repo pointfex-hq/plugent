@@ -196,6 +196,13 @@ RSpec.describe Plugent::Assistant::ProviderContract do
   end
 
   describe 'ProviderConfig' do
+    it 'does not promote the fallback when the selected primary is invalid' do
+      with_modified_env(PLUGENT_LLM_PROVIDER: 'invalid', PLUGENT_LLM_FALLBACK_PROVIDER: 'groq',
+                        GROQ_API_KEY: 'fixture', PLUGENT_GROQ_MODEL: 'openai/gpt-oss-20b') do
+        expect(Plugent::Assistant::ProviderRouter.for_agent).not_to be_configured
+      end
+    end
+
     it 'switches providers and models purely through server-side ENV without code edits' do
       with_modified_env(
         PLUGENT_LLM_PROVIDER: 'groq',

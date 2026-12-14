@@ -5,6 +5,8 @@ require 'timeout'
 require 'uri'
 
 class Plugent::Assistant::ProviderAdapter
+  include Plugent::Assistant::OfflineToolReplay
+
   include Plugent::Assistant::ProviderPrompts
 
   DEADLINE_SECONDS = 5
