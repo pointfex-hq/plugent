@@ -24,6 +24,7 @@
     "noSources": "This reply used no shop records.",
     "noReply": "No automated reply was sent.",
     "rateLimited": "Please wait a moment before sending another test message.",
+    "busy": "Another test message is already running in this chat. Wait for it to finish, then send again.",
     "separator": "·",
     "paused": "Checking paused. Resume to check for a reply without sending again.",
     "resume": "Resume checking",

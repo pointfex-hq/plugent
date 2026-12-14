@@ -253,7 +253,11 @@ async function cancelTurn() {
 function handleTurnError(failure) {
   if (lostAccess(failure)) return;
   const status = failure.response?.status;
-  if (status === 404) {
+  const code = failure.response?.data?.error?.code;
+  if (status === 409 && code === 'preview_turn_busy') {
+    activeRequest.value = null;
+    error.value = t('PLUGENT_TEST_CHAT.busy');
+  } else if (status === 404) {
     activeRequest.value = null;
     session = null;
     error.value = t('PLUGENT_TEST_CHAT.expired');
