@@ -51,14 +51,29 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   end
 
   def presented_turn(store, id)
-    # Re-read completed retries to check the stored policy revision and session before serialization.
+    # Re-read completed turns to recheck policy revision, waiting state, and live PostgreSQL evidence revisions.
+    # Residual cross-store gap between PG commit and Redis commit is closed on read for Owner Test Chat;
+    # this does not authorize live external buyer delivery.
     turn = store.show(id) do |row|
-      current_policy.present(row, account_id: params[:account_id].to_i, conversation_key: "preview:#{row.fetch(:session_key)}",
-                                  expected_revision: row[:policy_revision])
+      conversation_key = "preview:#{row.fetch(:session_key)}"
+      presented = current_policy.present(row, account_id: params[:account_id].to_i, conversation_key: conversation_key,
+                                              expected_revision: row[:policy_revision])
+      recheck_presented_evidence(presented, conversation_key)
     end
     return turn if turn[:cards].blank?
 
     ::Plugent::Assistant::PhotoMatches.new(account_id: params[:account_id].to_i, actor: current_user).refresh(turn)
+  end
+
+  def recheck_presented_evidence(presented, conversation_key)
+    return presented unless presented[:outcome] == 'answer' && Array(presented[:sources]).any?
+
+    account_id = params[:account_id].to_i
+    context = ::Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: current_user)
+    return presented if ::Plugent::Assistant::Agent::EvidenceRechecker.new.valid?(context: context, sources: presented[:sources])
+
+    ::Plugent::Assistant::ConversationMemory.new.clear(account_id: account_id, session_key: conversation_key)
+    presented.merge(::Plugent::Assistant::PreviewPolicy::SUPPRESSED, reason_code: 'stale_evidence')
   end
 
   def current_policy

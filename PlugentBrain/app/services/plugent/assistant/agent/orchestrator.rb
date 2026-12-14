@@ -24,7 +24,7 @@ class Plugent::Assistant::Agent::Orchestrator
 
     session_state = options[:session_state]
     resolved_language = Plugent::Assistant::Agent::SessionContext.resolve_language(message, options[:language], session_state)
-    trace = build_trace(options[:turn_id])
+    trace = build_trace(options[:turn_id], options[:claim_token])
     policy_hit = SafetyPolicy.check(message: message, language: resolved_language, limits: @limits)
     return finalize_policy(policy_hit, context, trace) if policy_hit
 
@@ -43,10 +43,10 @@ class Plugent::Assistant::Agent::Orchestrator
 
   private
 
-  def build_trace(turn_id = nil)
+  def build_trace(turn_id = nil, claim_token = nil)
     TurnTrace.new(
       started: @clock.call, timeout_seconds: @limits.total_turn_timeout_seconds,
-      initial_model: @provider.model, clock: @clock, turn_id: turn_id
+      initial_model: @provider.model, clock: @clock, turn_id: turn_id, claim_token: claim_token
     )
   end
 
@@ -90,19 +90,25 @@ class Plugent::Assistant::Agent::Orchestrator
   def reserve_attempt(context, microusd, trace, meta: {})
     check_rate_limit!(context.account_id, meta)
     micro_bdt = (microusd * Plugent::Assistant::GroundedReply::USD_BDT).ceil
-    if @budget.is_a?(Plugent::Assistant::ReplyBudget)
-      reservation = @budget.reserve_attempt(
-        account_id: context.account_id, micro_bdt: micro_bdt, turn_id: trace.turn_id, attempt_no: trace.rounds, meta: meta || {}
-      )
-      trace.record_budget_reservation(micro_bdt)
-      return reservation
-    end
+    return reserve_durable_attempt(context, micro_bdt, trace, meta) if @budget.is_a?(Plugent::Assistant::ReplyBudget)
 
     error = @budget.reserve(context.account_id, micro_bdt)
     raise Plugent::Assistant::ReplyBudget::Rejected, error if error
 
     trace.record_budget_reservation(micro_bdt)
     nil
+  end
+
+  def reserve_durable_attempt(context, micro_bdt, trace, meta)
+    merged_meta = (meta || {}).merge(claim_token: trace.claim_token)
+    reservation = @budget.reserve_attempt(
+      account_id: context.account_id, micro_bdt: micro_bdt, turn_id: trace.turn_id, attempt_no: trace.rounds, meta: merged_meta
+    )
+    fenced = !@budget.mark_dispatching(account_id: context.account_id, attempt_id: reservation.attempt_id, claim_token: trace.claim_token)
+    raise Plugent::Assistant::ReplyBudget::Rejected, 'attempt_fenced' if fenced
+
+    trace.record_budget_reservation(micro_bdt)
+    reservation
   end
 
   def check_rate_limit!(account_id, meta)

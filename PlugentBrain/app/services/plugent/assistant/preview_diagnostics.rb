@@ -4,10 +4,10 @@ module Plugent::Assistant::PreviewDiagnostics
   TOOLS = %w[search_catalogue get_product_details get_delivery_fee search_shop_knowledge].freeze
   TYPES = %w[tool_call model_round budget_rejected provider_error safety_policy].freeze
   FAILURES = %w[provider_unavailable provider_timeout provider_quota provider_unconfigured provider_capability_unsupported
-                provider_circuit_open provider_pricing_unconfigured invalid_output budget_unavailable budget_exhausted
-                shop_quota_exceeded platform_quota_exceeded provider_paused provider_rate_limited preview_turn_busy
-                turn_timeout duplicate_tool_call invalid_input abuse_boundary evidence_unavailable
-                unsafe_prompt stale_evidence customer_rate_limited].freeze
+                provider_circuit_open provider_pricing_unconfigured provider_auth_failed attempt_fenced invalid_output
+                budget_unavailable budget_exhausted shop_quota_exceeded platform_quota_exceeded provider_paused
+                provider_rate_limited preview_turn_busy turn_timeout duplicate_tool_call invalid_input abuse_boundary
+                evidence_unavailable unsafe_prompt stale_evidence customer_rate_limited].freeze
 
   module_function
 
