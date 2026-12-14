@@ -47,6 +47,22 @@ RSpec.describe Plugent::Assistant::Agent::SessionContext do
     expect(corrected).not_to have_key('quantity')
   end
 
+  it 'replaces the delivery locality without retaining a fee or street address', :aggregate_failures do
+    state = described_class.next_state(
+      previous: { delivery_location: 'uttara', delivery_fee: 60 }, message: 'Actually deliver to Sylhet',
+      result: { outcome: 'answer' }, observed: {}
+    )
+    expect(state).to include('delivery_location' => 'sylhet')
+    expect(state).not_to have_key('delivery_fee')
+    expect(described_class.prompt_section(state)).to include('sylhet', 'Look up the current fee')
+
+    unknown = described_class.next_state(
+      previous: state, message: 'Deliver to House 2, Bogura',
+      result: { outcome: 'clarify', reason_code: 'clarify_location' }, observed: {}
+    )
+    expect(unknown).not_to have_key('delivery_location')
+  end
+
   it 'clears both selected references when an accepted clarification has multiple candidates' do
     state = described_class.next_state(
       previous: { selected_item: { id: 1, name: 'Loom' }, selected_variant: { id: 8, item_id: 1, options: { size: 'L' } } },
