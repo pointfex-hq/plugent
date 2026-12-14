@@ -3,11 +3,12 @@
 class Plugent::Assistant::Agent::SafetyPolicy
   LegacyReply = Plugent::Assistant::GroundedReply
   Interpreter = Plugent::Assistant::Interpreter
+  COMPLAINT = /\b(?:arrived\s+(?:damaged|torn|broken)|order.{0,35}(?:chera|nosh?to|broken))\b|ছেঁড়া|ছেঁড়া|নষ্ট হয়ে এসেছে/i
   HUMAN_HANDOFF_REPLIES = {
-    'bn' => 'আমি আপনাকে দোকানের একজন কর্মীর সঙ্গে যুক্ত করছি।',
-    'banglish' => 'Ami apnake shop-er ekjon staff-er sathe jukto kore dicchi.',
-    'en' => 'I will connect you with a shop team member.',
-    'mixed' => 'আমি আপনাকে shop-এর একজন staff-এর সাথে connect করে দিচ্ছি।'
+    'bn' => 'এটি দোকানের একজন কর্মীর দেখা দরকার।',
+    'banglish' => 'Eta shop-er ekjon staff-er dekha dorkar.',
+    'en' => 'A shop team member needs to review this.',
+    'mixed' => 'এটি shop-এর একজন staff-এর দেখা দরকার।'
   }.freeze
 
   FALLBACK_REPLIES = {
@@ -34,7 +35,7 @@ class Plugent::Assistant::Agent::SafetyPolicy
   end
 
   def self.text_boundary(text, language)
-    if LegacyReply::MISSED_VISIT.match?(text) || handoff_request?(text)
+    if COMPLAINT.match?(text) || LegacyReply::MISSED_VISIT.match?(text) || handoff_request?(text)
       return handoff_result('human_needed', language, HUMAN_HANDOFF_REPLIES.fetch(language))
     end
     return result('safe_fallback', 'unsafe_prompt', language, fallback_reply(language)) if LegacyReply::INJECTION.match?(text)

@@ -27,7 +27,7 @@
     "busy": "Another test message is already running in this chat. Wait for it to finish, then send again.",
     "separator": "·",
     "paused": "Checking paused. Resume to check for a reply without sending again.",
-    "resume": "Resume checking",
+    "resume": "Resume assistant",
     "cancel": "Cancel request",
     "cancelling": "Cancelling…",
     "cancelFailed": "Cancellation could not be confirmed. Try again.",
@@ -44,6 +44,7 @@
     "reference": "Catalogue photo",
     "choose": "Ask about this product",
     "askPrice": "What is the price of {product}?",
-    "price": "৳{amount}"
+    "price": "৳{amount}",
+    "resumeFailed": "Could not resume this conversation."
   }
 }

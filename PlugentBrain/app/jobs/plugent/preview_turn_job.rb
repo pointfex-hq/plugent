@@ -34,7 +34,10 @@ class Plugent::PreviewTurnJob < ApplicationJob
       photo: photo, conversation: conversation
     )
     final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)
-    complete_turn(store, turn_id, row, final_payload, proposal)
+    accepted = complete_turn(store, turn_id, row, final_payload, proposal)
+    return unless accepted
+
+    Plugent::KnowledgeGapCapture.record(account_id: account_id, actor: actor, message: row[:text], reason: final_payload[:reason_code])
   end
 
   def complete_turn(store, turn_id, row, payload, proposal)

@@ -55,7 +55,7 @@ module Plugent::Assistant::PreviewTurnScripts
       redis.call('EXPIRE', KEYS[2], tonumber(ARGV[7]))
     end
     if ARGV[8] ~= '' then
-      redis.call('HSET', KEYS[4], 'reason', ARGV[8], 'disclosed', 'yes')
+      redis.call('HSET', KEYS[4], 'reason', ARGV[8], 'disclosed', 'yes', 'handoff_turn_id', turn.turn_id)
       redis.call('EXPIRE', KEYS[4], ARGV[9])
     end
     redis.call('SET', KEYS[3], cjson.encode({ version = cur + 1, state = next_state }), 'EX', tonumber(ARGV[7]))

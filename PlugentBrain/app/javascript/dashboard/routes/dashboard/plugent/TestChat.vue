@@ -22,6 +22,14 @@ const path = 'test_chat/turns';
 const text = ref('');
 const turns = ref([]);
 const pending = ref(false);
+const resumedHandoff = ref(null);
+const resuming = ref(false);
+const resumableHandoff = computed(() => {
+  const handoff = turns.value.findLast(
+    turn => turn.outcome === 'would_handoff'
+  );
+  return handoff?.turn_id === resumedHandoff.value ? null : handoff;
+});
 const error = ref('');
 const settingsError = ref('');
 const settingsLoaded = ref(false);
@@ -49,7 +57,30 @@ let generation = 0;
 let settingsScope = 0;
 let controller;
 
+async function resumeAssistant() {
+  const id = resumableHandoff.value?.turn_id;
+  if (!id || !session || resuming.value || pending.value) return;
+
+  const version = generation;
+  resuming.value = true;
+  error.value = '';
+  try {
+    await createWorkspaceRecord(accountId.value, 'test_chat/resume', {
+      preview_session_id: session,
+      handoff_turn_id: id,
+    });
+    if (version === generation) resumedHandoff.value = id;
+  } catch {
+    if (version === generation)
+      error.value = t('PLUGENT_TEST_CHAT.resumeFailed');
+  } finally {
+    if (version === generation) resuming.value = false;
+  }
+}
+
 function reset() {
+  resumedHandoff.value = null;
+  resuming.value = false;
   if (activeRequest.value && !cancelling.value) {
     const { shop, id } = activeRequest.value;
     deleteWorkspaceRecord(shop, `${path}/${id}`).catch(() => {});
@@ -384,6 +415,15 @@ function send() {
       </header>
       <p v-if="!isAdmin" role="status">{{ t('PLUGENT_TEST_CHAT.owner') }}</p>
       <template v-else>
+        <Button
+          v-if="resumableHandoff && canPreview"
+          type="button"
+          variant="outline"
+          color="slate"
+          :label="t('PLUGENT_TEST_CHAT.resume')"
+          :disabled="pending || resuming"
+          @click="resumeAssistant"
+        />
         <aside
           v-if="usage"
           class="grid gap-2 rounded-xl border border-n-weak bg-n-alpha-1 p-4 text-xs leading-5 text-n-slate-11 sm:grid-cols-2"

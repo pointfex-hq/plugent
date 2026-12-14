@@ -1,6 +1,10 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
-import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
+import {
+  createWorkspaceRecord,
+  deleteWorkspaceRecord,
+  getWorkspace,
+} from './workspaceApi';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { usePlugentLocale } from './usePlugentLocale';
 import { workspaceFieldClass } from './workspaceStyles';
@@ -24,6 +28,8 @@ const catalogue = ref({});
 const suggesting = ref(false);
 const usedManualFallback = ref(false);
 const suggestionError = ref('');
+const gaps = ref([]);
+const gapError = ref('');
 const decisions = {
   publish: 'PLUGENT_SETUP.reviewPublish',
   private: 'PLUGENT_SETUP.reviewSavePrivate',
@@ -34,6 +40,8 @@ let generation = 0;
 function resetReview() {
   generation += 1;
   pasted.value = '';
+  gaps.value = [];
+  gapError.value = '';
   proposals.value = [];
   catalogue.value = {};
   suggesting.value = false;
@@ -45,6 +53,39 @@ watch(() => props.accountId, resetReview, { flush: 'sync' });
 onBeforeUnmount(() => {
   generation += 1;
 });
+
+function gapLabel(topic) {
+  return {
+    warranty: t('PLUGENT_SETUP.gapTopics.warranty'),
+    allergens: t('PLUGENT_SETUP.gapTopics.allergens'),
+    delivery_eta: t('PLUGENT_SETUP.gapTopics.delivery_eta'),
+    return_policy: t('PLUGENT_SETUP.gapTopics.return_policy'),
+  }[topic];
+}
+
+async function loadGaps() {
+  const account = props.accountId;
+  gapError.value = '';
+  try {
+    const { data } = await getWorkspace(account, 'knowledge/gaps');
+    if (props.accountId === account) gaps.value = data.data;
+  } catch {
+    if (props.accountId === account)
+      gapError.value = t('PLUGENT_SETUP.requestFailed');
+  }
+}
+
+async function dismissGap(id) {
+  const account = props.accountId;
+  try {
+    await deleteWorkspaceRecord(account, `knowledge/gaps/${id}`);
+    if (props.accountId === account)
+      gaps.value = gaps.value.filter(gap => gap.id !== id);
+  } catch {
+    if (props.accountId === account)
+      gapError.value = t('PLUGENT_SETUP.requestFailed');
+  }
+}
 
 async function checkCatalogue(id) {
   if (!id) return;
@@ -375,5 +416,29 @@ function saveReviewed(row) {
         </div>
       </div>
     </form>
+  </section>
+  <section class="space-y-2">
+    <Button
+      type="button"
+      variant="outline"
+      :label="t('PLUGENT_SETUP.knowledgeGaps')"
+      @click="loadGaps"
+    />
+    <p v-if="gapError" role="alert">{{ gapError }}</p>
+    <ul v-if="gaps.length">
+      <li
+        v-for="gap in gaps"
+        :key="gap.id"
+        class="flex items-center justify-between gap-2"
+      >
+        <span>{{ gapLabel(gap.topic) }}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          :label="t('PLUGENT_SETUP.dismissGap')"
+          @click="dismissGap(gap.id)"
+        />
+      </li>
+    </ul>
   </section>
 </template>

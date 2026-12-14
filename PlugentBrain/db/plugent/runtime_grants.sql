@@ -20,3 +20,5 @@ SELECT format('GRANT UPDATE (photo_embedding, photo_embedding_version, photo_emb
 SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.llm_attempt_ledgers, plugent.llm_budget_windows, plugent.llm_platform_budgets, plugent.llm_runtime_controls, plugent.llm_control_audits TO %I', :'runtime_role') \gexec
 SELECT format('GRANT USAGE ON SEQUENCE plugent.llm_attempt_ledgers_id_seq, plugent.llm_budget_windows_id_seq, plugent.llm_platform_budgets_id_seq, plugent.llm_runtime_controls_id_seq, plugent.llm_control_audits_id_seq TO %I', :'runtime_role') \gexec
 SELECT format('GRANT EXECUTE ON FUNCTION plugent.trim_expired_imports() TO %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.knowledge_gaps TO %I', :'runtime_role') \gexec
+SELECT format('GRANT USAGE ON SEQUENCE plugent.knowledge_gaps_id_seq TO %I', :'runtime_role') \gexec
