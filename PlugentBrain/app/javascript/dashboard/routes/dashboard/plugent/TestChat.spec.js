@@ -486,3 +486,42 @@ it.each([
     expect(view.findComponent({ name: component }).exists()).toBe(false);
   }
 );
+
+it('guards duplicate submits inside one tab but does not coordinate a second mounted tab', async () => {
+  let finishTabOne;
+  createWorkspaceRecord
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        finishTabOne = resolve;
+      })
+    )
+    .mockResolvedValueOnce(completed);
+
+  const tabOne = mountTestChat();
+  const tabTwo = shallowMount(TestChat);
+  try {
+    await flushPromises();
+
+    await tabOne.get('#plugent-preview-text').setValue('SYN-101 er dam koto?');
+    await tabOne.get('form').trigger('submit');
+    await tabOne.get('form').trigger('submit');
+    expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+
+    await tabTwo.get('#plugent-preview-text').setValue('কাপড় কী?');
+    await tabTwo.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(createWorkspaceRecord).toHaveBeenCalledTimes(2);
+    const [firstPayload, secondPayload] = createWorkspaceRecord.mock.calls.map(
+      call => call[2]
+    );
+    expect(firstPayload.request_id).not.toBe(secondPayload.request_id);
+    expect(firstPayload.preview_session_id).toBeNull();
+    expect(secondPayload.preview_session_id).toBeNull();
+
+    finishTabOne(completed);
+    await flushPromises();
+  } finally {
+    tabTwo.unmount();
+  }
+});

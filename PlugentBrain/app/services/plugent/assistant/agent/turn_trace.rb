@@ -8,6 +8,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @turn_deadline = started + timeout_seconds
     @clock = clock
     @rounds = 0
+    @attempts = 0
     @tool_calls = 0
     @seen_calls = Hash.new(0)
     @events = []
@@ -50,17 +51,21 @@ class Plugent::Assistant::Agent::TurnTrace
   def record_model_round(response, round_started)
     @provider = response.provider
     @model = response.model
+    telemetry = response.telemetry.is_a?(Hash) ? response.telemetry : {}
+    @attempts += count_attempts(telemetry)
     accumulate_usage(response.usage)
     @events << {
       type: 'model_round', round: @rounds, provider: response.provider, model: response.model,
       finish_reason: response.finish_reason, tool_call_count: response.tool_calls.size,
-      duration_ms: elapsed_ms(round_started), usage: response.usage
-    }
+      duration_ms: elapsed_ms(round_started), usage: response.usage,
+      wire_bytes: telemetry[:wire_bytes], estimated_input_tokens: telemetry[:estimated_input_tokens]
+    }.compact
   end
 
   def record_tool_result(tool:, arguments:, result:, started:)
     @events << {
-      type: 'tool_call', round: @rounds, tool: tool, arguments: arguments,
+      type: 'tool_call', round: @rounds, tool: tool,
+      argument_keys: arguments.is_a?(Hash) ? arguments.keys.map(&:to_s).sort : [],
       status: result[:ok] == false ? 'error' : 'ok', error: result[:error],
       result_summary: summarize_result(result), duration_ms: elapsed_ms(started)
     }
@@ -68,15 +73,23 @@ class Plugent::Assistant::Agent::TurnTrace
 
   def record_tool_rejection(tool:, error_code:, message:, started:)
     @events << {
-      type: 'tool_call', round: @rounds, tool: tool, arguments: nil,
+      type: 'tool_call', round: @rounds, tool: tool, argument_keys: [],
       status: 'rejected', error: error_code, result_summary: message, duration_ms: elapsed_ms(started)
     }
   end
 
   def record_provider_error(error)
+    telemetry = error.telemetry.is_a?(Hash) ? error.telemetry : {}
+    classifier = Plugent::Assistant::ProviderErrorClassifier
+    @attempts += count_attempts(telemetry)
     @events << {
       type: 'provider_error', round: @rounds, error: error.message,
-      http_status: error.telemetry[:http_status]
+      http_status: telemetry[:http_status],
+      stage: classifier.allowlisted_stage(telemetry[:stage]),
+      failure_class: classifier.allowlisted_failure_class(telemetry[:failure_class]),
+      provider_error_code: classifier.allowlisted_error_code(telemetry[:provider_error_code]),
+      wire_bytes: telemetry[:wire_bytes],
+      estimated_input_tokens: telemetry[:estimated_input_tokens]
     }.compact
   end
 
@@ -93,6 +106,7 @@ class Plugent::Assistant::Agent::TurnTrace
       provider: @provider,
       model: @model,
       rounds: @rounds,
+      attempts: @attempts,
       tool_calls: @tool_calls,
       duration_ms: elapsed_ms(@started),
       reserved_micro_bdt: @reserved_micro_bdt,
@@ -102,6 +116,11 @@ class Plugent::Assistant::Agent::TurnTrace
   end
 
   private
+
+  def count_attempts(telemetry)
+    attempts = telemetry[:attempts]
+    attempts.is_a?(Array) && attempts.any? ? attempts.size : 1
+  end
 
   def accumulate_usage(usage)
     return unless usage.is_a?(Hash)

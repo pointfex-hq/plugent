@@ -21,7 +21,7 @@ module Plugent::Assistant::PreviewDiagnostics
     {
       provider: %w[groq gemini openai_compatible].include?(value[:provider]) ? value[:provider] : nil,
       model: known_model(value[:model]),
-      rounds: number(value[:rounds]), tool_calls: number(value[:tool_calls]),
+      rounds: number(value[:rounds]), attempts: number(value[:attempts]), tool_calls: number(value[:tool_calls]),
       duration_ms: number(value[:duration_ms]), reserved_micro_bdt: number(value[:reserved_micro_bdt]),
       events: events.filter_map { |entry| event(entry) }
     }
@@ -41,7 +41,23 @@ module Plugent::Assistant::PreviewDiagnostics
       type: entry[:type], round: number(entry[:round]), duration_ms: number(entry[:duration_ms]),
       tool: TOOLS.include?(entry[:tool]) ? entry[:tool] : nil,
       status: %w[ok error rejected].include?(entry[:status]) ? entry[:status] : nil
-    }.compact
+    }.merge(diagnostic_fields(entry)).compact
+  end
+
+  def diagnostic_fields(entry)
+    classifier = Plugent::Assistant::ProviderErrorClassifier
+    {
+      http_status: http_status(entry[:http_status]),
+      stage: classifier.allowlisted_stage(entry[:stage]),
+      failure_class: classifier.allowlisted_failure_class(entry[:failure_class]),
+      provider_error_code: classifier.allowlisted_error_code(entry[:provider_error_code]),
+      wire_bytes: number(entry[:wire_bytes]),
+      estimated_input_tokens: number(entry[:estimated_input_tokens])
+    }
+  end
+
+  def http_status(value)
+    value if value.is_a?(Integer) && value.between?(100, 599)
   end
 
   def number(value)

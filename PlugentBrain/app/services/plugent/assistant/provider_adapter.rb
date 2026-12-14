@@ -105,6 +105,7 @@ class Plugent::Assistant::ProviderAdapter
   def generate(facts, language, mode, deadline, trace)
     with_deadline(deadline, trace) do |remaining|
       request = build_request(facts, language, mode)
+      Plugent::Assistant::ProviderErrorClassifier.record_request_size(request, trace)
       validate_output(parse(exchange(request, remaining, trace), trace, mode), trace)
     end
   end
@@ -112,13 +113,15 @@ class Plugent::Assistant::ProviderAdapter
   def execute_completion(request, deadline, trace)
     with_deadline(deadline, trace) do |remaining|
       http_request = build_completion_request(request)
+      Plugent::Assistant::ProviderErrorClassifier.record_request_size(http_request, trace, framing: PROMPT_FRAMING_TOKENS)
+      trace[:stage] = 'budget_reserve'
       yield completion_reservation_microusd(http_request, request) if block_given?
-      data = exchange(http_request, remaining, trace)
-      parse_completion(data, trace)
+      parse_completion(exchange(http_request, remaining, trace), trace)
     end
   end
 
   def with_deadline(deadline, trace)
+    trace[:stage] = 'request_build'
     remaining = deadline - monotonic
     raise DeadlineExceeded unless remaining.positive?
 
@@ -141,15 +144,16 @@ class Plugent::Assistant::ProviderAdapter
   end
 
   def exchange(request, remaining, trace)
+    trace[:stage] = 'http_exchange'
     started = monotonic
     data = nil
     connection(remaining).request(request) do |response|
       trace[:ttfb_ms] = elapsed(started)
       trace[:http_status] = response.code.to_i
-      read_rate_headers(response, trace)
-      raise Error, 'provider_quota' if trace[:http_status] == 429
-      raise Error, 'provider_unavailable' unless response.is_a?(Net::HTTPSuccess)
+      Plugent::Assistant::ProviderErrorClassifier.read_rate_headers(response, trace)
+      raise Error, Plugent::Assistant::ProviderErrorClassifier.record_http_error(response, trace) unless response.is_a?(Net::HTTPSuccess)
 
+      trace[:stage] = 'response_parse'
       data = JSON.parse(response.body)
     end
     data
@@ -162,13 +166,6 @@ class Plugent::Assistant::ProviderAdapter
     http.read_timeout = remaining
     http.max_retries = 0
     http
-  end
-
-  def read_rate_headers(response, trace)
-    %w[retry-after x-ratelimit-limit-requests x-ratelimit-limit-tokens].each do |header|
-      value = response[header]
-      trace[header.tr('-', '_').to_sym] = value.to_i if value&.match?(/\A\d{1,10}\z/)
-    end
   end
 
   def log_trace(event, started, trace)
@@ -186,6 +183,7 @@ class Plugent::Assistant::ProviderAdapter
 
   def fail_call(reason, error, trace)
     trace[:error_class] = error.class.name
+    trace[:failure_class] ||= Plugent::Assistant::ProviderErrorClassifier.classify(reason: reason, http_status: trace[:http_status])
     raise Error.new(reason, trace), cause: nil
   end
 

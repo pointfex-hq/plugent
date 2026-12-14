@@ -61,6 +61,33 @@ RSpec.describe Plugent::Assistant::ProviderAdapter do
       expect { provider.call(**input) }.to raise_error(described_class::Error, 'invalid_output')
       expect(logs.string).not_to include('synthetic-credential-marker')
     end
+
+    it 'classifies synthetic HTTP 400 separately from 429 and maps arbitrary or echoed error bodies to unknown' do
+      marker = 'MARKER-P25A-9F7C2E'
+      bad_request = Net::HTTPBadRequest.new('1.1', '400', 'Bad Request')
+      allow(bad_request).to receive(:body).and_return(
+        JSON.generate(error: { code: 'tool_use_failed', type: 'invalid_request_error', message: "Echoed #{marker}" })
+      )
+      allow(http).to receive(:request).and_yield(bad_request)
+
+      expect { provider.call(**input) }.to raise_error(described_class::Error, 'provider_unavailable') do |error|
+        expect(error.telemetry).to include(
+          http_status: 400, stage: 'http_exchange', failure_class: 'bad_request', provider_error_code: 'tool_use_failed'
+        )
+        expect(error.telemetry.to_json).not_to include(marker)
+      end
+
+      echoed = Net::HTTPBadRequest.new('1.1', '400', 'Bad Request')
+      allow(echoed).to receive(:body).and_return(JSON.generate(error: { code: marker, message: "#{marker} #{'x' * 6000}" }))
+      allow(http).to receive(:request).and_yield(echoed)
+
+      expect { provider.call(**input) }.to raise_error(described_class::Error, 'provider_unavailable') do |error|
+        expect(error.telemetry).to include(
+          http_status: 400, stage: 'http_exchange', failure_class: 'bad_request', provider_error_code: 'unknown'
+        )
+      end
+      expect(logs.string).not_to include(marker, 'Echoed')
+    end
   end
 
   context 'with Gemini' do
