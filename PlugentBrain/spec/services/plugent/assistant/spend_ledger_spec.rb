@@ -51,13 +51,17 @@ RSpec.describe Plugent::Assistant::SpendLedger do
   end
 
   it 'reserves with the configured conversion rate and rejects invalid prices' do
-    guard = Plugent::Assistant::Agent::BudgetGuard.new(budget: Object.new, rate_limiter: nil)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+    budget = Plugent::Assistant::ReplyBudget.new(redis: redis)
+    guard = Plugent::Assistant::Agent::BudgetGuard.new(budget: budget, rate_limiter: nil)
     trace = Plugent::Assistant::Agent::TurnTrace.new(started: 0, timeout_seconds: 1, initial_model: 'fixture', clock: -> { 0 })
     with_env('PLUGENT_USD_TO_BDT_RATE' => '140.5') do
-      expect(Plugent::Assistant::ProviderPricing.usd_to_bdt_rate).to eq(BigDecimal('140.5'))
+      trace.next_round!
+      attempt = guard.reserve(context: context, microusd: 1, trace: trace, meta: { profile: profile })
+      expect(attempt.reserved_micro_bdt).to eq(141)
     end
     with_env('PLUGENT_USD_TO_BDT_RATE' => '0') do
-      expect { guard.reserve(context: nil, microusd: 1, trace: trace) }
+      expect { guard.reserve(context: context, microusd: 1, trace: trace) }
         .to raise_error(Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured')
     end
   end
