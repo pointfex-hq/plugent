@@ -6,6 +6,7 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
   let(:context) { instance_double(Plugent::AssistantContext, account_id: 17) }
   let(:message) { 'Suggest something in cotton' }
   let(:language) { 'en' }
+  let(:tone) { 'friendly' }
   let(:history) { [] }
   let(:limits) { Plugent::Assistant::Agent::Limits.from_env }
   let(:plan) { new_turn }
@@ -20,7 +21,7 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
 
   def new_turn
     messages = [Plugent::Assistant::ProviderContract.system_message('test'), *history, Plugent::Assistant::ProviderContract.user_message(message)]
-    described_class.new(context: context, language: language, messages: messages, limits: limits)
+    described_class.new(context: context, language: language, messages: messages, limits: limits, tone: tone)
   end
 
   def attach(payload = details, tool: 'get_product_details', account: 17)
@@ -99,6 +100,62 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     details[:sources].first[:revision] = 5
     attach(details)
     expect(render_raw("GROUNDED: #{quote['ref']}")).to be_nil
+  end
+
+  describe 'objections and seller tone' do
+    tones = %w[friendly professional].freeze
+    {
+      'en' => ['too expensive', 'free delivery'],
+      'banglish' => ['delivery free koren', 'free delivery'],
+      'bn' => ['দাম বেশি', 'ফ্রি ডেলিভারি']
+    }.each do |locale, (question, phrase)|
+      context "with #{locale}" do
+        let(:language) { locale }
+        let(:message) { question }
+
+        tones.each do |setting|
+          context "with #{setting} tone" do
+            let(:tone) { setting }
+
+            it 'limits promises and preserves grounded pricing', :aggregate_failures do
+              text = render_raw('OBJECTION', tools: 0)[:reply_text]
+              expect(text).to include(phrase)
+              expect(text).not_to match(/৳|[0-9]/)
+              empathy = Plugent::Assistant::Agent::ReplyRealizer::EMPATHY.fetch(locale)
+              expect(text.start_with?(empathy)).to eq(setting == 'friendly')
+
+              price = attach.find { |entry| entry['kind'] == 'price' && !entry['item_id'] }
+              result = render_raw("SUMMARY: #{price['ref']} | delivery_eta")
+              expect(result[:reply_text]).to include('৳80.00')
+              expect(result[:sources]).to include(hash_including(id: 9, revision: 4))
+            end
+          end
+        end
+      end
+    end
+
+    context 'when the buyer asks for a last price' do
+      let(:message) { 'last price?' }
+
+      it 'states the offer limitation without accepting model-supplied wording' do
+        expect(render_raw('OBJECTION', tools: 0)[:reply_text]).to include('verified offer')
+        expect(render_raw('OBJECTION: I promise a free gift today', tools: 0)).to be_nil
+      end
+    end
+
+    context 'when the buyer refuses recommendations' do
+      let(:message) { 'Suggest something under 100. No thanks, no alternatives.' }
+
+      it 'allows a grounded material fact and rejects a promotional upsell', :aggregate_failures do
+        claims = attach.index_by { |entry| entry.fetch('kind') }
+        expect(render_raw("GROUNDED: #{claims.fetch('material').fetch('ref')}")[:reply_text]).to include('Cotton')
+        alternative = Plugent::Assistant::Agent::TurnEvidence::Fact.new(
+          { 'kind' => 'recommendation' }, 'Verified alternative', []
+        )
+        allow(plan.evidence).to receive(:resolve_ref).with('alternative-ref').and_return(alternative)
+        expect(render_raw('GROUNDED: alternative-ref')).to be_nil
+      end
+    end
   end
 
   it 'requires identical typed turn, field, revision, variant and parent identity', :aggregate_failures do

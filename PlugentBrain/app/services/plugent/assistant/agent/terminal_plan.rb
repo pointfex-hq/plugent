@@ -6,6 +6,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     - Ordinary greeting, chat, or general knowledge (no shop tools needed): start with "DIRECT:" followed by your concise answer. Never mention shop delivery, returns, stock, prices, or offers in a DIRECT reply.
     - Verified seller facts, recommendations, or comparisons (after calling get_product_details, get_delivery_fee, or search_shop_knowledge; search_catalogue only finds candidates): start with "GROUNDED:" followed by 1 to 6 comma-separated exact ref values from tool results' claims arrays, in order. Never add other text, prices, or explanations. For a recorded material preference, pick material_match when offered. For a verified budget/need recommendation, pick recommendation when offered; for a multi-product comparison, pick price_comparison when offered.
     - Verified facts plus an unanswered delivery-date question: use "SUMMARY: price_or_quote_ref | delivery_eta" with one exact current price or order_quote ref. Rails writes the uncertainty. Never add prose.
+    - For an unanswered price objection, discount or free-delivery request, use exactly "OBJECTION" once verified options are exhausted. Never invent a discount.
     - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", "CLARIFY: location", "CLARIFY: preference", or "CLARIFY: budget" (use "CLARIFY: budget" when a stated budget cap is unclear or ambiguous).
     - Fact unavailable or uncertain: reply with exactly "UNAVAILABLE".
   TEXT
@@ -35,13 +36,14 @@ class Plugent::Assistant::Agent::TerminalPlan
   }.freeze
   attr_reader :evidence
 
-  def initialize(context:, language:, messages:, limits:, session_state: nil)
+  def initialize(context:, language:, messages:, limits:, **options)
     @evidence = Plugent::Assistant::Agent::TurnEvidence.new(
-      account_id: context.account_id, language: language, question: messages.last.content, session_state: session_state
+      account_id: context.account_id, language: language, question: messages.last.content, session_state: options[:session_state]
     )
     @question = messages.last.content
     @history = messages[1...-1]
     @language = language
+    @tone = options.fetch(:tone, 'friendly')
     @limit = limits.max_output_chars
   end
 
@@ -74,6 +76,8 @@ class Plugent::Assistant::Agent::TerminalPlan
       return { 'mode' => 'summary', 'refs' => [match[1]] }
     end
 
+    return { 'mode' => 'objection' } if text == 'OBJECTION'
+
     parse_directive(text)
   end
 
@@ -95,7 +99,8 @@ class Plugent::Assistant::Agent::TerminalPlan
     when 'grounded' then grounded(plan)
     when 'summary' then summary(plan)
     when 'clarify' then clarify(plan)
-    when 'unavailable' then unavailable if plan.keys == ['mode']
+    when 'objection' then objection(plan)
+    when 'unavailable' then unavailable(plan)
     end
   end
 
@@ -114,20 +119,33 @@ class Plugent::Assistant::Agent::TerminalPlan
   def summary(plan)
     return unless plan.key?('refs')
 
-    render_grounded(plan) { |facts| Plugent::Assistant::Agent::ReplyRealizer.delivery_summary(facts, @language) }
+    render_grounded(plan) { |facts| Plugent::Assistant::Agent::ReplyRealizer.delivery_summary(facts, @language, tone: @tone) }
   end
 
   def render_grounded(plan)
     return unless plan.size == 2
 
     facts = resolve_grounded_facts(plan)
-    return if facts.blank?
+    return if facts.blank? || refused_recommendation?(facts)
 
     sources = used_sources(facts)
     return if sources.count { |s| s[:kind] == 'catalogue_item' } > MAX_GROUNDED_ITEMS
 
     reply = yield facts
     payload('answer', 'agent_answer', reply).merge(sources: sources) if reply
+  end
+
+  def refused_recommendation?(facts)
+    return false unless Plugent::Assistant::Agent::ReplyRealizer.refusal?(@question)
+
+    facts.any? { |fact| fact.claim['kind'].in?(%w[recommendation material_match price_comparison]) }
+  end
+
+  def objection(plan)
+    return unless plan.keys == ['mode']
+
+    text = Plugent::Assistant::Agent::ReplyRealizer.objection(@question, @language, tone: @tone)
+    payload('answer', 'agent_answer', text) if text
   end
 
   def resolve_grounded_facts(plan)
@@ -159,7 +177,9 @@ class Plugent::Assistant::Agent::TerminalPlan
     payload('clarify', "clarify_#{plan['question']}", options.fetch({ 'en' => 0, 'banglish' => 1 }.fetch(@language, 2)))
   end
 
-  def unavailable
+  def unavailable(plan)
+    return unless plan.keys == ['mode']
+
     return clarify({ 'mode' => 'clarify', 'question' => 'budget' }) if evidence.budget_unclear?
     return clarify({ 'mode' => 'clarify', 'question' => 'policy' }) if evidence.knowledge_unclear?
 

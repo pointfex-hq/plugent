@@ -59,8 +59,10 @@ class Plugent::Assistant::Agent::Orchestrator
       limits: @limits, context: turn[:context], message: turn[:message], history: history, session_state: turn[:session_state],
       system_instructions: options[:system_instructions], language: turn[:language], persona: options[:persona]
     )
+    persona = options[:persona]
     terminal = Plugent::Assistant::Agent::TerminalPlan.new(
-      context: turn[:context], messages: messages, language: turn[:language], limits: @limits, session_state: turn[:session_state]
+      context: turn[:context], messages: messages, language: turn[:language], limits: @limits, session_state: turn[:session_state],
+      tone: persona.respond_to?(:tone) ? persona.tone : 'friendly'
     )
     run_agent_loop(turn: turn, messages: messages, terminal: terminal)
   end
