@@ -2,7 +2,7 @@
 
 class Plugent::Assistant::Agent::EvidenceRechecker
   def valid?(context:, sources:)
-    records = Array(sources).select { |source| source.is_a?(Hash) && source[:kind].present? }
+    records = normalize_sources(sources)
     return true if records.empty?
 
     context.with_read_access do |account|
@@ -12,6 +12,15 @@ class Plugent::Assistant::Agent::EvidenceRechecker
   end
 
   private
+
+  def normalize_sources(sources)
+    Array(sources).filter_map do |source|
+      next unless source.is_a?(Hash)
+
+      symbolized = source.symbolize_keys
+      symbolized if symbolized[:kind].present?
+    end
+  end
 
   def valid_group?(account_id, kind, entries)
     case kind
