@@ -37,7 +37,7 @@ RSpec.describe Plugent::PreviewTurnJob do
                  state: { 'language' => 'en', 'policy_revision' => 3 } }
     allow(runtime).to receive(:call).with(
       context: context, session_key: "preview:#{session_key}", message: 'Show cotton panjabi',
-      persist: false, policy_revision: 3
+      persist: false, policy_revision: 3, turn_id: turn_id
     ).and_return(
       outcome: 'answer', reason_code: 'agent_answer', language: 'en',
       reply_text: 'We have Black Cotton Panjabi for ৳1850.',

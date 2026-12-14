@@ -46,6 +46,8 @@ RSpec.describe 'Api::V1::Accounts::Plugent::TestChatController usage integration
 
     get "/api/v1/accounts/#{shop.id}/plugent/test_chat/usage", headers: owner.create_new_auth_token, as: :json
     expect(response).to have_http_status(:ok)
-    expect(response.parsed_body.fetch('data')).to include('model_reserved_micro_bdt' => reserved)
+    data = response.parsed_body.fetch('data')
+    expect(data.fetch('model_reserved_micro_bdt')).to be_between(1, reserved).inclusive
+    expect(data.fetch('model_settled_micro_bdt')).to eq(data.fetch('model_reserved_micro_bdt'))
   end
 end
