@@ -1,12 +1,15 @@
 # Open issues
 
-The [v4 plan](../../plan/phase-2-improvements/README.md) defines the next proposed tracking issue. The first review is after PR A.
+The [v4 plan](../../plan/phase-2-improvements/README.md) defines scope and the two trackers below record assignments. The first review is after PR A.
 
 [Current project status](STATUS.md) · [Proposed remaining work](../../plan/phase-2-remaining.md) · [Live GitHub issues](https://github.com/pointfex-hq/plugent/issues)
 
 ## Next tickets in dependency order
 
-Snapshot after PR #59 on 14 December 2026. Confirm issue state and assignee before starting. The proposed 2.5–2.7 work has no assigned ticket numbers here.
+Confirm current issue state before starting. Phase 2.7 ownership remains open.
+
+- [#61](https://github.com/pointfex-hq/plugent/issues/61) · Phase 2.5 · @scoobydoosifat · #62–#68. Review diagnostics first.
+- [#69](https://github.com/pointfex-hq/plugent/issues/69) · Phase 2.6 · @Celestial-Pramit · #70–#79. Blocked by #61. See the [delivery order](../../plan/phase-2-improvements/2.6-conversational-intelligence.md).
 
 | Issue | Outstanding evidence or decision |
 | --- | --- |
