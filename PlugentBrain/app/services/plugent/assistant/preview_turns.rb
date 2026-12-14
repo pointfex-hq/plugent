@@ -47,7 +47,8 @@ class Plugent::Assistant::PreviewTurns
 
   def complete(id, row, result, status: 'completed')
     payload = row.except(:text, :photo, :minimum_ttl, :claim_token).merge(result, status: status)
-    @redis.eval(Scripts::COMPLETE, keys: [key(id)], argv: [JSON.generate(payload), row[:claim_token].to_s])
+    keys = [key(id), row[:session_key] ? active_key(row[:session_key]) : '']
+    @redis.eval(Scripts::COMPLETE, keys: keys, argv: [JSON.generate(payload), row[:claim_token].to_s])
   end
 
   def complete_with_memory(id, row, result, memory:, memory_proposal:)
@@ -56,21 +57,28 @@ class Plugent::Assistant::PreviewTurns
     session_key = "preview:#{row.fetch(:session_key)}"
     payload = row.except(:text, :photo, :minimum_ttl, :claim_token).merge(result, status: 'completed')
     argv = [JSON.generate(payload)] + memory.commit_argv(memory_proposal, expected_version: memory_proposal[:expected_version])
-    keys = [key(id), memory.history_key(@account_id, session_key), memory.context_key(@account_id, session_key)]
-    keys << Plugent::Assistant::ConversationState.redis_key(@account_id, session_key)
     argv << (result[:outcome] == 'would_handoff' ? result.fetch(:reason_code) : '') << Plugent::Assistant::ConversationState::CONTEXT_TTL
     argv << row[:claim_token].to_s
-    outcome = @redis.eval(Scripts::COMPLETE_AND_COMMIT, keys: keys, argv: argv)
+    outcome = @redis.eval(Scripts::COMPLETE_AND_COMMIT, keys: memory_commit_keys(id, row, memory, session_key), argv: argv)
     return complete(id, row, stale_turn_payload(result)) if outcome == 'stale_context'
 
     outcome == 'committed'
   end
 
+  def memory_commit_keys(id, row, memory, session_key)
+    [
+      key(id), memory.history_key(@account_id, session_key), memory.context_key(@account_id, session_key),
+      Plugent::Assistant::ConversationState.redis_key(@account_id, session_key), active_key(row.fetch(:session_key))
+    ]
+  end
+
   def cancel(id)
-    raw = @redis.eval(Scripts::CANCEL, keys: [key(valid_id(id, 'turn_id'))], argv: [PHOTO_TTL.to_i])
+    turn_id = valid_id(id, 'turn_id')
+    raw = @redis.eval(Scripts::CANCEL, keys: [key(turn_id)], argv: [PHOTO_TTL.to_i])
     return unless raw
 
     row = JSON.parse(raw, symbolize_names: true)
+    @redis.eval(Scripts::RELEASE_LOCK_FOR_TURN, keys: [active_key(row[:session_key])], argv: [turn_id]) if row[:session_key]
     @photos.delete(photo_key(row)) if row[:photo] == true
   end
 
@@ -90,8 +98,16 @@ class Plugent::Assistant::PreviewTurns
       @photos.set(photo_key(row), text, photo, PHOTO_TTL)
     end
     id = row.fetch(:turn_id)
-    inserted = @redis.set(key(id), JSON.generate(row), nx: true, ex: ttl.to_i)
-    return read(id) if inserted || !photo
+    outcome = @redis.eval(
+      Scripts::INSERT_WITH_LOCK,
+      keys: [key(id), active_key(row.fetch(:session_key))],
+      argv: [JSON.generate(row), ttl.to_i, id, key_prefix, Scripts::ACTIVE_LOCK_TTL]
+    )
+    if outcome == 'busy'
+      @photos.delete(photo_key(row)) if photo
+      raise Plugent::RequestError.new(:conflict, 'preview_turn_busy', ['preview_session_id'])
+    end
+    return read(id) if outcome == 'inserted' || !photo
 
     read_photo_replay(row)
   end
@@ -156,7 +172,15 @@ class Plugent::Assistant::PreviewTurns
     "#{key(row.fetch(:turn_id))}:payload:#{row.fetch(:digest)}"
   end
 
+  def key_prefix
+    "plugent:test_chat:#{@account_id}:#{@actor_id}:"
+  end
+
+  def active_key(session_key)
+    "plugent:test_chat:active:#{@account_id}:#{@actor_id}:#{Digest::SHA256.hexdigest(session_key.to_s)}"
+  end
+
   def key(id)
-    "plugent:test_chat:#{@account_id}:#{@actor_id}:#{id}"
+    "#{key_prefix}#{id}"
   end
 end

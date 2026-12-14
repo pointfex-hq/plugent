@@ -166,9 +166,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       expect(real_memory.read(account_id: account_id, session_key: "preview:#{sid}")).to be_empty
 
       real_store.create(request_id: t2, preview_session_id: token, text: 'White one', policy_revision: 1)
-      real_store.create(request_id: t3, preview_session_id: token, text: 'Late black', policy_revision: 1)
       c2 = real_store.claim(t2)
-      c3 = real_store.claim(t3)
       prop2 = { expected_version: 0, user_message: 'White one', assistant_message: 'White Panjabi — ৳1800.00',
                 state: { 'selected_item' => { 'id' => 2, 'name' => 'White Panjabi' }, 'language' => 'en', 'policy_revision' => 1 } }
       expect(real_store.complete_with_memory(t2, c2, { outcome: 'answer', reply_text: 'White Panjabi — ৳1800.00' },
@@ -176,6 +174,8 @@ RSpec.describe Plugent::PreviewTurnJob do
       expect(real_store.complete_with_memory(t2, c2, { outcome: 'answer', reply_text: 'Duplicate' },
                                              memory: real_memory, memory_proposal: prop2)).to be(false)
 
+      real_store.create(request_id: t3, preview_session_id: token, text: 'Late black', policy_revision: 1)
+      c3 = real_store.claim(t3)
       prop3 = { expected_version: 0, user_message: 'Late black', assistant_message: 'Black Panjabi',
                 state: { 'selected_item' => { 'id' => 1, 'name' => 'Black Panjabi' }, 'language' => 'en', 'policy_revision' => 1 } }
       real_store.complete_with_memory(t3, c3, { outcome: 'answer', reply_text: 'Black Panjabi' },
