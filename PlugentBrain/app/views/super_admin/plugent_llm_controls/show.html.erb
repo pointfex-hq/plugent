@@ -1,0 +1,100 @@
+<section class="main-content__body">
+  <header class="mb-6">
+    <h1 class="text-xl font-semibold">Plugent LLM Runtime Controls</h1>
+    <p class="text-sm">Approved read-only server profiles. No API keys or endpoints are editable here.</p>
+  </header>
+
+  <div class="mb-6 p-4 border rounded" data-testid="active-control-summary">
+    <p><strong>Active profile:</strong> <%= @control.active_profile_key || 'none (env default)' %></p>
+    <p><strong>Previous profile:</strong> <%= @control.previous_profile_key || 'none' %></p>
+    <p><strong>Generation:</strong> <%= @control.generation %></p>
+    <p><strong>Status:</strong> <%= @control.paused? ? 'Paused' : (@control.draining? ? 'Draining' : 'Active') %></p>
+    <p><strong>Lock version:</strong> <%= @control.lock_version %></p>
+
+    <div class="mt-4 flex gap-3">
+      <% if @control.paused? %>
+        <%= form_with url: resume_super_admin_plugent_llm_controls_path, method: :post, local: true do %>
+          <%= hidden_field_tag :lock_version, @control.lock_version %>
+          <%= submit_tag 'Resume Runtime' %>
+        <% end %>
+      <% else %>
+        <%= form_with url: pause_super_admin_plugent_llm_controls_path, method: :post, local: true do %>
+          <%= hidden_field_tag :lock_version, @control.lock_version %>
+          <%= submit_tag 'Emergency Pause' %>
+        <% end %>
+      <% end %>
+
+      <% if @control.previous_profile_key.present? %>
+        <%= form_with url: restore_super_admin_plugent_llm_controls_path, method: :post, local: true do %>
+          <%= hidden_field_tag :lock_version, @control.lock_version %>
+          <%= submit_tag 'Restore Previous Profile' %>
+        <% end %>
+      <% end %>
+    </div>
+  </div>
+
+  <h2 class="text-lg font-medium mb-3">Approved Profiles</h2>
+  <table class="w-full mb-6 border">
+    <thead>
+      <tr>
+        <th>Key</th>
+        <th>Provider</th>
+        <th>Model</th>
+        <th>Scope</th>
+        <th>Revision</th>
+        <th>Limits</th>
+        <th>Verified</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @profiles.each do |profile| %>
+        <% verified = @control.verified_fingerprints.dig(profile.key, 'fingerprint') == profile.fingerprint %>
+        <tr>
+          <td><%= profile.key %></td>
+          <td><%= profile.provider %></td>
+          <td><%= profile.model %></td>
+          <td><%= profile.data_scope %></td>
+          <td><%= profile.revision %></td>
+          <td>max_tokens=<%= profile.max_output_tokens %>, timeout=<%= profile.timeout_seconds %>s</td>
+          <td><%= verified ? 'Verified' : 'Unverified' %></td>
+          <td>
+            <%= form_with url: activate_super_admin_plugent_llm_controls_path, method: :post, local: true do %>
+              <%= hidden_field_tag :profile_key, profile.key %>
+              <%= hidden_field_tag :lock_version, @control.lock_version %>
+              <%= submit_tag 'Activate' %>
+            <% end %>
+          </td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+
+  <h2 class="text-lg font-medium mb-3">Recent Control Audits</h2>
+  <table class="w-full border">
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>Actor</th>
+        <th>Action</th>
+        <th>From</th>
+        <th>To</th>
+        <th>Generation</th>
+        <th>Outcome</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @audits.each do |audit| %>
+        <tr>
+          <td><%= audit.created_at.iso8601 %></td>
+          <td><%= audit.actor_id %></td>
+          <td><%= audit.action %></td>
+          <td><%= audit.from_profile_key %></td>
+          <td><%= audit.to_profile_key %></td>
+          <td><%= audit.generation %></td>
+          <td><%= audit.outcome %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</section>

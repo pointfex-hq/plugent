@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_14_190613) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_14_202000) do
   create_schema "plugent"
 
   # These extensions should be enabled to support this database
@@ -1931,6 +1931,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_14_190613) do
   PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)
   require_relative 'plugent/llm_spend_schema_v1'
   PlugentLlmSpendSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/llm_controls_schema_v1'
+  PlugentLlmControlsSchemaV1.install(connection, force: :cascade)
   require_relative 'plugent/import_retention_v1'
   PlugentImportRetentionV1.install(connection)
   require_relative 'plugent/catalogue_photo_schema_v1'

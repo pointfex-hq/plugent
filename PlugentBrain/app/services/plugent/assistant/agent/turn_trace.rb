@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::Agent::TurnTrace
-  attr_reader :started, :turn_deadline, :rounds, :tool_calls, :sources, :turn_id, :claim_token
+  attr_reader :started, :turn_deadline, :rounds, :tool_calls, :sources, :turn_id, :claim_token, :expected_generation
 
   def initialize(started:, timeout_seconds:, initial_model:, clock:, **options)
     @started = started
@@ -9,6 +9,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @clock = clock
     @turn_id = options[:turn_id].presence || SecureRandom.uuid
     @claim_token = options[:claim_token].presence
+    @expected_generation = options[:expected_generation]
     @rounds = 0
     @attempts = 0
     @tool_calls = 0

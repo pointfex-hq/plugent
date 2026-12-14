@@ -31,7 +31,7 @@ class Plugent::Assistant::ProviderRateLimiter
   end
 
   def paused?
-    ENV['PLUGENT_LLM_PAUSED'].to_s.strip.casecmp('true').zero?
+    ENV['PLUGENT_LLM_PAUSED'].to_s.strip.casecmp('true').zero? || Plugent::Assistant::LlmControlStore.new.paused?
   end
 
   def admit!(account_id:, credential_alias:, estimated_tokens:)
