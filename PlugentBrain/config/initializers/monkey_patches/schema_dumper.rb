@@ -28,7 +28,8 @@ module ActiveRecord
             ['plugent.catalogue_items', 'catalogue_schema_v1', 'PlugentCatalogueSchemaV1'],
             ['plugent.setup_profiles', 'setup_schema_v1', 'PlugentSetupSchemaV1'],
             ['plugent.import_previews', 'import_schema_v1', 'PlugentImportSchemaV1'],
-            ['plugent.catalogue_images', 'catalogue_details_schema_v1', 'PlugentCatalogueDetailsSchemaV1']
+            ['plugent.catalogue_images', 'catalogue_details_schema_v1', 'PlugentCatalogueDetailsSchemaV1'],
+            ['plugent.llm_attempt_ledgers', 'llm_spend_schema_v1', 'PlugentLlmSpendSchemaV1']
           ].each do |table, file, constant|
             emit_plugent_helper(stream, file, constant, force: true) if @connection.data_source_exists?(table)
           end
