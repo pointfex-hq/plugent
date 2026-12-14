@@ -15,8 +15,9 @@ class Plugent::Assistant::ProviderRouter
     new(providers: Plugent::Assistant::ProviderConfig.providers_from_env(primary_default: 'groq', allow_generic_env: true))
   end
 
-  def initialize(providers:, circuit: CIRCUIT, clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
-    @providers = providers.select(&:configured?).first(2)
+  def initialize(providers:, circuit: CIRCUIT, clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }, allow_fallback: true)
+    @allow_fallback = allow_fallback == true
+    @providers = providers.select(&:configured?).first(@allow_fallback ? 2 : 1)
     @circuit = circuit
     @clock = clock
   end
@@ -99,7 +100,7 @@ class Plugent::Assistant::ProviderRouter
   end
 
   def fast_rejection?(error, started)
-    FAILOVER_STATUSES.include?(error.telemetry[:http_status]) && (@clock.call - started) <= FAST_REJECTION_SECONDS
+    @allow_fallback && FAILOVER_STATUSES.include?(error.telemetry[:http_status]) && (@clock.call - started) <= FAST_REJECTION_SECONDS
   end
 
   def attempt_if_available(provider, **)

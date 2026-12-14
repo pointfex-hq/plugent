@@ -11,6 +11,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON plugent.catalogue_variants TO gate1_runt
 GRANT USAGE ON SEQUENCE plugent.catalogue_variants_id_seq TO gate1_runtime;
 GRANT SELECT, INSERT, DELETE ON plugent.catalogue_images TO gate1_runtime;
 GRANT UPDATE (photo_embedding, photo_embedding_version, photo_embedding_digest, updated_at) ON plugent.catalogue_images TO gate1_runtime;
+GRANT SELECT, INSERT, UPDATE ON plugent.llm_attempt_ledgers, plugent.llm_budget_windows, plugent.llm_platform_budgets TO gate1_runtime;
+GRANT USAGE ON SEQUENCE plugent.llm_attempt_ledgers_id_seq, plugent.llm_budget_windows_id_seq, plugent.llm_platform_budgets_id_seq TO gate1_runtime;
 GRANT EXECUTE ON FUNCTION plugent.trim_expired_imports() TO gate1_runtime;
 \else
 \echo This script is for the isolated Phase 1 database.

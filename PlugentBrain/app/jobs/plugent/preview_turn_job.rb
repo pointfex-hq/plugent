@@ -63,25 +63,22 @@ class Plugent::PreviewTurnJob < ApplicationJob
       return [result, proposal]
     end
 
-    run_agent_turn(
-      account_id: account_id, actor: actor, text: row.fetch(:text),
-      conversation: conversation, expected_revision: row[:policy_revision]
-    )
+    run_agent_turn(account_id: account_id, actor: actor, row: row, conversation: conversation)
   end
 
-  def run_agent_turn(account_id:, actor:, text:, conversation:, expected_revision:)
+  def run_agent_turn(account_id:, actor:, row:, conversation:)
     state = Plugent::Assistant::ConversationState.new
     waiting_reason = state.waiting_reason(account_id, conversation)
     return [waiting_payload(waiting_reason), nil] if waiting_reason
 
     budget = Plugent::Assistant::ReplyBudget.new
     rate_limit = budget.rate(account_id, "preview-owner:#{actor.id}")
-    return [rate_limited_payload(rate_limit, text), nil] if rate_limit
+    return [rate_limited_payload(rate_limit, row.fetch(:text)), nil] if rate_limit
 
     context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
     result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(
-      context: context, session_key: conversation, message: text,
-      persist: false, policy_revision: expected_revision
+      context: context, session_key: conversation, message: row.fetch(:text),
+      persist: false, policy_revision: row[:policy_revision], turn_id: row[:turn_id]
     )
     [format_agent_payload(result), result[:memory_proposal]]
   end

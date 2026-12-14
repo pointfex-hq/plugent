@@ -20,7 +20,7 @@ class Plugent::Assistant::ProviderAdapter
     end
   end
 
-  attr_reader :model, :timeout_seconds, :max_output_tokens
+  attr_reader :model, :timeout_seconds, :max_output_tokens, :profile_key, :profile_fingerprint, :profile_rates
 
   def initialize(key:, model:, logger: Rails.logger, **options)
     @key = key.to_s.strip.presence
@@ -32,6 +32,9 @@ class Plugent::Assistant::ProviderAdapter
     @supports_tools = options.fetch(:supports_tools, true) == true
     @require_key = options.fetch(:require_key, true)
     @allow_generic_rates = options.fetch(:allow_generic_rates, false)
+    @profile_rates = options[:profile_rates]
+    @profile_key = options[:profile_key]
+    @profile_fingerprint = options[:profile_fingerprint]
   end
 
   def configured?
@@ -42,12 +45,16 @@ class Plugent::Assistant::ProviderAdapter
     @supports_tools
   end
 
+  def allow_generic_rates?
+    @allow_generic_rates
+  end
+
   def provider_name
     self.class::NAME
   end
 
   def rates
-    self.class::RATES[model]
+    @profile_rates || self.class::RATES[model]
   end
 
   def call(facts:, language:, mode: :wording, deadline: nil)
@@ -115,7 +122,10 @@ class Plugent::Assistant::ProviderAdapter
       http_request = build_completion_request(request)
       Plugent::Assistant::ProviderErrorClassifier.record_request_size(http_request, trace, framing: PROMPT_FRAMING_TOKENS)
       trace[:stage] = 'budget_reserve'
-      yield completion_reservation_microusd(http_request, request) if block_given?
+      if block_given?
+        microusd = Plugent::Assistant::ProviderPricing.reservation_microusd(self, http_request, request)
+        yield(microusd, attempt_meta(http_request))
+      end
       parse_completion(exchange(http_request, remaining, trace), trace)
     end
   end
@@ -191,32 +201,8 @@ class Plugent::Assistant::ProviderAdapter
     value if value.is_a?(Integer) && value >= 0
   end
 
-  def completion_reservation_microusd(http_request, request)
-    input_rate, output_rate = completion_rates
-    # Reserve one token per wire byte plus template framing. This includes tool
-    # schemas, arguments and results and avoids a tokenizer-specific bytes/token ratio.
-    input_tokens = http_request.body.bytesize + PROMPT_FRAMING_TOKENS
-    (input_rate * input_tokens) + (output_rate * (request.max_output_tokens || max_output_tokens))
-  end
-
-  def completion_rates
-    configured_rates("PLUGENT_#{provider_name.upcase}") ||
-      (@allow_generic_rates && configured_rates('PLUGENT_LLM')) || rates ||
-      raise(Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured')
-  end
-
-  def configured_rates(prefix)
-    raw = ENV.values_at("#{prefix}_INPUT_RATE_USD_PER_M", "#{prefix}_OUTPUT_RATE_USD_PER_M").map(&:presence)
-    return if raw.none?
-    raise Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured' unless ENV["#{prefix}_RATES_MODEL"] == model
-
-    raw.map { |rate| parse_rate(rate) }
-  end
-
-  def parse_rate(raw)
-    rate = BigDecimal(raw.to_s, exception: false)
-    return rate if rate&.finite? && rate >= 0
-
-    raise Plugent::Assistant::ReplyBudget::Rejected, 'provider_pricing_unconfigured'
+  def attempt_meta(http_request)
+    { provider: provider_name, model: model, rates: Plugent::Assistant::ProviderPricing.resolve_rates(self),
+      profile_key: profile_key, profile_fingerprint: profile_fingerprint, wire_bytes: http_request.body.bytesize }
   end
 end

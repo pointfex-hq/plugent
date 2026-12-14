@@ -1,0 +1,120 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe Plugent::Assistant::LlmProfileRegistry do
+  let(:request) do
+    Plugent::Assistant::ProviderContract.request(
+      messages: [Plugent::Assistant::ProviderContract.user_message('Price of PNJ-101?')],
+      tools: [Plugent::Assistant::ProviderContract::ToolDefinition.new(
+        name: 'get_product_details', description: 'Lookup',
+        parameters: { type: 'object', properties: {}, additionalProperties: false }
+      )]
+    )
+  end
+
+  def with_env(overrides)
+    previous = overrides.keys.index_with { |k| ENV.fetch(k, nil) }
+    overrides.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
+    yield
+  ensure
+    previous.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
+  end
+
+  it 'fixture-tests Groq, Gemini, and OpenAI-compatible profiles through single-route routers without legacy fallback' do
+    env = {
+      'SYN_GROQ_KEY' => 'synthetic-groq-secret',
+      'SYN_GEMINI_KEY' => 'synthetic-gemini-secret',
+      'SYN_COMPAT_KEY' => 'synthetic-compat-secret',
+      'PLUGENT_APPROVED_LLM_HOSTS' => 'compat.plugent.test'
+    }
+    profiles = [
+      Plugent::Assistant::LlmProfile.new(
+        key: 'groq-eco', provider: 'groq', model: 'openai/gpt-oss-20b',
+        base_url: 'https://api.groq.com/openai/v1', credential_alias: 'SYN_GROQ_KEY',
+        input_rate_usd_per_m: '0.075', output_rate_usd_per_m: '0.30'
+      ),
+      Plugent::Assistant::LlmProfile.new(
+        key: 'gemini-bal', provider: 'gemini', model: 'gemini-2.5-flash-lite',
+        base_url: 'https://generativelanguage.googleapis.com/v1beta', credential_alias: 'SYN_GEMINI_KEY',
+        input_rate_usd_per_m: '0.10', output_rate_usd_per_m: '0.40'
+      ),
+      Plugent::Assistant::LlmProfile.new(
+        key: 'compat-local', provider: 'openai_compatible', model: 'qwen-test',
+        base_url: 'https://compat.plugent.test/v1', credential_alias: 'SYN_COMPAT_KEY',
+        input_rate_usd_per_m: '0.05', output_rate_usd_per_m: '0.15'
+      )
+    ]
+
+    with_env(env) do
+      registry = described_class.new(profiles: profiles)
+      stub_request(:post, 'https://api.groq.com/openai/v1/chat/completions').to_return(
+        body: { choices: [{ finish_reason: 'stop', message: { content: 'Groq OK' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }.to_json
+      )
+      stub_request(:post, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent').to_return(
+        body: {
+          candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'Gemini OK' }] } }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 }
+        }.to_json
+      )
+      stub_request(:post, 'https://compat.plugent.test/v1/chat/completions').to_return(
+        body: { choices: [{ finish_reason: 'stop', message: { content: 'Compat OK' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }.to_json
+      )
+
+      %w[groq-eco gemini-bal compat-local].each do |key|
+        profile = registry.fetch(key)
+        expect(profile.to_public_h.to_s).not_to include('synthetic-')
+        router = registry.build_router(profile, circuit: Plugent::Assistant::ProviderCircuit.new)
+        response = router.complete(request)
+        expect(response.content).to include('OK')
+      end
+    end
+  end
+
+  it 'rejects unapproved destinations, unsupported tool capability, unpriced models, and live data on fictional_only profiles' do
+    with_env('SYN_KEY' => 'synthetic-secret', 'PLUGENT_APPROVED_LLM_HOSTS' => '') do
+      registry = described_class.new(profiles: [])
+      bad_host = Plugent::Assistant::LlmProfile.new(
+        key: 'bad-host', provider: 'openai_compatible', model: 'm1',
+        base_url: 'https://unapproved.example.com/v1', credential_alias: 'SYN_KEY',
+        input_rate_usd_per_m: '0.1', output_rate_usd_per_m: '0.2'
+      )
+      no_tools = Plugent::Assistant::LlmProfile.new(
+        key: 'no-tools', provider: 'groq', model: 'openai/gpt-oss-20b',
+        base_url: 'https://api.groq.com/openai/v1', credential_alias: 'SYN_KEY',
+        supports_tools: false, input_rate_usd_per_m: '0.1', output_rate_usd_per_m: '0.2'
+      )
+      unpriced = Plugent::Assistant::LlmProfile.new(
+        key: 'unpriced', provider: 'groq', model: 'openai/gpt-oss-20b',
+        base_url: 'https://api.groq.com/openai/v1', credential_alias: 'SYN_KEY'
+      )
+      fictional = Plugent::Assistant::LlmProfile.new(
+        key: 'fictional', provider: 'groq', model: 'openai/gpt-oss-20b',
+        base_url: 'https://api.groq.com/openai/v1', credential_alias: 'SYN_KEY',
+        data_scope: 'fictional_only', input_rate_usd_per_m: '0.1', output_rate_usd_per_m: '0.2'
+      )
+
+      expect { registry.build_router(bad_host) }.to raise_error(Plugent::Assistant::LlmProfile::EligibilityError, 'unapproved_destination')
+      expect { registry.build_router(no_tools, require_tools: true) }
+        .to raise_error(Plugent::Assistant::LlmProfile::EligibilityError, 'provider_capability_unsupported')
+      expect { registry.build_router(unpriced) }.to raise_error(Plugent::Assistant::LlmProfile::EligibilityError, 'provider_pricing_unconfigured')
+      expect { registry.build_router(fictional, data_class: 'live_buyer') }
+        .to raise_error(Plugent::Assistant::LlmProfile::EligibilityError, 'data_scope_denied')
+    end
+  end
+
+  it 'disables fallback routing when allow_fallback is false even on fast 429 rejections' do
+    primary = Plugent::Assistant::Groq.new(key: 'k1', model: 'openai/gpt-oss-20b')
+    secondary = Plugent::Assistant::Gemini.new(key: 'k2', model: 'gemini-2.5-flash-lite')
+    groq_stub = stub_request(:post, 'https://api.groq.com/openai/v1/chat/completions').to_return(status: 429, body: '{}')
+    gemini_stub = stub_request(:post, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent')
+                  .to_return(body: '{}')
+
+    router = Plugent::Assistant::ProviderRouter.new(
+      providers: [primary, secondary], circuit: Plugent::Assistant::ProviderCircuit.new, allow_fallback: false
+    )
+    expect { router.complete(request) }.to raise_error(Plugent::Assistant::ProviderAdapter::Error, 'provider_quota')
+    expect(groq_stub).to have_been_requested.once
+    expect(gemini_stub).not_to have_been_requested
+  end
+end
