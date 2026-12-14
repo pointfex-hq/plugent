@@ -20,13 +20,15 @@ class Plugent::Assistant::Agent::TurnEvidence
     @recommender = Plugent::Assistant::Agent::RecommendationEvaluator.new(@question, language: @language)
     @facts = {}
     @revisions = {}
-    @policies = Set.new
+    @policies = Plugent::Assistant::Agent::KnowledgeEvidence.new
     @observed = { items: {}, variants: {}, candidates: [] }
   end
 
   def observed_records = @observed.transform_values(&:dup)
 
   def budget_unclear? = @recommender.budget_unclear?
+
+  def knowledge_unclear? = @policies.ambiguous?
 
   def attach(tool, payload, account_id:, byte_limit:)
     return payload unless authorized_payload?(payload, account_id)
@@ -46,7 +48,7 @@ class Plugent::Assistant::Agent::TurnEvidence
 
   def resolve_ref(ref)
     fact = @facts[ref] if ref.is_a?(String)
-    fact if fact && current_read?(fact) && !(fact.claim['kind'] == 'policy' && @policies.size != 1)
+    fact if fact && current_read?(fact) && !(fact.claim['kind'] == 'policy' && !@policies.admissible?(fact.claim['id']))
   end
 
   private
@@ -201,12 +203,10 @@ class Plugent::Assistant::Agent::TurnEvidence
   def resolved_zone?(data) = data[:mode] == 'flat' ? data[:zone].nil? : %w[inside_dhaka outside_dhaka].include?(data[:zone]) && data[:mode] == 'zoned'
 
   def policy_facts(payload)
-    @policies << :ambiguous if payload.dig(:data, :ambiguous)
-    Array(payload.dig(:data, :entries)).filter_map { |entry| build_policy_fact(payload, entry) }
+    @policies.observe(payload.fetch(:data)) { |entry| build_policy_fact(payload, entry) }
   end
 
   def build_policy_fact(payload, entry)
-    @policies << [entry[:id], entry[:revision]]
     return unless matching_source(payload, entry, 'faq') && entry[:body_complete] == true && entry[:body].is_a?(String) && entry[:body].present?
 
     text = [entry[:scope_label], entry[:title], entry[:body]].compact.join(' — ')
