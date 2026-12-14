@@ -6,6 +6,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
   self.use_transactional_tests = false
 
   include ActiveJob::TestHelper
+  include ActiveSupport::Testing::TimeHelpers
 
   let(:shop) { create(:account) }
   let(:owner) { create(:user, account: shop, role: :administrator) }
@@ -128,6 +129,16 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     expect(response).to have_http_status(:no_content)
     get "#{base}/knowledge/gaps", headers: owner.create_new_auth_token, as: :json
     expect(response.parsed_body.fetch('data')).to eq([])
+  end
+
+  it 'rejects a correction carrying an expired signed preview session' do
+    first = replay
+    body = { request_id: SecureRandom.uuid, preview_session_id: first.fetch('preview_session_id'), text: 'na XL',
+             replacement: { turn_id: id, previous_text: params.fetch(:text) } }
+    travel 31.minutes do
+      post path, params: body, headers: owner.create_new_auth_token, as: :json
+      expect(response).to have_http_status(:not_found)
+    end
   end
 
   it 'suppresses replay on revision change even after global re-enable', :aggregate_failures do

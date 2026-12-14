@@ -2,7 +2,7 @@
 
 require 'rails_helper'
 
-RSpec.describe 'Phase 2.5 integrated multi-profile rehearsal (#68)', type: :request do
+RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)', type: :request do
   self.use_transactional_tests = false
 
   include ActiveJob::TestHelper
@@ -50,6 +50,7 @@ RSpec.describe 'Phase 2.5 integrated multi-profile rehearsal (#68)', type: :requ
     clean_controls_and_platform
     if Account.exists?(shop.id)
       Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+        Plugent::CatalogueVariant.where(account_id: shop.id).delete_all
         Plugent::CatalogueItem.where(account_id: shop.id).delete_all
         Plugent::BusinessSetting.where(account_id: shop.id).delete_all
       end
@@ -83,8 +84,13 @@ RSpec.describe 'Phase 2.5 integrated multi-profile rehearsal (#68)', type: :requ
   end
 
   def extract_grounded_directive(claims)
+    quote = Array(claims).find { |claim| claim['kind'] == 'order_quote' }
+    return "SUMMARY: #{quote.fetch('ref')} | delivery_eta" if quote
+
     kinds = %w[price material]
     refs = Array(claims).select { |c| kinds.include?(c['kind']) }.pluck('ref')
+    return 'UNAVAILABLE' if refs.empty?
+
     "GROUNDED: #{refs.join(', ')}"
   end
 
@@ -108,7 +114,8 @@ RSpec.describe 'Phase 2.5 integrated multi-profile rehearsal (#68)', type: :requ
                usage: { prompt_tokens: 90, completion_tokens: 25 } }
     end
 
-    call = { id: "g#{round}", type: 'function', function: { name: 'get_product_details', arguments: '{"sku":"REH-101"}' } }
+    text = parsed.fetch('messages').last.fetch('content')
+    call = { id: "g#{round}", type: 'function', function: rehearsal_call(text) }
     { choices: [{ finish_reason: 'tool_calls', message: { content: nil, tool_calls: [call] } }],
       usage: { prompt_tokens: 40, completion_tokens: 15 } }
   end
@@ -129,8 +136,25 @@ RSpec.describe 'Phase 2.5 integrated multi-profile rehearsal (#68)', type: :requ
     end
 
     { candidates: [{ finishReason: 'STOP', content: { parts: [
-      { functionCall: { name: 'get_product_details', args: { sku: 'REH-101' } } }
+      { functionCall: gemini_rehearsal_call(last_part.fetch('text')) }
     ] } }], usageMetadata: { promptTokenCount: 40, candidatesTokenCount: 15 } }
+  end
+
+  def rehearsal_call(text)
+    return { name: 'get_product_details', arguments: '{"sku":"REH-101"}' } unless text.include?('kal pabo')
+
+    item_id, variant_id = Plugent::ShopContext.with(account_id: shop.id, actor: owner) do
+      item = Plugent::CatalogueItem.find_by!(account_id: shop.id, sku: 'REH-101')
+      variant = Plugent::CatalogueVariant.where(catalogue_item_id: item.id).find { |candidate| candidate.options['size'] == 'XL' }
+      [item.id, variant.id]
+    end
+    args = { lines: [{ item_id: item_id, variant_id: variant_id, quantity: 1 }], location: 'Sylhet' }
+    { name: 'calculate_quote', arguments: args.to_json }
+  end
+
+  def gemini_rehearsal_call(text)
+    call = rehearsal_call(text)
+    { name: call.fetch(:name), args: JSON.parse(call.fetch(:arguments)) }
   end
 
   def run_preview_turn(text:)
@@ -141,6 +165,79 @@ RSpec.describe 'Phase 2.5 integrated multi-profile rehearsal (#68)', type: :requ
     Plugent::PreviewTurnJob.perform_now(shop.id, owner.id, turn_id)
     get "#{base_path}/turns/#{turn_id}", headers: headers, as: :json
     response.parsed_body.fetch('data')
+  end
+
+  def post_quote_fragment(id, text, **params)
+    turn_keys << "plugent:test_chat:#{shop.id}:#{owner.id}:#{id}"
+    post "#{base_path}/turns", params: params.merge(request_id: id, text: text), headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:accepted)
+    response.parsed_body.fetch('data')
+  end
+
+  def poll_quote_turn(id)
+    get "#{base_path}/turns/#{id}", headers: owner.create_new_auth_token, as: :json
+    response.parsed_body.fetch('data')
+  end
+
+  def corrected_quote_turn
+    previous = "Nila black\nL er dam?"
+    first_id = SecureRandom.uuid
+    next_id = SecureRandom.uuid
+    first = post_quote_fragment(first_id, previous)
+    post_quote_fragment(next_id, "na XL\nSylhet e kal pabo?", preview_session_id: first.fetch('preview_session_id'),
+                                                              replacement: { turn_id: first_id, previous_text: previous })
+    [first_id, next_id].each { |id| Plugent::PreviewTurnJob.perform_now(shop.id, owner.id, id) }
+    expect(poll_quote_turn(first_id)).to include('status' => 'superseded')
+    [next_id, poll_quote_turn(next_id)]
+  end
+
+  def seed_quote_variants
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      item = Plugent::CatalogueItem.find_by!(account_id: shop.id, sku: 'REH-101')
+      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'L' }, stock: 3, price_bdt: 1450)
+      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'XL' }, stock: 3, price_bdt: 1550)
+    end
+  end
+
+  def change_stock(variant, stock)
+    revision = Plugent::ShopContext.with(account_id: shop.id, actor: owner) { variant.reload.revision }
+    patch "/api/v1/accounts/#{shop.id}/plugent/catalogue/#{variant.catalogue_item_id}/variants/#{variant.id}",
+          params: { stock: stock, revision: revision }, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:ok)
+  end
+
+  def report_quote_evidence(turn)
+    return unless ENV['PLUGENT_REPORT_REHEARSAL'] == '1'
+
+    trace = turn.fetch('trace')
+    estimated = trace.fetch('events').sum { |event| event['estimated_input_tokens'].to_i }
+    Rails.logger.info(event: 'plugent_scripted_quote_rehearsal', provider: trace['provider'], estimated_input_tokens: estimated)
+    puts JSON.generate(provider: trace['provider'], outcome: turn['outcome'], attempts: trace['attempts'], tool_calls: trace['tool_calls'],
+                       milliseconds: trace['duration_ms'], estimated_input_tokens: estimated, scripted_input_tokens: 130,
+                       scripted_output_tokens: 40, reserved_micro_bdt: trace['reserved_micro_bdt'])
+  end
+
+  it 'accepts only the corrected XL quote after switching profiles and suppresses stale stock', :aggregate_failures do
+    variant = seed_quote_variants
+    env = { 'PLUGENT_LLM_PROFILES_JSON' => profiles_json, 'SYN_GROQ_KEY' => 'fixture', 'SYN_GEMINI_KEY' => 'fixture' }
+    with_env(env) do
+      stub_scripted_providers!
+      control = Plugent::Assistant::LlmRuntimeControlService.new
+      %w[economy balanced].each do |key|
+        control.verify_profile!(profile_key: key, actor_id: 1) { |_, router| router.replay_tool_contract? }
+        control.activate!(profile_key: key, actor_id: 1, expected_lock_version: control.state.lock_version)
+        id, turn = corrected_quote_turn
+        report_quote_evidence(turn)
+        expect(turn).to include('outcome' => 'answer', 'reply_text' => include('1670.00', 'confirm korte parchi na'))
+        expect(turn.dig('trace', 'tool_calls')).to eq(1)
+        expect(turn.dig('trace', 'rounds')).to eq(2)
+
+        change_stock(variant, 0)
+        expect(poll_quote_turn(id)).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')
+        change_stock(variant, 3)
+      end
+      expect(control.restore_previous!(actor_id: 1, expected_lock_version: control.state.lock_version)[:ok]).to be(true)
+    end
   end
 
   it 'replays identical fictional scenarios across economy, balanced, rollback, and offline outage', :aggregate_failures do
