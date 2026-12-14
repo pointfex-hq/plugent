@@ -12,6 +12,7 @@ class Plugent::Assistant::AgentRuntime
       provider: provider, tools: tools,
       limits: options.fetch(:limits, Plugent::Assistant::Agent::Limits.from_env),
       budget: budget,
+      rate_limiter: options.fetch(:rate_limiter, Plugent::Assistant::ProviderRateLimiter.new),
       logger: options.fetch(:logger, Rails.logger)
     )
   end

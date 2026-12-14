@@ -14,6 +14,7 @@ class Plugent::Assistant::Agent::Orchestrator
     @tools = tools
     @limits = limits
     @budget = budget
+    @rate_limiter = options.fetch(:rate_limiter, Plugent::Assistant::ProviderRateLimiter.new)
     @logger = options.fetch(:logger, Rails.logger)
     @clock = options.fetch(:clock, -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
   end
@@ -50,6 +51,7 @@ class Plugent::Assistant::Agent::Orchestrator
   end
 
   def check_provider_readiness
+    return 'provider_paused' if @rate_limiter&.paused?
     return 'provider_unconfigured' unless @provider.configured?
     return 'provider_capability_unsupported' if @tools.any? && !@provider.supports_tools?
 
@@ -86,6 +88,7 @@ class Plugent::Assistant::Agent::Orchestrator
   end
 
   def reserve_attempt(context, microusd, trace, meta: {})
+    check_rate_limit!(context.account_id, meta)
     micro_bdt = (microusd * Plugent::Assistant::GroundedReply::USD_BDT).ceil
     if @budget.is_a?(Plugent::Assistant::ReplyBudget)
       reservation = @budget.reserve_attempt(
@@ -102,21 +105,38 @@ class Plugent::Assistant::Agent::Orchestrator
     nil
   end
 
+  def check_rate_limit!(account_id, meta)
+    return unless @rate_limiter && meta.is_a?(Hash) && meta[:credential_alias].present?
+
+    estimated_tokens = (meta[:wire_bytes].to_i / 4) + 512
+    @rate_limiter.admit!(account_id: account_id, credential_alias: meta[:credential_alias], estimated_tokens: estimated_tokens)
+  end
+
   def execute_model_round(messages, remaining, trace, context)
     trace.next_round!
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
     request = Contract.request(messages: messages, tools: @tools.definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
     reservation = nil
+    last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
+      last_meta = meta
       reservation = reserve_attempt(context, microusd, trace, meta: meta)
     end
     settle_reservation(context.account_id, reservation, usage: response.usage, telemetry: response.telemetry)
     trace.record_model_round(response, round_started)
     response
   rescue Plugent::Assistant::ProviderAdapter::Error => e
+    record_rate_cooldown(last_meta, e.telemetry)
     settle_reservation(context.account_id, reservation, usage: nil, telemetry: e.telemetry)
     raise
+  end
+
+  def record_rate_cooldown(meta, telemetry)
+    return unless @rate_limiter && meta.is_a?(Hash) && meta[:credential_alias].present?
+    return unless [429, 503].include?(telemetry&.dig(:http_status))
+
+    @rate_limiter.record_cooldown(credential_alias: meta[:credential_alias], retry_after_seconds: telemetry[:retry_after_seconds])
   end
 
   def settle_reservation(account_id, reservation, usage:, telemetry:)

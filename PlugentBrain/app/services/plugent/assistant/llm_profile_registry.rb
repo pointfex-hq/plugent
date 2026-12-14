@@ -85,7 +85,8 @@ class Plugent::Assistant::LlmProfileRegistry
       key: profile.resolve_credential, model: profile.model, base_url: profile.base_url,
       timeout_seconds: profile.timeout_seconds, max_output_tokens: profile.max_output_tokens,
       supports_tools: profile.supports_tools, require_key: spec[:require_key],
-      profile_rates: profile.rates, profile_key: profile.key, profile_fingerprint: profile.fingerprint
+      profile_rates: profile.rates, profile_key: profile.key,
+      profile_fingerprint: profile.fingerprint, credential_alias: profile.credential_alias
     )
   end
 end

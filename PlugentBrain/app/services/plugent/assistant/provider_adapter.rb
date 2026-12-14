@@ -20,7 +20,7 @@ class Plugent::Assistant::ProviderAdapter
     end
   end
 
-  attr_reader :model, :timeout_seconds, :max_output_tokens, :profile_key, :profile_fingerprint, :profile_rates
+  attr_reader :model, :timeout_seconds, :max_output_tokens, :profile_key, :profile_fingerprint, :profile_rates, :credential_alias
 
   def initialize(key:, model:, logger: Rails.logger, **options)
     @key = key.to_s.strip.presence
@@ -32,9 +32,7 @@ class Plugent::Assistant::ProviderAdapter
     @supports_tools = options.fetch(:supports_tools, true) == true
     @require_key = options.fetch(:require_key, true)
     @allow_generic_rates = options.fetch(:allow_generic_rates, false)
-    @profile_rates = options[:profile_rates]
-    @profile_key = options[:profile_key]
-    @profile_fingerprint = options[:profile_fingerprint]
+    assign_profile_options(options)
   end
 
   def configured?
@@ -86,6 +84,13 @@ class Plugent::Assistant::ProviderAdapter
   end
 
   private
+
+  def assign_profile_options(options)
+    @profile_rates = options[:profile_rates]
+    @profile_key = options[:profile_key]
+    @profile_fingerprint = options[:profile_fingerprint]
+    @credential_alias = options[:credential_alias].presence || "PLUGENT_#{provider_name.upcase}_API_KEY"
+  end
 
   def default_base_url
     return self.class::DEFAULT_BASE_URL if self.class::DEFAULT_BASE_URL.present?
@@ -203,6 +208,7 @@ class Plugent::Assistant::ProviderAdapter
 
   def attempt_meta(http_request)
     { provider: provider_name, model: model, rates: Plugent::Assistant::ProviderPricing.resolve_rates(self),
-      profile_key: profile_key, profile_fingerprint: profile_fingerprint, wire_bytes: http_request.body.bytesize }
+      profile_key: profile_key, profile_fingerprint: profile_fingerprint,
+      credential_alias: credential_alias, wire_bytes: http_request.body.bytesize }
   end
 end
