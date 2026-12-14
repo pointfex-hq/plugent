@@ -6,6 +6,7 @@ class Plugent::Assistant::Agent::SessionContext
     'clarify_item' => 'item',
     'clarify_variant' => 'variant',
     'clarify_location' => 'location',
+    'clarify_budget' => 'budget',
     'clarify_preference' => 'preference'
   }.freeze
   EXPLICIT_ENGLISH = /\b(?:in\s+english|speak\s+english|reply\s+in\s+english|english[-\s]+(?:e|te)\s+(?:bolo|bolun|likho|likhun))\b|
@@ -22,10 +23,10 @@ class Plugent::Assistant::Agent::SessionContext
       'selected_item' => sanitize_item(data['selected_item']),
       'selected_variant' => sanitize_variant(data['selected_variant']),
       'candidate_items' => sanitize_candidates(data['candidate_items']),
-      'pending_clarification' => sanitize_clarification(data['pending_clarification']),
+      'pending_clarification' => (data['pending_clarification'] if CLARIFY_REASONS.value?(data['pending_clarification'])),
       'language' => sanitize_language(data['language']),
       'policy_revision' => data['policy_revision'].is_a?(Integer) ? data['policy_revision'] : nil
-    }.compact
+    }.merge(Plugent::Assistant::Agent::SessionDetails.sanitize(data)).compact
   end
 
   def self.prompt_section(state)
@@ -38,10 +39,12 @@ class Plugent::Assistant::Agent::SessionContext
 
   def self.next_state(previous:, message:, result:, observed:, policy_revision: nil)
     prev = sanitize(previous)
+    return prev unless %w[answer clarify].include?(result[:outcome])
+
     state = base_state(prev, result[:language], policy_revision)
-    return state unless %w[answer clarify].include?(result[:outcome])
 
     apply_observed_context(state, prev, message, result, observed || {})
+    Plugent::Assistant::Agent::SessionDetails.capture(state, prev, message)
     state.compact
   end
 
@@ -88,7 +91,7 @@ class Plugent::Assistant::Agent::SessionContext
       candidates_line(clean),
       clean['pending_clarification'] ? "- Pending clarification: #{clean['pending_clarification']}" : nil,
       clean['language'] ? "- Recent customer language: #{clean['language']}" : nil
-    ].compact
+    ].compact + Plugent::Assistant::Agent::SessionDetails.prompt_lines(clean)
   end
 
   def self.selected_item_line(item)
@@ -111,14 +114,10 @@ class Plugent::Assistant::Agent::SessionContext
   end
 
   def self.base_state(prev, language, policy_revision)
-    {
-      'selected_item' => prev['selected_item'],
-      'selected_variant' => prev['selected_variant'],
-      'candidate_items' => prev['candidate_items'],
-      'pending_clarification' => prev['pending_clarification'],
+    prev.merge(
       'language' => sanitize_language(language) || prev['language'],
       'policy_revision' => policy_revision.is_a?(Integer) ? policy_revision : prev['policy_revision']
-    }
+    )
   end
 
   def self.apply_observed_context(state, prev, message, result, observed)
@@ -135,7 +134,10 @@ class Plugent::Assistant::Agent::SessionContext
     state['candidate_items'] = candidates if candidates.present?
     state['pending_clarification'] = CLARIFY_REASONS[reason_code]
     state['selected_variant'] = nil if state['pending_clarification'] == 'variant'
-    state['selected_item'] = nil if state['pending_clarification'] == 'item' && candidates.size > 1
+    return unless state['pending_clarification'] == 'item' && candidates.size > 1
+
+    state['selected_item'] = nil
+    state['selected_variant'] = nil
   end
 
   def self.apply_grounded_selection(state, prev, message, sources, observed)
@@ -209,10 +211,6 @@ class Plugent::Assistant::Agent::SessionContext
     items.presence
   end
 
-  def self.sanitize_clarification(value)
-    value if %w[item variant location preference].include?(value)
-  end
-
   def self.sanitize_language(value)
     value if Plugent::Assistant::Interpreter::LANGUAGES.include?(value)
   end
@@ -222,5 +220,5 @@ class Plugent::Assistant::Agent::SessionContext
                        :base_state, :apply_observed_context, :apply_clarification,
                        :apply_grounded_selection, :update_selected_item, :update_selected_variant,
                        :colour_or_size_changed?, :sanitize_item, :sanitize_variant, :positive_int?, :sanitize_candidates,
-                       :sanitize_clarification, :sanitize_language
+                       :sanitize_language
 end

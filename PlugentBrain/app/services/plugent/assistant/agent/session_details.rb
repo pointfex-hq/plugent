@@ -1,0 +1,61 @@
+# frozen_string_literal: true
+
+# Buyer preferences are scoped to accepted state, never used as proof of stock or money.
+module Plugent::Assistant::Agent::SessionDetails
+  QUANTITY = /\A(?:actually\s+|na\s+|না\s+)?([1-9][0-9]?)\s*(?:units?|pieces?|ta|টা|টি)(?:\s+please)?[.!?]?\z/i
+
+  DELIVERY_TO = /\A(?:actually\s+|instead\s+|na\s+|না\s+)?(?:deliver(?:y)?|ship)\s+to\s+(.+?)\s*[.!?]?\z/i
+
+  module_function
+
+  def sanitize(data)
+    quantity = data['quantity']
+    selected = data['selected_item']
+    selected_id = selected['id'] if selected.is_a?(Hash)
+    valid_quantity = selected_id.is_a?(Integer) && selected_id.positive? && quantity.is_a?(Integer) && quantity.between?(1, 99)
+    {
+      'delivery_location' => locality(data['delivery_location']),
+      'budget' => Plugent::Assistant::Agent::SessionBudget.sanitize(data['budget']),
+      'quantity' => (quantity if valid_quantity)
+    }
+  end
+
+  def capture(state, previous, message)
+    Plugent::Assistant::Agent::SessionBudget.capture(state, previous, message)
+    update_location(state, previous, message)
+    state.delete('quantity') if selection_changed?(state, previous)
+    return unless state['selected_item'] && previous['pending_clarification'] != 'budget'
+
+    text = message.to_s.unicode_normalize(:nfkc).tr('০১২৩৪৫৬৭৮৯', '0123456789').strip
+    quantity = QUANTITY.match(text)
+    state['quantity'] = quantity[1].to_i if quantity
+  end
+
+  def prompt_lines(state)
+    budget = Plugent::Assistant::Agent::SessionBudget.prompt_line(state['budget'])
+    quantity = state['quantity']
+    location = state['delivery_location']
+    [budget, ("- Buyer delivery locality: #{location}. Look up the current fee." if location),
+     ("- Requested quantity: #{quantity}. Verify availability." if quantity)].compact
+  end
+
+  def update_location(state, previous, message)
+    match = DELIVERY_TO.match(message.to_s.strip)
+    return unless match || previous['pending_clarification'] == 'location'
+
+    state['delivery_location'] = locality(match ? match[1] : message)
+  end
+
+  def locality(value)
+    return unless value.is_a?(String) && value.length <= 60
+
+    normalized = value.unicode_normalize(:nfkc).downcase.strip
+    tool = Plugent::Assistant::Tools::GetDeliveryFee
+    areas = tool::INSIDE_AREAS + tool::OUTSIDE_AREAS + tool::REVIEW_AREAS + ['inside dhaka', 'outside dhaka']
+    normalized if areas.include?(normalized)
+  end
+
+  def selection_changed?(state, previous)
+    %w[selected_item selected_variant].any? { |key| state.dig(key, 'id') != previous.dig(key, 'id') }
+  end
+end

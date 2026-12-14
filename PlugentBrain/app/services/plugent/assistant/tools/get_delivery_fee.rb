@@ -48,7 +48,7 @@ class Plugent::Assistant::Tools::GetDeliveryFee
   end
 
   def zoned?(setting)
-    setting.delivery_fee_inside_dhaka_bdt.present? || setting.delivery_fee_outside_dhaka_bdt.present?
+    setting.delivery_fee_inside_dhaka_bdt.present? && setting.delivery_fee_outside_dhaka_bdt.present?
   end
 
   def flat_fee_data(setting)

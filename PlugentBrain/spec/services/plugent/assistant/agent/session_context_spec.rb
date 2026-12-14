@@ -1,0 +1,76 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe Plugent::Assistant::Agent::SessionContext do
+  it 'remembers an accepted budget clarification and treats Bengali digits as a budget with unconfirmed scope' do
+    pending = described_class.next_state(
+      previous: {}, message: 'Show me a budget option',
+      result: { outcome: 'clarify', reason_code: 'clarify_budget' }, observed: {}
+    )
+
+    expect(described_class.sanitize(pending)).to include('pending_clarification' => 'budget')
+    accepted = described_class.next_state(
+      previous: pending, message: '১৫০০', result: { outcome: 'clarify', reason_code: 'clarify_preference' }, observed: {}
+    )
+    expect(accepted).to include('budget' => { 'amount_bdt' => 1500, 'scope' => 'unconfirmed' })
+    expect(described_class.prompt_section(accepted)).to include('BDT 1500', 'Scope is unconfirmed')
+  end
+
+  it 'does not turn an ambiguous number or rejected turn into an accepted budget' do
+    pending = { 'pending_clarification' => 'budget' }
+    ambiguous = described_class.next_state(
+      previous: pending, message: '1500 or 1800', result: { outcome: 'clarify', reason_code: 'clarify_budget' }, observed: {}
+    )
+    rejected = described_class.next_state(previous: pending, message: '1500', result: { outcome: 'suppressed' }, observed: {})
+
+    expect(ambiguous).not_to have_key('budget')
+    expect(rejected).not_to have_key('budget')
+  end
+
+  it 'retains an explicit accepted quantity and clears it after an XL correction' do
+    item = { id: 1, name: 'Loom' }
+    l = { id: 8, item_id: 1, options: { size: 'L' } }
+    xl = { id: 9, item_id: 1, options: { size: 'XL' } }
+    accepted = described_class.next_state(
+      previous: { selected_item: item, selected_variant: l }, message: '২টা',
+      result: { outcome: 'answer' }, observed: {}
+    )
+    expect(accepted).to include('quantity' => 2)
+
+    corrected = described_class.next_state(
+      previous: accepted, message: 'na XL',
+      result: { outcome: 'answer', sources: [{ id: 1, kind: 'catalogue_item' }, { id: 9, kind: 'variant' }] },
+      observed: { items: { 1 => item }, variants: { 9 => xl } }
+    )
+    expect(corrected.dig('selected_variant', 'id')).to eq(9)
+    expect(corrected).not_to have_key('quantity')
+  end
+
+  it 'replaces the delivery locality without retaining a fee or street address', :aggregate_failures do
+    state = described_class.next_state(
+      previous: { delivery_location: 'uttara', delivery_fee: 60 }, message: 'Actually deliver to Sylhet',
+      result: { outcome: 'answer' }, observed: {}
+    )
+    expect(state).to include('delivery_location' => 'sylhet')
+    expect(state).not_to have_key('delivery_fee')
+    expect(described_class.prompt_section(state)).to include('sylhet', 'Look up the current fee')
+
+    unknown = described_class.next_state(
+      previous: state, message: 'Deliver to House 2, Bogura',
+      result: { outcome: 'clarify', reason_code: 'clarify_location' }, observed: {}
+    )
+    expect(unknown).not_to have_key('delivery_location')
+  end
+
+  it 'clears both selected references when an accepted clarification has multiple candidates' do
+    state = described_class.next_state(
+      previous: { selected_item: { id: 1, name: 'Loom' }, selected_variant: { id: 8, item_id: 1, options: { size: 'L' } } },
+      message: 'Which other shirt?', result: { outcome: 'clarify', reason_code: 'clarify_item' },
+      observed: { candidates: [{ id: 2, name: 'Nila' }, { id: 3, name: 'Megh' }] }
+    )
+
+    expect(state).not_to have_key('selected_item')
+    expect(state).not_to have_key('selected_variant')
+  end
+end
