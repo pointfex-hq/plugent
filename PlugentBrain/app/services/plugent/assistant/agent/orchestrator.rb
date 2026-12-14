@@ -47,7 +47,9 @@ class Plugent::Assistant::Agent::Orchestrator
     language = Plugent::Assistant::Agent::SessionContext.resolve_language(message, options[:language], session_state)
     trace = TurnTrace.new(
       started: @clock.call, timeout_seconds: @limits.total_turn_timeout_seconds,
-      initial_model: @provider.model, clock: @clock, turn_id: options[:turn_id], claim_token: options[:claim_token]
+      initial_model: @provider.model, clock: @clock,
+      turn_id: options[:turn_id], claim_token: options[:claim_token],
+      expected_generation: options[:expected_generation]
     )
     { context: context, message: message, language: language, session_state: session_state, trace: trace }
   end

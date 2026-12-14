@@ -12,6 +12,9 @@ class Plugent::Assistant::ProviderRouter
   end
 
   def self.for_agent
+    controlled = Plugent::Assistant::LlmRuntimeControlService.new.resolve_active_router
+    return controlled if controlled
+
     new(providers: Plugent::Assistant::ProviderConfig.providers_from_env(primary_default: 'groq', allow_generic_env: true))
   end
 

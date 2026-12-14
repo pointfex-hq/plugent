@@ -841,6 +841,12 @@ Rails.application.routes.draw do
       root to: 'dashboard#index'
 
       resource :app_config, only: [:show, :create]
+      resource :plugent_llm_controls, only: [:show] do
+        post :activate
+        post :restore
+        post :pause
+        post :resume
+      end
       resource :user_diagnostics, only: [:show, :create] do
         post :destroy_subscriptions, on: :collection
       end

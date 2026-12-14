@@ -27,7 +27,8 @@ class Plugent::Assistant::AgentRuntime
     result = @orchestrator.call(
       context: context, message: message, history: snapshot[:history],
       session_state: snapshot[:state], persona: persona, language: language,
-      turn_id: options[:turn_id], claim_token: options[:claim_token]
+      turn_id: options[:turn_id], claim_token: options[:claim_token],
+      expected_generation: options[:expected_generation]
     )
     checked = revalidate_evidence(context, result)
     proposal = build_proposal(snapshot, message, checked, policy_revision)

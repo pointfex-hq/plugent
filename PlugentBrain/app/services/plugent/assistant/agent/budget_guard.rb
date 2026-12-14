@@ -11,6 +11,7 @@ class Plugent::Assistant::Agent::BudgetGuard
   end
 
   def reserve(context:, microusd:, trace:, meta: {})
+    check_generation!(trace)
     check_rate_limit!(context.account_id, meta)
     micro_bdt = (microusd * Plugent::Assistant::GroundedReply::USD_BDT).ceil
     return reserve_durable(context, micro_bdt, trace, meta) if @budget.is_a?(Plugent::Assistant::ReplyBudget)
@@ -20,6 +21,13 @@ class Plugent::Assistant::Agent::BudgetGuard
 
     trace.record_budget_reservation(micro_bdt)
     nil
+  end
+
+  def check_generation!(trace)
+    return unless trace.respond_to?(:expected_generation) && trace.expected_generation.present?
+    return if Plugent::Assistant::LlmControlStore.new.generation_matches?(trace.expected_generation)
+
+    raise Plugent::Assistant::ReplyBudget::Rejected, 'stale_generation'
   end
 
   def settle(account_id:, reservation:, usage:, telemetry:)
