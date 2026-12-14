@@ -19,6 +19,11 @@ class Plugent::Assistant::Tools::BusinessTools
       klass: Plugent::Assistant::Tools::SearchShopKnowledge
     },
     {
+      name: 'calculate_quote',
+      description: 'Verify a BDT quote for buyer quantities and selected IDs. Return a subtotal if delivery is unknown.',
+      klass: Plugent::Assistant::Tools::CalculateQuote
+    },
+    {
       name: 'get_delivery_fee',
       description: 'Return configured flat or inside/outside Dhaka delivery fees; only ask for a location when zoned fees require it.',
       klass: Plugent::Assistant::Tools::GetDeliveryFee
