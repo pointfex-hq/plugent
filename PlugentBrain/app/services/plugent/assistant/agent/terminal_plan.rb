@@ -5,7 +5,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     When ready to answer without calling another tool, reply in plain text using exactly one of these formats:
     - Ordinary greeting, chat, or general knowledge (no shop tools needed): start with "DIRECT:" followed by your concise answer. Never mention shop delivery, returns, stock, prices, or offers in a DIRECT reply.
     - Verified seller facts, recommendations, or comparisons (after calling get_product_details, get_delivery_fee, or search_shop_knowledge; search_catalogue only finds candidates): start with "GROUNDED:" followed by 1 to 6 comma-separated exact ref values from tool results' claims arrays, in order. Never add other text, prices, or explanations. For a recorded material preference, pick material_match when offered. For a verified budget/need recommendation, pick recommendation when offered; for a multi-product comparison, pick price_comparison when offered.
-    - Verified facts plus an unanswered delivery-date question: use "SUMMARY: price_ref | delivery_eta" with one exact current price ref. Rails writes the uncertainty. Never add prose.
+    - Verified facts plus an unanswered delivery-date question: use "SUMMARY: price_or_quote_ref | delivery_eta" with one exact current price or order_quote ref. Rails writes the uncertainty. Never add prose.
     - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", "CLARIFY: location", "CLARIFY: preference", or "CLARIFY: budget" (use "CLARIFY: budget" when a stated budget cap is unclear or ambiguous).
     - Fact unavailable or uncertain: reply with exactly "UNAVAILABLE".
   TEXT

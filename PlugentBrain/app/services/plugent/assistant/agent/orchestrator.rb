@@ -49,7 +49,7 @@ class Plugent::Assistant::Agent::Orchestrator
       started: @clock.call, timeout_seconds: @limits.total_turn_timeout_seconds,
       initial_model: @provider.model, clock: @clock,
       turn_id: options[:turn_id], claim_token: options[:claim_token],
-      expected_generation: options[:expected_generation]
+      expected_generation: options[:expected_generation], dispatch_guard: options[:dispatch_guard]
     )
     { context: context, message: message, language: language, session_state: session_state, trace: trace }
   end
@@ -109,6 +109,7 @@ class Plugent::Assistant::Agent::Orchestrator
   end
 
   def execute_model_round(messages, remaining, trace, context)
+    trace.ensure_current_claim!
     trace.next_round!
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min

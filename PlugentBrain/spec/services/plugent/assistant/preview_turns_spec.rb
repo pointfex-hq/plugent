@@ -30,6 +30,40 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
     expect(store.claim(id)[:expected_generation]).to eq(control.generation)
   end
 
+  it 'atomically replaces an unaccepted text turn and fences the old worker', :aggregate_failures do
+    first = store.create(request_id: id, text: "Nila black\nL er dam?", preview_session_id: nil, policy_revision: 3)
+    old = store.claim(id)
+    other_worker = described_class.new(account_id: 90, actor_id: 91)
+    replacement_id = SecureRandom.uuid
+    replacement = other_worker.create(
+      request_id: replacement_id, preview_session_id: first.fetch(:preview_session_id),
+      text: "na XL\nSylhet e kal pabo?", policy_revision: 3,
+      replacement: { 'turn_id' => id, 'previous_text' => "Nila black\nL er dam?" }
+    )
+    newest = other_worker.claim(replacement_id)
+    expect(replacement[:sequence]).to be > first[:sequence]
+    expect(store.current_claim?(id, old[:claim_token])).to be(false)
+    expect(store.complete(id, old, { outcome: 'answer', reply_text: 'Old L price' })).to be_falsey
+    expect(store.show(id)).to include(status: 'superseded', reason_code: 'superseded')
+    expect(newest[:text]).to eq("Nila black\nL er dam?\nna XL\nSylhet e kal pabo?")
+    matcher = Plugent::Assistant::Agent::VariantMatcher.new(newest[:text])
+    expect(matcher.matches_saved_options?({ 'size' => 'L', 'color' => 'black' })).to be(false)
+    expect(matcher.matches_saved_options?({ 'size' => 'XL', 'color' => 'black' })).to be(true)
+    expect(other_worker.complete(replacement_id, newest, { outcome: 'answer', reply_text: 'Current XL reply' })).to be_truthy
+  ensure
+    redis.del("plugent:test_chat:90:91:#{replacement_id}") if replacement_id
+  end
+
+  it 'rejects a stale replacement or changed draft while keeping the active claim', :aggregate_failures do
+    first = store.create(request_id: id, text: 'L price?', preview_session_id: nil)
+    active = store.claim(id)
+    expect do
+      store.create(request_id: SecureRandom.uuid, text: 'XL instead', preview_session_id: first.fetch(:preview_session_id),
+                   replacement: { 'turn_id' => id, 'previous_text' => 'incorrect original text' })
+    end.to raise_error(Plugent::RequestError)
+    expect(store.current_claim?(id, active[:claim_token])).to be(true)
+  end
+
   def accept(reason = 'staff_requested')
     result = { outcome: 'would_handoff', reason_code: reason }
     proposal = { expected_version: 0, state: { 'policy_revision' => 3 } }

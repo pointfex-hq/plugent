@@ -10,6 +10,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @turn_id = options[:turn_id].presence || SecureRandom.uuid
     @claim_token = options[:claim_token].presence
     @expected_generation = options[:expected_generation]
+    @dispatch_guard = options[:dispatch_guard]
     @rounds = 0
     @attempts = 0
     @tool_calls = 0
@@ -20,6 +21,12 @@ class Plugent::Assistant::Agent::TurnTrace
     @reserved_micro_bdt = 0
     @provider = nil
     @model = initial_model
+  end
+
+  def ensure_current_claim!
+    return if !@dispatch_guard || @dispatch_guard.call
+
+    raise Plugent::Assistant::ReplyBudget::Rejected, 'attempt_fenced'
   end
 
   def remaining_seconds

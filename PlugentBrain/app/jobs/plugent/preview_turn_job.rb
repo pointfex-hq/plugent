@@ -80,10 +80,16 @@ class Plugent::PreviewTurnJob < ApplicationJob
       context: context, session_key: conversation, message: row.fetch(:text),
       persist: false, policy_revision: row[:policy_revision], turn_id: row[:turn_id]
     }
-    call_args[:expected_generation] = row[:expected_generation] if row[:expected_generation].present?
-    call_args[:claim_token] = row[:claim_token] if row[:claim_token].present?
-    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(**call_args)
+    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(**call_args, **dispatch_options(account_id, actor.id, row))
     [format_agent_payload(result), result[:memory_proposal]]
+  end
+
+  def dispatch_options(account_id, actor_id, row)
+    options = row.slice(:expected_generation, :claim_token).compact
+    return options unless row[:claim_token]
+
+    store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor_id)
+    options.merge(dispatch_guard: -> { store.current_claim?(row[:turn_id], row[:claim_token]) })
   end
 
   def format_agent_payload(result)
