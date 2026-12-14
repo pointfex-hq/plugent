@@ -31,15 +31,26 @@ module Plugent::Assistant::ProviderErrorClassifier
   def read_rate_headers(response, trace)
     RATE_HEADERS.each do |header|
       value = response[header]
-      trace[header.tr('-', '_').to_sym] = value.to_i if value&.match?(/\A\d{1,10}\z/)
+      next unless value&.match?(/\A\d{1,10}\z/)
+
+      key = header == 'retry-after' ? :retry_after_seconds : header.tr('-', '_').to_sym
+      trace[key] = value.to_i
+      trace[:retry_after] = value.to_i if header == 'retry-after'
     end
   end
 
   def record_http_error(response, trace)
-    reason = trace[:http_status] == 429 ? 'provider_quota' : 'provider_unavailable'
+    reason = http_error_reason(trace[:http_status])
     trace[:provider_error_code] = extract_code(response.body)
     trace[:failure_class] = classify(reason: reason, http_status: trace[:http_status])
     reason
+  end
+
+  def http_error_reason(http_status)
+    return 'provider_quota' if http_status == 429
+    return 'provider_auth_failed' if [401, 403].include?(http_status)
+
+    'provider_unavailable'
   end
 
   def extract_code(raw_body)

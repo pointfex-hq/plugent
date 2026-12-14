@@ -76,10 +76,12 @@ class Plugent::PreviewTurnJob < ApplicationJob
     return [rate_limited_payload(rate_limit, row.fetch(:text)), nil] if rate_limit
 
     context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
-    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(
+    call_args = {
       context: context, session_key: conversation, message: row.fetch(:text),
       persist: false, policy_revision: row[:policy_revision], turn_id: row[:turn_id]
-    )
+    }
+    call_args[:claim_token] = row[:claim_token] if row[:claim_token].present?
+    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(**call_args)
     [format_agent_payload(result), result[:memory_proposal]]
   end
 
