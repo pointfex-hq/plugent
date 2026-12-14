@@ -3,6 +3,14 @@
 require 'rails_helper'
 
 RSpec.describe Plugent::Assistant::Agent::SessionContext do
+  it 'inherits language for bare SKUs and numbers while honoring explicit and script switches', :aggregate_failures do
+    state = { 'language' => 'banglish' }
+    expect(described_class.resolve_language('PNJ-104', nil, state)).to eq('banglish')
+    expect(described_class.resolve_language('২', nil, state)).to eq('banglish')
+    expect(described_class.resolve_language('English please', nil, state)).to eq('en')
+    expect(described_class.resolve_language('ওটার কাপড় কী?', nil, state)).to eq('bn')
+  end
+
   it 'remembers an accepted budget clarification and treats Bengali digits as a budget with unconfirmed scope' do
     pending = described_class.next_state(
       previous: {}, message: 'Show me a budget option',

@@ -8,6 +8,11 @@ module Plugent::Assistant::Agent::SessionDetails
 
   module_function
 
+  def neutral_token?(message)
+    text = message.to_s.unicode_normalize(:nfkc).strip.downcase
+    text.match?(/\A[0-9০-৯]+\z/) || Plugent::Assistant::Agent::VariantMatcher.extract_skus(text) == [text]
+  end
+
   def sanitize(data)
     quantity = data['quantity']
     selected = data['selected_item']
