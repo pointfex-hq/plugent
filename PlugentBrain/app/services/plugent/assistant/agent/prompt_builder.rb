@@ -25,7 +25,11 @@ module Plugent::Assistant::Agent::PromptBuilder
       "Respond concisely in the customer's language (detected: #{language})."
     ]
     context_section = Plugent::Assistant::Agent::SessionContext.prompt_section(session_state)
-    sections << context_section if context_section.present?
+    if context_section.present?
+      sections << context_section
+      sections << 'A language switch does not change the referenced product. If a short follow-up asks what the selected product is made of, ' \
+                  'read its details by the accepted item ID. Ask for a variant only if the requested fact actually depends on the variant.'
+    end
     sections << persona.prompt_section if persona.respond_to?(:prompt_section)
     sections << "Shop guidance:\n#{system_instructions.to_s.strip}" if system_instructions.present?
     sections.join("\n")

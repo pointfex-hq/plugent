@@ -104,6 +104,25 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(budget.usage(shop.id)[:model_reserved_micro_bdt]).to be > 0
   end
 
+  it 'preserves the selected product when a Bengali material follow-up follows an English price question', :aggregate_failures do
+    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Fictional Midnight Panjabi',
+                                     sku: 'SMK-PNJ-01', price_mode: 'fixed', price_bdt: 1750, custom_fields: { 'material' => '100% Cotton' })
+    end
+    provider = scripted_provider([item.id, :price, item.id, :material])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+
+    price = runtime.call(context: context, session_key: session_key, message: 'What is the price of SMK-PNJ-01?')
+    material = runtime.call(context: context, session_key: session_key, message: 'ওটার কাপড় কী?')
+
+    expect(price).to include(outcome: 'answer', language: 'en', reply_text: include('1750'))
+    expect(material).to include(outcome: 'answer', language: 'bn', reply_text: include('100% Cotton'))
+    expect(provider.requests[2].messages.first.content).to include("Selected product: item_id=#{item.id}", 'detected: bn')
+    expect(provider.requests[2].messages.first.content).to include('read its details by the accepted item ID')
+    expect(material[:sources]).to include(hash_including(id: item.id, fields_used: ['material']))
+  end
+
   it 'enforces daily Redis spend caps across agent turns and reflects reservations in ReplyBudget#usage' do
     provider = scripted_provider(['Hello!', 'Should not run'])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)

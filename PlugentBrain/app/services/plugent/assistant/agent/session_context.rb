@@ -62,7 +62,7 @@ class Plugent::Assistant::Agent::SessionContext
 
   def self.explicit_language_switch(message)
     text = message.to_s.unicode_normalize(:nfkc)
-    return 'en' if EXPLICIT_ENGLISH.match?(text)
+    return 'en' if EXPLICIT_ENGLISH.match?(text) || text.strip.match?(/\Aenglish please[.!]?\z/i)
     return 'bn' if EXPLICIT_BANGLA.match?(text)
     return 'banglish' if EXPLICIT_BANGLISH.match?(text)
 
@@ -77,6 +77,7 @@ class Plugent::Assistant::Agent::SessionContext
 
   def self.terse_follow_up?(message)
     text = message.to_s.unicode_normalize(:nfkc).strip
+    return true if Plugent::Assistant::Agent::SessionDetails.neutral_token?(text)
     return false if text.match?(/[\u0980-\u09ff]/)
 
     words = text.scan(/[a-zA-Z]+/)
