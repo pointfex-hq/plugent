@@ -17,6 +17,6 @@ SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON plugent.catalogue_variant
 SELECT format('GRANT USAGE ON SEQUENCE plugent.catalogue_variants_id_seq TO %I', :'runtime_role') \gexec
 SELECT format('GRANT SELECT, INSERT, DELETE ON plugent.catalogue_images TO %I', :'runtime_role') \gexec
 SELECT format('GRANT UPDATE (photo_embedding, photo_embedding_version, photo_embedding_digest, updated_at) ON plugent.catalogue_images TO %I', :'runtime_role') \gexec
-SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.llm_attempt_ledgers, plugent.llm_budget_windows, plugent.llm_platform_budgets TO %I', :'runtime_role') \gexec
-SELECT format('GRANT USAGE ON SEQUENCE plugent.llm_attempt_ledgers_id_seq, plugent.llm_budget_windows_id_seq, plugent.llm_platform_budgets_id_seq TO %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.llm_attempt_ledgers, plugent.llm_budget_windows, plugent.llm_platform_budgets, plugent.llm_runtime_controls, plugent.llm_control_audits TO %I', :'runtime_role') \gexec
+SELECT format('GRANT USAGE ON SEQUENCE plugent.llm_attempt_ledgers_id_seq, plugent.llm_budget_windows_id_seq, plugent.llm_platform_budgets_id_seq, plugent.llm_runtime_controls_id_seq, plugent.llm_control_audits_id_seq TO %I', :'runtime_role') \gexec
 SELECT format('GRANT EXECUTE ON FUNCTION plugent.trim_expired_imports() TO %I', :'runtime_role') \gexec
