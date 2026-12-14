@@ -15,6 +15,7 @@ The [v4 plan](../../plan/phase-2-improvements/README.md) is documented. @scoobyd
 | 2.2 · Conversations | Typed seller evidence, corrected selections, verified recommendations, budget fixes through #58. #16–18 closed | #15 technical checkpoint approved by the owner and Member C. Evaluation setup remains open. #19 has 0/12 human reviews |
 | 2.3 · Seller data | Catalogue imports, variants and published knowledge through #43. #27–28 and #33–37 closed | Include these fixtures in combined verification |
 | 2.4 · Preview | Recovery, replay, cancellation and bounded diagnostics. #44–48 closed | #49 integrated environment and recovery evidence, then #50 owner decision |
+| 2.5 · Reliability | Stacked PRs A–G (`#62`–`#68`, PRs #81–#87) implemented and locally verified with scripted providers, real PostgreSQL 16 + RLS, and real Redis (awaiting sequential owner review/merge into `dev`) | Owner review/merge of PRs #81–#87; separate live paid provider console sign-off, `#49`, and `#50` remain pending |
 | 3 and 4 | Planned channels, inbox and transaction workflows | No customer sends, orders or pilot authorization follows from preview tests |
 
 ### What passed and what failed
