@@ -23,6 +23,13 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
     redis.del("plugent:test_chat:90:91:#{id}")
   end
 
+  it 'pins the admission generation privately across queueing and replay' do
+    control = Plugent::Assistant::LlmControlStore.new.current
+    store.create(request_id: id, preview_session_id: nil, text: 'hello')
+    expect(store.show(id)).not_to have_key(:expected_generation)
+    expect(store.claim(id)[:expected_generation]).to eq(control.generation)
+  end
+
   def accept(reason = 'staff_requested')
     result = { outcome: 'would_handoff', reason_code: reason }
     proposal = { expected_version: 0, state: { 'policy_revision' => 3 } }

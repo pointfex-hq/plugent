@@ -75,9 +75,27 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
     shop.destroy!
   end
 
+  it 'retains the selected item after an offline SKU answer and resolves the next short question' do
+    first = responder.call(context: context, message: 'Price of PNJ-104?', language: 'en')
+    state = Plugent::Assistant::Agent::SessionContext.next_state(
+      previous: {}, message: 'Price of PNJ-104?', result: first, observed: first[:observed]
+    )
+    expect(state.dig('selected_item', 'sku')).to eq('PNJ-104')
+    follow_up = responder.call(context: context, message: 'etar dam koto?', language: 'banglish', session_state: state)
+    expect(follow_up[:reply_text]).to include('1850')
+  end
+
+  it 'does not quote a fee when policy lookup failed' do
+    knowledge = instance_double(Plugent::Assistant::Tools::SearchShopKnowledge, call: { ok: false })
+    result = described_class.new(knowledge_tool: knowledge).call(
+      context: context, message: 'Sylhet e delivery charge koto?', language: 'banglish'
+    )
+    expect(result).to be_nil
+  end
+
   describe '20-question offline battery across English, Banglish, and Bangla with zero model calls' do
     it 'answers the 4 exact price queries (SKU and single verified selected_variant)' do
-      state = { 'selected_variant' => { 'id' => selected_variant.id, 'catalogue_item_id' => multi_price_item.id } }
+      state = { 'selected_variant' => { 'id' => selected_variant.id, 'item_id' => multi_price_item.id, 'options' => { 'size' => 'L' } } }
 
       q1 = responder.call(context: context, message: 'Price of PNJ-104?', language: 'en')
       q2 = responder.call(context: context, message: 'PNJ-104 er dam koto?', language: 'banglish')
@@ -93,7 +111,7 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
     end
 
     it 'answers the 4 availability queries without ever exposing numeric stock counts' do
-      state = { 'selected_variant' => { 'id' => selected_variant.id, 'catalogue_item_id' => multi_price_item.id } }
+      state = { 'selected_variant' => { 'id' => selected_variant.id, 'item_id' => multi_price_item.id, 'options' => { 'size' => 'L' } } }
 
       q5 = responder.call(context: context, message: 'Is PNJ-104 in stock?', language: 'en')
       q6 = responder.call(context: context, message: 'KRT-202 স্টকে আছে কি?', language: 'bn')

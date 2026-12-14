@@ -48,14 +48,15 @@ class Plugent::Assistant::ReplyBudget
     profile = build_ledger_profile(meta)
     @ledger.reserve!(
       account_id: account_id, reserved_micro_bdt: micro_bdt, profile: profile,
-      turn_id: turn_id, attempt_no: attempt_no, claim_token: meta[:claim_token], wire_bytes: meta[:wire_bytes]
+      turn_id: turn_id, attempt_no: attempt_no, claim_token: meta[:claim_token], wire_bytes: meta[:wire_bytes],
+      profile_fingerprint: meta[:profile_fingerprint]
     )
   rescue ActiveRecord::ActiveRecordError, PG::Error, ArgumentError
     raise Rejected, 'budget_unavailable'
   end
 
-  def mark_dispatching(account_id:, attempt_id:, claim_token: nil)
-    @ledger.mark_dispatching!(account_id: account_id, attempt_id: attempt_id, claim_token: claim_token)
+  def mark_dispatching(account_id:, attempt_id:, claim_token: nil, expected_generation: nil)
+    @ledger.mark_dispatching!(account_id: account_id, attempt_id: attempt_id, claim_token: claim_token, expected_generation: expected_generation)
   rescue ActiveRecord::ActiveRecordError, PG::Error
     false
   end

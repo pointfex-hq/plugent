@@ -21,13 +21,14 @@ class Plugent::Assistant::PreviewTurns
     session_key = preview_session_id ? verify_session(preview_session_id) : SecureRandom.uuid
     digest_input = photo ? "#{text}\0#{Digest::SHA256.hexdigest(photo)}" : text
     digest = OpenSSL::HMAC.hexdigest('SHA256', Rails.application.secret_key_base, digest_input)
-    row = { turn_id: id, request_id: id, status: 'queued', session_key: session_key,
+    generation = Plugent::Assistant::LlmControlStore.new.current.generation
+    row = { expected_generation: generation, turn_id: id, request_id: id, status: 'queued', session_key: session_key,
             preview_session_id: preview_session_id || verifier.generate([@account_id, @actor_id, session_key], expires_in: TTL),
             policy_revision: policy_revision, text: photo ? '' : text, digest: digest }
     stored = insert_turn(row, text, photo)
     verify_replay!(stored, digest, session_key, preview_session_id)
     public_data(stored)
-  rescue Redis::BaseError
+  rescue Redis::BaseError, ActiveRecord::ActiveRecordError, PG::Error
     raise Plugent::RequestError.new(:service_unavailable, 'preview_unavailable')
   end
 
@@ -128,7 +129,7 @@ class Plugent::Assistant::PreviewTurns
   end
 
   def public_data(row)
-    data = row.except(:text, :photo, :minimum_ttl, :claim_token, :digest, :session_key, :policy_revision)
+    data = row.except(:text, :photo, :minimum_ttl, :claim_token, :digest, :session_key, :policy_revision, :expected_generation)
     data[:reason_code] = Plugent::Assistant::PreviewDiagnostics.failure(data[:reason_code]) if data[:outcome] == 'safe_fallback' && data[:trace]
     data[:trace] = Plugent::Assistant::PreviewDiagnostics.trace(data[:trace]) if data[:trace]
     data

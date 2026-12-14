@@ -38,8 +38,9 @@ class Plugent::Assistant::ProviderConfig
     }
   }.freeze
 
-  def self.providers_from_env(primary_default: 'groq', allow_generic_env: true)
+  def self.providers_from_env(primary_default: 'groq', allow_generic_env: true, allow_fallback: true)
     names = selected_names(primary_default: primary_default, allow_generic_env: allow_generic_env)
+    names = names.first(1) unless allow_fallback
     names.each_with_index.filter_map do |name, index|
       build_provider(name, primary: index.zero?, allow_generic_env: allow_generic_env)
     end

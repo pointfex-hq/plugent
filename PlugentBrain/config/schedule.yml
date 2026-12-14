@@ -2,6 +2,12 @@
 # use https://crontab.guru/ to validate
 # validations for this file exist in /spec/configs/schedule_spec.rb
 
+plugent_reconcile_llm_attempts:
+  cron: '*/5 * * * *'
+  class: 'Plugent::ReconcileLlmAttemptsJob'
+  queue: low
+  active_job: true
+
 # Recover committed monitor work after interrupted jobs or enqueue failures.
 dispatch_conversation_monitors_job:
   cron: '* * * * *'

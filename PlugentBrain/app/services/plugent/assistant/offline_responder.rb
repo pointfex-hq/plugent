@@ -69,7 +69,9 @@ class Plugent::Assistant::OfflineResponder
 
   def conditional_delivery_policy?(context)
     result = @knowledge_tool.call(arguments: { 'query' => 'delivery' }, context: context)
-    result[:ok] && Array(result.dig(:data, :entries)).any?
+    return true unless result[:ok] && result.dig(:data, :entries).is_a?(Array)
+
+    result.dig(:data, :ambiguous) || result.dig(:data, :entries).any?
   end
 
   def resolve_product_target(context, parsed, session_state)
@@ -82,7 +84,7 @@ class Plugent::Assistant::OfflineResponder
     response = @product_tool.call(arguments: { 'sku' => sku }, context: context)
     item = response.dig(:data, :item)
     return unless response[:ok] && response.dig(:data, :found) && item
-    return if ambiguous_variant_pricing?(item)
+    return if requires_variant_selection?(item)
 
     product_payload(item, nil, response[:sources])
   end
@@ -101,7 +103,7 @@ class Plugent::Assistant::OfflineResponder
   def selected_item_id(session_state)
     return unless session_state.is_a?(Hash)
 
-    id = session_state.dig('selected_variant', 'catalogue_item_id') || session_state.dig('selected_item', 'id')
+    id = session_state.dig('selected_variant', 'item_id') || session_state.dig('selected_item', 'id')
     id if id.is_a?(Integer) && id.positive?
   end
 
@@ -115,16 +117,13 @@ class Plugent::Assistant::OfflineResponder
       return product_payload(item, variant, Array(sources) + [var_source])
     end
 
-    return if ambiguous_variant_pricing?(item)
+    return if requires_variant_selection?(item)
 
     product_payload(item, nil, sources)
   end
 
-  def ambiguous_variant_pricing?(item)
-    variants = Array(item[:variants])
-    return false if variants.size <= 1
-
-    variants.pluck(:effective_price_bdt).uniq.size > 1
+  def requires_variant_selection?(item)
+    item[:variants_truncated] || item[:total_variants].to_i.positive? || Array(item[:variants]).any?
   end
 
   def product_payload(item, variant, sources)
@@ -134,8 +133,13 @@ class Plugent::Assistant::OfflineResponder
     {
       label: label, price_mode: item[:price_mode], price_bdt: price_bdt,
       stock_state: stock_state, sources: Array(sources),
-      observed: { items: [item], variants: variant ? [variant] : [] }
+      observed: observed_selection(item, variant)
     }
+  end
+
+  def observed_selection(item, variant)
+    variants = variant ? { variant[:id] => { id: variant[:id], item_id: item[:id], options: variant[:options] } } : {}
+    { items: { item[:id] => item.slice(:id, :name, :sku) }, variants: variants }
   end
 
   def variant_label(variant)

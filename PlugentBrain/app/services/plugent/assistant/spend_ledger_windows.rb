@@ -27,7 +27,7 @@ class Plugent::Assistant::SpendLedgerWindows
 
     shop_daily.update!(migrated_redis_micro_bdt: legacy)
     adjust!(windows, legacy, 0)
-    clear_legacy_redis_spend(account_id, date)
+    ActiveRecord.after_all_transactions_commit { clear_legacy_redis_spend(account_id, date) }
   end
 
   def enforce_caps!(amount:, windows:)

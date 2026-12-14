@@ -98,6 +98,14 @@ bundle exec rspec spec/services/plugent spec/requests/api/v1/accounts/plugent sp
 
 Configure approved server-side profiles via `PLUGENT_LLM_PROFILES_JSON` (with `PLUGENT_APPROVED_LLM_HOSTS` if adding non-default hosts) and manage runtime profile switching, rollback, and emergency pause at `/super_admin/plugent_llm_controls` as an authenticated `SuperAdmin` (shop owners are denied on the server).
 
+Before activation, run the offline compatibility check from PlugentBrain with an existing Super Admin ID and configured profile key. Keep credentials server-side.
+
+```sh
+bundle exec rails runner 'admin = SuperAdmin.find(ENV.fetch("ADMIN_ID")); Plugent::Assistant::LlmRuntimeControlService.new.verify_profile!(actor_id: admin.id, profile_key: ENV.fetch("PROFILE_KEY")) { |_, router| router.replay_tool_contract? }; puts "Offline wire check passed"'
+```
+
+This checks local request serialization only. It does not prove remote availability, billing, model tool support or language quality. Rerun after a configuration change. Pause dispatch and drain old workers before deploying the generation checks. Confirm the low queue runs Plugent::ReconcileLlmAttemptsJob every five minutes through the existing scheduler. Do not add a duplicate schedule.
+
 ### Manual verification of prepared unseen evaluation cases (`docs/P2_1_AGENT_FRESH_EVAL.json`)
 
 `docs/P2_1_AGENT_FRESH_EVAL.json` contains 12 prepared unseen fictional scenarios (`P21-E01` – `P21-E12`). They are **not** scored automatically by CI (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`). To produce a real live evaluation score and Bangla naturalness review:

@@ -3,7 +3,6 @@
 class Plugent::Assistant::SpendLedger
   TIMEZONE = 'Asia/Dhaka'
   CONVERSION_RULE = 'ceil_usd_x_rate_micro_bdt'
-  DEFAULT_USD_BDT_RATE = BigDecimal(125)
 
   Reservation = Data.define(:attempt_id, :account_id, :turn_id, :attempt_no, :reserved_micro_bdt, :period_date, :period_month)
 
@@ -27,8 +26,10 @@ class Plugent::Assistant::SpendLedger
     build_reservation(attempt)
   end
 
-  def mark_dispatching!(account_id:, attempt_id:, claim_token: nil)
+  def mark_dispatching!(account_id:, attempt_id:, claim_token: nil, expected_generation: nil)
     with_assistant_ledger_tx(account_id) do
+      return false unless Plugent::LlmRuntimeControl.dispatch_allowed?(expected_generation)
+
       attempt = Plugent::LlmAttemptLedger.lock('FOR UPDATE').find_by(id: attempt_id, account_id: account_id)
       return false unless attempt&.state == 'reserved'
       return false if claim_token.present? && attempt.claim_token.present? && attempt.claim_token != claim_token
@@ -117,10 +118,10 @@ class Plugent::Assistant::SpendLedger
     profile = attrs[:profile]
     {
       account_id: attrs[:account_id], turn_id: meta.fetch(:turn_id), attempt_no: meta.fetch(:attempt_no, 1),
-      profile_key: profile.key, profile_fingerprint: profile.fingerprint,
+      profile_key: profile.key, profile_fingerprint: meta[:profile_fingerprint].presence || profile.fingerprint,
       provider: profile.provider, model: profile.model, state: 'reserved',
       period_date: attrs[:date], period_month: attrs[:month], reserved_micro_bdt: attrs[:amount],
-      usd_to_bdt_rate: usd_to_bdt_rate, conversion_rule: CONVERSION_RULE,
+      usd_to_bdt_rate: Plugent::Assistant::ProviderPricing.usd_to_bdt_rate, conversion_rule: CONVERSION_RULE,
       input_rate_usd_per_m: attrs[:rates].first, output_rate_usd_per_m: attrs[:rates].last,
       claim_token: meta[:claim_token], wire_bytes: meta[:wire_bytes]
     }
@@ -192,10 +193,6 @@ class Plugent::Assistant::SpendLedger
   def current_periods
     now = @clock.call.in_time_zone(TIMEZONE)
     [now.to_date, now.strftime('%Y-%m')]
-  end
-
-  def usd_to_bdt_rate
-    BigDecimal(ENV.fetch('PLUGENT_USD_TO_BDT_RATE', DEFAULT_USD_BDT_RATE.to_s))
   end
 
   def default_redis

@@ -27,7 +27,7 @@ class Plugent::Assistant::LlmControlStore
     row = current(role: 'assistant')
     row.paused? || row.draining?
   rescue ActiveRecord::ActiveRecordError, PG::Error
-    false
+    true
   end
 
   def generation_matches?(expected_generation)
@@ -48,7 +48,7 @@ class Plugent::Assistant::LlmControlStore
     end
     count
   rescue Redis::BaseError
-    0
+    1 # An unreadable queue cannot prove a successful drain.
   end
 
   def live_active_turn?(redis, active_key)
@@ -56,15 +56,12 @@ class Plugent::Assistant::LlmControlStore
     turn_id = redis.get(active_key)
     return false unless parts.size >= 5 && turn_id.present?
 
-    raw = redis.get("plugent:test_chat:#{parts[3]}:#{parts[4]}:#{turn_id}")
+    turn_key = "plugent:test_chat:#{parts[3]}:#{parts[4]}:#{turn_id}"
+    raw = redis.eval(Plugent::Assistant::PreviewTurnScripts::READ, keys: [turn_key])
     parsed = raw && JSON.parse(raw)
-    return true if parsed.is_a?(Hash) && %w[queued running].include?(parsed['status'])
-
-    redis.del(active_key)
-    false
+    parsed.is_a?(Hash) && %w[queued running].include?(parsed['status'])
   rescue JSON::ParserError
-    redis.del(active_key)
-    false
+    true
   end
 
   def recent_audits(limit: 20)

@@ -15,7 +15,8 @@ class Plugent::Assistant::ProviderRouter
     controlled = Plugent::Assistant::LlmRuntimeControlService.new.resolve_active_router
     return controlled if controlled
 
-    new(providers: Plugent::Assistant::ProviderConfig.providers_from_env(primary_default: 'groq', allow_generic_env: true))
+    providers = Plugent::Assistant::ProviderConfig.providers_from_env(allow_fallback: false)
+    new(providers: providers, allow_fallback: false)
   end
 
   def initialize(providers:, circuit: CIRCUIT, clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }, allow_fallback: true)
@@ -23,6 +24,10 @@ class Plugent::Assistant::ProviderRouter
     @providers = providers.select(&:configured?).first(@allow_fallback ? 2 : 1)
     @circuit = circuit
     @clock = clock
+  end
+
+  def replay_tool_contract?
+    @providers.one? && @providers.first.replay_tool_contract?
   end
 
   def configured?

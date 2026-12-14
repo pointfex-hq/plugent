@@ -82,11 +82,16 @@ class Plugent::Assistant::LlmProfile
 
   def validate_destination!(approved_hosts)
     uri = URI.parse(base_url.to_s)
-    valid_scheme = %w[https http].include?(uri.scheme)
     host = uri.host.to_s.downcase
-    raise EligibilityError, 'unapproved_destination' unless valid_scheme && host.present? && approved_hosts.include?(host)
+    raise EligibilityError, 'unapproved_destination' unless permitted_uri?(uri) && host.present? && approved_hosts.include?(host)
   rescue URI::InvalidURIError
     raise EligibilityError, 'unapproved_destination'
+  end
+
+  def permitted_uri?(uri)
+    return false if uri.userinfo || uri.query || uri.fragment
+
+    uri.scheme == 'https' || (uri.scheme == 'http' && %w[localhost 127.0.0.1].include?(uri.host))
   end
 
   def validate_pricing!
