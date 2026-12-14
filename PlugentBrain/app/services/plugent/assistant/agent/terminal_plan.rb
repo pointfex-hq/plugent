@@ -18,6 +18,9 @@ class Plugent::Assistant::Agent::TerminalPlan
   QUESTIONS = {
     'item' => ['Which product do you mean?', 'Kon product-er kotha bolchen?', 'কোন পণ্যটির কথা বলছেন?'],
     'variant' => ['Which size or colour do you mean?', 'Kon size ba color-er kotha bolchen?', 'কোন সাইজ বা রঙটির কথা বলছেন?'],
+    'policy' => ['Which policy detail would you like me to check with the shop?',
+                 'Policy-r kon bishoyta dokaner sathe check korbo?',
+                 'নীতির কোন বিষয়টি দোকানের সঙ্গে যাচাই করব?'],
     'location' => ['Which area is delivery to?', 'Kon area-te delivery hobe?', 'কোন এলাকায় ডেলিভারি হবে?'],
     'preference' => [
       'What style, colour, size, or budget would you prefer?',
@@ -158,6 +161,7 @@ class Plugent::Assistant::Agent::TerminalPlan
 
   def unavailable
     return clarify({ 'mode' => 'clarify', 'question' => 'budget' }) if evidence.budget_unclear?
+    return clarify({ 'mode' => 'clarify', 'question' => 'policy' }) if evidence.knowledge_unclear?
 
     payload('safe_fallback', 'evidence_unavailable', Plugent::Assistant::Agent::SafetyPolicy.fallback_reply(@language))
   end

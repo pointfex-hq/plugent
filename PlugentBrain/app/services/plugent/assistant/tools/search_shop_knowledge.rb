@@ -25,7 +25,7 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
       item = Plugent::CatalogueItem.visible_to_assistant(account.id).find_by(id: item_id) if item_id
       result = load_candidates(account.id, item: item, query: query)
       ranked = rank_entries(result.entries, query, item)
-      build_response(ranked.first(limit), item, ambiguous: ranked.many? || result.scan_capped)
+      build_response(ranked.first(limit), item, coverage_complete: !result.scan_capped && ranked.size <= limit)
     end
   end
 
@@ -93,7 +93,7 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     0
   end
 
-  def build_response(entries, item, ambiguous:)
+  def build_response(entries, item, coverage_complete:)
     serialized = entries.map do |entry|
       {
         id: entry.id, revision: entry.revision, kind: entry.kind, title: entry.title,
@@ -106,6 +106,7 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     sources = entries.map do |entry|
       { id: entry.id, kind: 'faq', label: entry.title, revision: entry.revision, fields_used: %w[title body] }
     end
-    { ok: true, data: { entries: serialized, ambiguous: ambiguous }, sources: sources }
+    data = { entries: serialized, ambiguous: entries.many? || !coverage_complete, coverage_complete: coverage_complete }
+    { ok: true, data: data, sources: sources }
   end
 end

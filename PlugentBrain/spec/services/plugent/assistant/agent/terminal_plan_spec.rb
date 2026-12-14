@@ -68,6 +68,20 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     end
   end
 
+  it 'grounds explicitly typed warranty and serving counts without inferring missing fields', :aggregate_failures do
+    item[:custom_fields].merge!('warranty_months' => 12, 'portion' => '2 servings', 'allergens' => 'unverified')
+    claims = attach.index_by { |entry| entry.fetch('kind') }
+    result = render_raw("GROUNDED: #{claims.fetch('warranty_months').fetch('ref')}, #{claims.fetch('portion').fetch('ref')}")
+    expect(result[:reply_text]).to include('Warranty: 12 months', 'Portion: 2 servings')
+    expect(result[:sources]).to include(hash_including(fields_used: %w[warranty_months portion]))
+    expect(claims).not_to have_key('allergens')
+
+    item[:revision] += 1
+    details[:sources].first[:revision] = item[:revision]
+    item[:custom_fields].merge!('warranty_months' => 'lifetime', 'portion' => '2')
+    expect(attach.pluck('kind')).not_to include('warranty_months', 'portion')
+  end
+
   it 'requires identical typed turn, field, revision, variant and parent identity', :aggregate_failures do
     claim = attach.find { |entry| entry['kind'] == 'price' && entry['item_id'] }
     expect(render({ mode: 'grounded', claims: [claim] })[:reply_text]).to include('৳80.00', 'L')
@@ -130,6 +144,24 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(render({ mode: 'grounded', claims: claims })).to be_nil
     entry[:body_complete] = false
     expect(attach(read, tool: 'search_shop_knowledge')).to be_empty
+  end
+
+  it 'keeps clearly distinct published topics and clarifies competing answers', :aggregate_failures do
+    hours = { id: 21, revision: 1, kind: 'hours', title: 'Hours', body: 'Open Sunday.', body_complete: true }
+    delivery = { id: 22, revision: 1, kind: 'delivery', title: 'Delivery coverage', body: 'We serve Sylhet.', body_complete: true }
+    entries = [hours, delivery]
+    payload = { ok: true, data: { entries: entries, ambiguous: true, coverage_complete: true },
+                sources: entries.map { |entry| entry.slice(:id, :revision).merge(kind: 'faq') } }
+    claims = attach(payload, tool: 'search_shop_knowledge')
+
+    expect(render({ mode: 'grounded', claims: claims })[:reply_text]).to include('Open Sunday', 'We serve Sylhet')
+
+    conflicting = delivery.merge(id: 23, body: 'We do not serve Sylhet.')
+    attach(payload.merge(data: { entries: [conflicting], coverage_complete: true },
+                         sources: [conflicting.slice(:id, :revision).merge(kind: 'faq')]), tool: 'search_shop_knowledge')
+    expect(render({ mode: 'grounded', claims: [claims.last] })).to be_nil
+    expect(render_raw('UNAVAILABLE')).to include(outcome: 'clarify', reason_code: 'clarify_policy', sources: [])
+    expect(render({ mode: 'grounded', claims: [claims.first] })[:reply_text]).to include('Open Sunday')
   end
 
   it 'refuses definitive policy replies for competing applicable policies or capped incomplete coverage', :aggregate_failures do
