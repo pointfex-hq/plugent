@@ -133,4 +133,39 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
 
     store.cancel(id)
   end
+
+  it 'suppresses a completed turn and invalidates Redis memory on read when a cited product price changes' do
+    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(
+        account_id: shop.id, kind: 'product', name: 'Silk Panjabi', sku: 'SLK-1',
+        status: 'visible', price_mode: 'fixed', price_bdt: 1500, stock: 5
+      )
+    end
+    created = store.create(request_id: id, text: 'Price of SLK-1?', preview_session_id: nil, policy_revision: 0)
+    claimed = store.claim(id)
+    session_key = "preview:#{claimed.fetch(:session_key)}"
+    memory = Plugent::Assistant::ConversationMemory.new(redis: redis)
+    result = {
+      outcome: 'answer', reason_code: 'agent_answer', language: 'en', reply_text: 'Silk Panjabi costs ৳1500.',
+      sources: [{ id: item.id, kind: 'catalogue_item', label: 'Silk Panjabi', revision: item.revision, fields_used: %w[price] }]
+    }
+    proposal = {
+      expected_version: 0, user_message: 'Price of SLK-1?', assistant_message: 'Silk Panjabi costs ৳1500.',
+      state: { 'policy_revision' => 0, 'selected_item' => { 'id' => item.id, 'name' => 'Silk Panjabi' } }
+    }
+    expect(store.complete_with_memory(id, claimed, result, memory: memory, memory_proposal: proposal)).to be(true)
+    expect(poll).to include('outcome' => 'answer', 'reply_text' => 'Silk Panjabi costs ৳1500.')
+
+    # Seller edits the product price, bumping revision after Redis commit.
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      item.update!(price_bdt: 1950, revision: item.revision + 1)
+    end
+
+    stale = poll
+    expect(stale).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence', 'reply_text' => nil, 'sources' => [])
+    expect(memory.read_snapshot(account_id: shop.id, session_key: session_key, policy_revision: 0)).to eq(
+      version: 0, history: [], state: {}
+    )
+    expect(created[:turn_id]).to eq(id)
+  end
 end
