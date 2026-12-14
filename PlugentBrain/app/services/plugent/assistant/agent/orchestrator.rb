@@ -13,8 +13,10 @@ class Plugent::Assistant::Agent::Orchestrator
     @provider = provider
     @tools = tools
     @limits = limits
-    @budget = budget
-    @rate_limiter = options.fetch(:rate_limiter, Plugent::Assistant::ProviderRateLimiter.new)
+    @guard = Plugent::Assistant::Agent::BudgetGuard.new(
+      budget: budget, rate_limiter: options.fetch(:rate_limiter, Plugent::Assistant::ProviderRateLimiter.new)
+    )
+    @offline_responder = options.fetch(:offline_responder, Plugent::Assistant::OfflineResponder.new)
     @logger = options.fetch(:logger, Rails.logger)
     @clock = options.fetch(:clock, -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
   end
@@ -22,43 +24,55 @@ class Plugent::Assistant::Agent::Orchestrator
   def call(context:, message:, history: [], **options)
     raise ArgumentError, 'assistant_context_required' unless context.is_a?(Plugent::AssistantContext)
 
-    session_state = options[:session_state]
-    resolved_language = Plugent::Assistant::Agent::SessionContext.resolve_language(message, options[:language], session_state)
-    trace = build_trace(options[:turn_id], options[:claim_token])
-    policy_hit = SafetyPolicy.check(message: message, language: resolved_language, limits: @limits)
-    return finalize_policy(policy_hit, context, trace) if policy_hit
+    turn = prepare_turn(context, message, options)
+    policy_hit = SafetyPolicy.check(message: message, language: turn[:language], limits: @limits)
+    return finalize_policy(policy_hit, context, turn[:trace]) if policy_hit
 
     preflight_error = check_provider_readiness
-    return fallback_response(preflight_error, resolved_language, trace, context) if preflight_error
+    return offline_or_fallback(preflight_error, turn) if preflight_error
 
-    messages = Plugent::Assistant::Agent::PromptBuilder.build_messages(
-      limits: @limits, context: context, message: message, history: history, session_state: session_state,
-      system_instructions: options[:system_instructions], language: resolved_language, persona: options[:persona]
-    )
-    terminal = Plugent::Assistant::Agent::TerminalPlan.new(
-      context: context, messages: messages, language: resolved_language, limits: @limits, session_state: session_state
-    )
-    run_agent_loop(context: context, messages: messages, language: resolved_language, trace: trace, terminal: terminal)
+    execute_turn(turn, history, options)
+  rescue Plugent::Assistant::ReplyBudget::Rejected => e
+    turn[:trace].record_budget_rejection(e.message)
+    offline_or_fallback(e.message, turn)
+  rescue Plugent::Assistant::ProviderAdapter::Error => e
+    turn[:trace].record_provider_error(e)
+    offline_or_fallback(e.message, turn)
   end
 
   private
 
-  def build_trace(turn_id = nil, claim_token = nil)
-    TurnTrace.new(
+  def prepare_turn(context, message, options)
+    session_state = options[:session_state]
+    language = Plugent::Assistant::Agent::SessionContext.resolve_language(message, options[:language], session_state)
+    trace = TurnTrace.new(
       started: @clock.call, timeout_seconds: @limits.total_turn_timeout_seconds,
-      initial_model: @provider.model, clock: @clock, turn_id: turn_id, claim_token: claim_token
+      initial_model: @provider.model, clock: @clock, turn_id: options[:turn_id], claim_token: options[:claim_token]
     )
+    { context: context, message: message, language: language, session_state: session_state, trace: trace }
+  end
+
+  def execute_turn(turn, history, options)
+    messages = Plugent::Assistant::Agent::PromptBuilder.build_messages(
+      limits: @limits, context: turn[:context], message: turn[:message], history: history, session_state: turn[:session_state],
+      system_instructions: options[:system_instructions], language: turn[:language], persona: options[:persona]
+    )
+    terminal = Plugent::Assistant::Agent::TerminalPlan.new(
+      context: turn[:context], messages: messages, language: turn[:language], limits: @limits, session_state: turn[:session_state]
+    )
+    run_agent_loop(turn: turn, messages: messages, terminal: terminal)
   end
 
   def check_provider_readiness
-    return 'provider_paused' if @rate_limiter&.paused?
+    return 'provider_paused' if @guard.paused?
     return 'provider_unconfigured' unless @provider.configured?
     return 'provider_capability_unsupported' if @tools.any? && !@provider.supports_tools?
 
     nil
   end
 
-  def run_agent_loop(context:, messages:, language:, trace:, terminal:)
+  def run_agent_loop(turn:, messages:, terminal:)
+    context, language, trace = turn.values_at(:context, :language, :trace)
     @limits.max_model_rounds.times do
       remaining = trace.remaining_seconds
       return fallback_response('turn_timeout', language, trace, context) unless remaining.positive?
@@ -72,12 +86,17 @@ class Plugent::Assistant::Agent::Orchestrator
     end
 
     fallback_response('budget_exhausted', language, trace, context)
-  rescue Plugent::Assistant::ReplyBudget::Rejected => e
-    trace.record_budget_rejection(e.message)
-    fallback_response(e.message, language, trace, context)
-  rescue Plugent::Assistant::ProviderAdapter::Error => e
-    trace.record_provider_error(e)
-    fallback_response(e.message, language, trace, context)
+  end
+
+  def offline_or_fallback(reason_code, turn)
+    if @offline_responder && Plugent::Assistant::OfflineResponder::OUTAGE_REASONS.include?(reason_code)
+      offline = @offline_responder.call(
+        context: turn[:context], message: turn[:message], language: turn[:language], session_state: turn[:session_state]
+      )
+      return build_result(offline, turn[:trace], turn[:context]) if offline
+    end
+
+    fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
   end
 
   def finish_turn(terminal, response, trace, language, context)
@@ -85,37 +104,6 @@ class Plugent::Assistant::Agent::Orchestrator
     return build_result(result.merge(observed: terminal.evidence.observed_records), trace, context) if result
 
     fallback_response('invalid_output', language, trace, context)
-  end
-
-  def reserve_attempt(context, microusd, trace, meta: {})
-    check_rate_limit!(context.account_id, meta)
-    micro_bdt = (microusd * Plugent::Assistant::GroundedReply::USD_BDT).ceil
-    return reserve_durable_attempt(context, micro_bdt, trace, meta) if @budget.is_a?(Plugent::Assistant::ReplyBudget)
-
-    error = @budget.reserve(context.account_id, micro_bdt)
-    raise Plugent::Assistant::ReplyBudget::Rejected, error if error
-
-    trace.record_budget_reservation(micro_bdt)
-    nil
-  end
-
-  def reserve_durable_attempt(context, micro_bdt, trace, meta)
-    merged_meta = (meta || {}).merge(claim_token: trace.claim_token)
-    reservation = @budget.reserve_attempt(
-      account_id: context.account_id, micro_bdt: micro_bdt, turn_id: trace.turn_id, attempt_no: trace.rounds, meta: merged_meta
-    )
-    fenced = !@budget.mark_dispatching(account_id: context.account_id, attempt_id: reservation.attempt_id, claim_token: trace.claim_token)
-    raise Plugent::Assistant::ReplyBudget::Rejected, 'attempt_fenced' if fenced
-
-    trace.record_budget_reservation(micro_bdt)
-    reservation
-  end
-
-  def check_rate_limit!(account_id, meta)
-    return unless @rate_limiter && meta.is_a?(Hash) && meta[:credential_alias].present?
-
-    estimated_tokens = (meta[:wire_bytes].to_i / 4) + 512
-    @rate_limiter.admit!(account_id: account_id, credential_alias: meta[:credential_alias], estimated_tokens: estimated_tokens)
   end
 
   def execute_model_round(messages, remaining, trace, context)
@@ -127,28 +115,15 @@ class Plugent::Assistant::Agent::Orchestrator
     last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
-      reservation = reserve_attempt(context, microusd, trace, meta: meta)
+      reservation = @guard.reserve(context: context, microusd: microusd, trace: trace, meta: meta)
     end
-    settle_reservation(context.account_id, reservation, usage: response.usage, telemetry: response.telemetry)
+    @guard.settle(account_id: context.account_id, reservation: reservation, usage: response.usage, telemetry: response.telemetry)
     trace.record_model_round(response, round_started)
     response
   rescue Plugent::Assistant::ProviderAdapter::Error => e
-    record_rate_cooldown(last_meta, e.telemetry)
-    settle_reservation(context.account_id, reservation, usage: nil, telemetry: e.telemetry)
+    @guard.record_cooldown(meta: last_meta, telemetry: e.telemetry)
+    @guard.settle(account_id: context.account_id, reservation: reservation, usage: nil, telemetry: e.telemetry)
     raise
-  end
-
-  def record_rate_cooldown(meta, telemetry)
-    return unless @rate_limiter && meta.is_a?(Hash) && meta[:credential_alias].present?
-    return unless [429, 503].include?(telemetry&.dig(:http_status))
-
-    @rate_limiter.record_cooldown(credential_alias: meta[:credential_alias], retry_after_seconds: telemetry[:retry_after_seconds])
-  end
-
-  def settle_reservation(account_id, reservation, usage:, telemetry:)
-    return unless reservation && @budget.is_a?(Plugent::Assistant::ReplyBudget)
-
-    @budget.settle_attempt(account_id: account_id, attempt_id: reservation.attempt_id, usage: usage, telemetry: telemetry || {})
   end
 
   def dispatch_tool_calls(tool_calls, messages, context, trace, evidence)
