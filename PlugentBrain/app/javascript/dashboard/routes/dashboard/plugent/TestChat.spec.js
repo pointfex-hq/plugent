@@ -525,3 +525,19 @@ it('guards duplicate submits inside one tab but does not coordinate a second mou
     tabTwo.unmount();
   }
 });
+
+it('shows a busy alert and preserves the unsent draft text on 409 preview_turn_busy', async () => {
+  createWorkspaceRecord.mockRejectedValueOnce({
+    response: { status: 409, data: { error: { code: 'preview_turn_busy' } } },
+  });
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view, 'Unsent follow-up draft');
+  expect(view.get('[role="alert"]').text()).toContain(
+    'Another test message is already running'
+  );
+  expect(view.get('#plugent-preview-text').element.value).toBe(
+    'Unsent follow-up draft'
+  );
+  expect(view.get('#plugent-preview-text').element.disabled).toBe(false);
+});

@@ -120,5 +120,34 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
       expect(store.complete(id, current, { outcome: 'clarify' })).to be_truthy
       expect(store.show(id)).to include(outcome: 'clarify')
     end
+
+    it 'enforces one active turn per session, allows identical replay, and releases on completion or cancel' do
+      first = store.create(request_id: id, text: 'First question', preview_session_id: nil, policy_revision: 3)
+      session_token = first.fetch(:preview_session_id)
+
+      expect(store.create(request_id: id, text: 'First question', preview_session_id: session_token, policy_revision: 3))
+        .to include(turn_id: id, status: 'queued')
+
+      second_id = SecureRandom.uuid
+      busy_call = lambda do
+        store.create(request_id: second_id, text: 'Second concurrent question', preview_session_id: session_token, policy_revision: 3)
+      end
+      expect(&busy_call).to raise_error(Plugent::RequestError) do |err|
+        expect(err.status).to eq(:conflict)
+        expect(err.code).to eq('preview_turn_busy')
+      end
+
+      claimed = store.claim(id)
+      store.complete(id, claimed, { outcome: 'answer', reply_text: 'Done' })
+      second = store.create(request_id: second_id, text: 'Second concurrent question', preview_session_id: session_token, policy_revision: 3)
+      expect(second).to include(turn_id: second_id, status: 'queued')
+
+      store.cancel(second_id)
+      third_id = SecureRandom.uuid
+      expect(store.create(request_id: third_id, text: 'Third question', preview_session_id: session_token, policy_revision: 3))
+        .to include(turn_id: third_id, status: 'queued')
+      store.cancel(third_id)
+      redis.del("plugent:test_chat:90:91:#{second_id}", "plugent:test_chat:90:91:#{third_id}")
+    end
   end
 end

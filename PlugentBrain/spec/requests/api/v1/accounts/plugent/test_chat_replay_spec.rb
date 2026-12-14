@@ -118,4 +118,19 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     expect(data).to eq(poll)
     expect(data).to include('reason_code' => 'photo_no_match', 'cards' => [], 'sources' => [])
   end
+
+  it 'rejects a distinct concurrent submission in the same session with 409 preview_turn_busy without enqueuing a duplicate job' do
+    post path, params: params, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:accepted)
+    session_token = response.parsed_body.dig('data', 'preview_session_id')
+    expect(enqueued_jobs.count { |j| j[:job] == Plugent::PreviewTurnJob }).to eq(1)
+
+    post path, params: { request_id: SecureRandom.uuid, preview_session_id: session_token, text: 'Concurrent second message' },
+               headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(response.parsed_body.dig('error', 'code')).to eq('preview_turn_busy')
+    expect(enqueued_jobs.count { |j| j[:job] == Plugent::PreviewTurnJob }).to eq(1)
+
+    store.cancel(id)
+  end
 end

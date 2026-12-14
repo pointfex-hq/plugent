@@ -172,7 +172,7 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
     expect(data.to_json).not_to include(marker)
   end
 
-  it 'documents concurrent two-tab API submits on one session and verifies memory TTL expiry', :aggregate_failures do
+  it 'blocks concurrent two-tab API submits on one session with 409 preview_turn_busy and verifies memory TTL expiry', :aggregate_failures do
     captured = []
     stub_groq_http!(captured: captured, mode: :success)
 
@@ -187,8 +187,11 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
     post "#{base_path}/turns", params: { request_id: id_a, preview_session_id: token, text: 'কাপড় কী?' }, headers: headers, as: :json
     expect(response).to have_http_status(:accepted)
     post "#{base_path}/turns", params: { request_id: id_b, preview_session_id: token, text: 'দাম কত?' }, headers: headers, as: :json
-    expect(response).to have_http_status(:accepted)
-    expect(enqueued_jobs.size).to eq(2)
+    expect(response).to have_http_status(:conflict)
+    expect(response.parsed_body.dig('error', 'code')).to eq('preview_turn_busy')
+    expect(enqueued_jobs.size).to eq(1)
+
+    Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id, redis: redis).cancel(id_a)
 
     verified = Rails.application.message_verifier('plugent_test_chat').verified(token)
     memory = Plugent::Assistant::ConversationMemory.new(redis: redis)
