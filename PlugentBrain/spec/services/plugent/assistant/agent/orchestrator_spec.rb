@@ -314,4 +314,52 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(unavailable).to include(outcome: 'safe_fallback', reason_code: 'budget_unavailable')
     expect(blocked_provider.requests).to be_empty
   end
+
+  it 'separates synthetic 400, 429, timeout, malformed output, and clarification while redacting buyer markers', :aggregate_failures do
+    marker = 'MARKER-P25A-9F7C2E'
+    bad_req = Plugent::Assistant::ProviderAdapter::Error.new(
+      'provider_unavailable',
+      { http_status: 400, stage: 'http_exchange', failure_class: 'bad_request', provider_error_code: 'tool_use_failed', wire_bytes: 4529 }
+    )
+    rate_err = Plugent::Assistant::ProviderAdapter::Error.new(
+      'provider_quota',
+      { http_status: 429, stage: 'http_exchange', failure_class: 'rate_limit', provider_error_code: 'rate_limit_exceeded', wire_bytes: 4529 }
+    )
+    timeout_err = Plugent::Assistant::ProviderAdapter::Error.new('provider_timeout', { stage: 'http_exchange', failure_class: 'timeout' })
+
+    r400 = described_class.new(provider: fake_provider(responses: [->(_req) { raise bad_req }]), tools: tools, budget: budget,
+                               logger: Logger.new(logs), clock: clock).call(context: context, message: "কাপড় কী? #{marker}")
+    r429 = described_class.new(provider: fake_provider(responses: [->(_req) { raise rate_err }]), tools: tools, budget: budget,
+                               logger: Logger.new(logs), clock: clock).call(context: context, message: "kapor ki? #{marker}")
+    r_to = described_class.new(provider: fake_provider(responses: [->(_req) { raise timeout_err }]), tools: tools, budget: budget,
+                               logger: Logger.new(logs), clock: clock).call(context: context, message: marker)
+    r_bad = described_class.new(provider: fake_provider(responses: [text_response("invalid prose #{marker}")]), tools: tools, budget: budget,
+                                logger: Logger.new(logs), clock: clock).call(context: context, message: marker)
+    r_clar = described_class.new(provider: fake_provider(responses: [text_response('CLARIFY: item')]), tools: tools, budget: budget,
+                                 logger: Logger.new(logs), clock: clock).call(context: context, message: marker)
+
+    expect(r400.dig(:trace, :events).last).to include(http_status: 400, failure_class: 'bad_request', provider_error_code: 'tool_use_failed')
+    expect(r429.dig(:trace, :events).last).to include(http_status: 429, failure_class: 'rate_limit', provider_error_code: 'rate_limit_exceeded')
+    expect(r_to.dig(:trace, :events).last).to include(failure_class: 'timeout', error: 'provider_timeout')
+    expect(r_bad).to include(outcome: 'safe_fallback', reason_code: 'invalid_output')
+    expect(r_clar).to include(outcome: 'clarify', reason_code: 'clarify_item')
+    expect(logs.string).not_to include(marker)
+    expect([r400, r429, r_to, r_bad, r_clar].map { |res| res[:trace] }.to_json).not_to include(marker)
+  end
+
+  it 'omits raw buyer marker tool arguments from raw TurnTrace and PreviewDiagnostics', :aggregate_failures do
+    marker = 'MARKER-P25A-9F7C2E'
+    provider = fake_provider(responses: [
+                               tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => marker })]),
+                               text_response('CLARIFY: item')
+                             ])
+    result = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+                            .call(context: context, message: "Price of #{marker}?")
+
+    tool_event = result.dig(:trace, :events).find { |event| event[:type] == 'tool_call' }
+    expect(tool_event).to include(tool: 'search_catalogue', argument_keys: ['query'], status: 'ok')
+    expect(result[:trace].to_json).not_to include(marker)
+    expect(Plugent::Assistant::PreviewDiagnostics.trace(result[:trace]).to_json).not_to include(marker)
+    expect(logs.string).not_to include(marker)
+  end
 end
