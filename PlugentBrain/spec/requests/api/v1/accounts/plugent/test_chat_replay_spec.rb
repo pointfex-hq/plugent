@@ -75,6 +75,61 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     store.cancel(replacement_id) if replacement_id
   end
 
+  it 'suppresses replies after a complaint until the owner resumes the current handoff', :aggregate_failures do
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+      post path, params: { request_id: id, text: 'Price? Ager order ta chera ashche.' }, headers: owner.create_new_auth_token, as: :json
+    end
+    expect(response).to have_http_status(:accepted)
+    handoff = poll
+    expect(handoff).to include('outcome' => 'would_handoff', 'reason_code' => 'human_needed')
+    expect(handoff.fetch('reply_text')).not_to match(/notified|will connect/i)
+    session = handoff.fetch('preview_session_id')
+    waiting_id = SecureRandom.uuid
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+      post path, params: { request_id: waiting_id, preview_session_id: session, text: 'Hello' }, headers: owner.create_new_auth_token, as: :json
+    end
+    expect(store.show(waiting_id)).to include(outcome: 'suppressed', reason_code: 'waiting_for_human')
+    pending_id = SecureRandom.uuid
+    post path, params: { request_id: pending_id, preview_session_id: session, text: 'Hello' }, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:accepted)
+
+    resume = { preview_session_id: session, handoff_turn_id: id }
+    post "#{base}/test_chat/resume", params: resume, headers: other.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:not_found)
+    post "#{base}/test_chat/resume", params: resume, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:no_content)
+    expect(store.claim(pending_id)).to be_nil
+    expect(store.show(pending_id)).to include(status: 'superseded')
+    post "#{base}/test_chat/resume", params: resume, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:conflict)
+    resumed_id = SecureRandom.uuid
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+      post path, params: { request_id: resumed_id, preview_session_id: session, text: 'Hello' }, headers: owner.create_new_auth_token, as: :json
+    end
+    expect(store.show(resumed_id)).to include(status: 'completed')
+    expect(store.show(resumed_id)[:reason_code]).not_to eq('waiting_for_human')
+  ensure
+    [waiting_id, pending_id, resumed_id].compact.each { |turn| store.cancel(turn) }
+  end
+
+  it 'only exposes deduplicated structured knowledge gaps to the scoped owner', :aggregate_failures do
+    capture = Plugent::KnowledgeGapCapture
+    2.times do
+      capture.record(account_id: shop.id, actor: owner, message: 'Is there a warranty? SECRET_FIXTURE', reason: 'evidence_unavailable')
+    end
+    capture.record(account_id: shop.id, actor: owner, message: 'What allergens?', reason: 'provider_timeout')
+    get "#{base}/knowledge/gaps", headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:ok)
+    rows = response.parsed_body.fetch('data')
+    expect(rows).to contain_exactly(include('topic' => 'warranty'))
+    expect(response.body).not_to include('SECRET_FIXTURE')
+
+    delete "#{base}/knowledge/gaps/#{rows.sole.fetch('id')}", headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:no_content)
+    get "#{base}/knowledge/gaps", headers: owner.create_new_auth_token, as: :json
+    expect(response.parsed_body.fetch('data')).to eq([])
+  end
+
   it 'suppresses replay on revision change even after global re-enable', :aggregate_failures do
     complete_turn
     expect(replay).to eq(poll)

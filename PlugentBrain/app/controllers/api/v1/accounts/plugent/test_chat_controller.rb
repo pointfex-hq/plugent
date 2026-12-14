@@ -18,6 +18,17 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
     render json: { data: turn }, status: :accepted
   end
 
+  def resume
+    body = request_body('preview_session_id', 'handoff_turn_id')
+    policy = current_policy
+    unless policy.eligible?(policy.revision) && preview_store.resume(preview_session_id: body['preview_session_id'],
+                                                                     handoff_turn_id: body['handoff_turn_id'])
+      raise ::Plugent::RequestError.new(:conflict, 'preview_resume_unavailable')
+    end
+
+    head :no_content
+  end
+
   def destroy
     preview_store.cancel(params[:id])
     head :no_content

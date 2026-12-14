@@ -90,6 +90,17 @@ class Plugent::Assistant::PreviewTurns
     @photos.delete(photo_key(row)) if row[:photo] == true
   end
 
+  def resume(preview_session_id:, handoff_turn_id:)
+    session = verify_session(preview_session_id)
+    conversation = "preview:#{session}"
+    keys = [Plugent::Assistant::ConversationState.redis_key(@account_id, conversation), active_key(session),
+            Plugent::Assistant::ConversationMemory.new(redis: @redis).context_key(@account_id, conversation)]
+    @redis.eval(Plugent::Assistant::PreviewResume::SCRIPT, keys: keys,
+                                                           argv: [valid_id(handoff_turn_id, 'handoff_turn_id'), key_prefix, TTL.to_i]) == 1
+  rescue Redis::BaseError
+    raise Plugent::RequestError.new(:service_unavailable, 'preview_unavailable')
+  end
+
   def take_photo(row)
     # Older snapshots may contain an encrypted photo in the primary Redis row.
     # Those bytes are never decrypted by the upgraded worker.

@@ -22,6 +22,18 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
     render json: payload
   end
 
+  def gaps
+    rows = with_shop { |account| ::Plugent::KnowledgeGap.open.where(account_id: account.id).order(:id).to_a }
+    render json: { data: rows.as_json(only: %i[id topic created_at]) }
+  end
+
+  def dismiss_gap
+    with_shop(write: true) do |account|
+      ::Plugent::KnowledgeGap.where(account_id: account.id).find(params[:id]).update!(dismissed_at: Time.current)
+    end
+    head :no_content
+  end
+
   def suggestions
     body = request_body('body', 'manual')
     text = body['body']

@@ -57,6 +57,7 @@ Rails.application.routes.draw do
 
         scope module: :accounts do
           namespace :plugent do
+            post 'test_chat/resume', to: 'test_chat#resume'
             post 'test_chat/turns', to: 'test_chat#create'
             get 'test_chat/usage', to: 'test_chat#usage'
             get 'test_chat/turns/:id', to: 'test_chat#show'
@@ -64,6 +65,8 @@ Rails.application.routes.draw do
             resource :setup, only: [:show, :update], controller: 'setup'
             get 'templates', to: 'setup#templates'
             resource :settings, only: [:show, :update], controller: 'settings'
+            get 'knowledge/gaps', to: 'knowledge#gaps'
+            delete 'knowledge/gaps/:id', to: 'knowledge#dismiss_gap'
             post 'knowledge/suggestions', to: 'knowledge#suggestions'
             resources :knowledge, only: [:index, :create, :update], controller: 'knowledge'
             get 'catalogue/import/template', to: 'catalogue_imports#template'

@@ -118,6 +118,14 @@
     "future": "AI replies and live channel connections are scheduled for later phases.",
     "completed": "Local setup is complete.",
     "finish": "Finish local setup",
-    "back": "Previous step"
+    "back": "Previous step",
+    "knowledgeGaps": "Review unanswered topics",
+    "dismissGap": "Dismiss",
+    "gapTopics": {
+      "warranty": "Warranty",
+      "allergens": "Allergens",
+      "delivery_eta": "Delivery timing",
+      "return_policy": "Return policy"
+    }
   }
 }
