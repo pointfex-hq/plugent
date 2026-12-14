@@ -16,16 +16,16 @@ class Plugent::Assistant::PreviewTurns
     @photos = photos
   end
 
-  def create(request_id:, preview_session_id:, text:, photo: nil, policy_revision: nil)
+  def create(request_id:, preview_session_id:, text:, photo: nil, **options)
     id = valid_id(request_id, 'request_id')
     session_key = preview_session_id ? verify_session(preview_session_id) : SecureRandom.uuid
-    digest_input = photo ? "#{text}\0#{Digest::SHA256.hexdigest(photo)}" : text
-    digest = OpenSSL::HMAC.hexdigest('SHA256', Rails.application.secret_key_base, digest_input)
+    prior = replacement_arguments(options[:replacement], photo, preview_session_id)
+    text, digest = Plugent::Assistant::PreviewReplacement.text_and_digest(text, photo, prior)
     generation = Plugent::Assistant::LlmControlStore.new.current.generation
     row = { expected_generation: generation, turn_id: id, request_id: id, status: 'queued', session_key: session_key,
             preview_session_id: preview_session_id || verifier.generate([@account_id, @actor_id, session_key], expires_in: TTL),
-            policy_revision: policy_revision, text: photo ? '' : text, digest: digest }
-    stored = insert_turn(row, text, photo)
+            policy_revision: options[:policy_revision], text: photo ? '' : text, digest: digest }
+    stored = insert_turn(row, text, photo, prior: prior)
     verify_replay!(stored, digest, session_key, preview_session_id)
     public_data(stored)
   rescue Redis::BaseError, ActiveRecord::ActiveRecordError, PG::Error
@@ -44,6 +44,13 @@ class Plugent::Assistant::PreviewTurns
     token = SecureRandom.uuid
     raw = @redis.eval(Scripts::CLAIM, keys: [key(id)], argv: [token])
     JSON.parse(raw, symbolize_names: true).merge(claim_token: token) if raw
+  end
+
+  def current_claim?(id, token)
+    row = read(id)
+    row[:status] == 'running' && row[:claim_token] == token
+  rescue Plugent::RequestError, Redis::BaseError
+    false
   end
 
   def complete(id, row, result, status: 'completed')
@@ -91,7 +98,7 @@ class Plugent::Assistant::PreviewTurns
 
   private
 
-  def insert_turn(row, text, photo)
+  def insert_turn(row, text, photo, prior: nil)
     ttl = photo ? PHOTO_TTL : TTL
     row[:minimum_ttl] = (ttl - QUEUE_LIMIT).in_milliseconds
     if photo
@@ -99,18 +106,30 @@ class Plugent::Assistant::PreviewTurns
       @photos.set(photo_key(row), text, photo, PHOTO_TTL)
     end
     id = row.fetch(:turn_id)
-    outcome = @redis.eval(
-      Scripts::INSERT_WITH_LOCK,
-      keys: [key(id), active_key(row.fetch(:session_key))],
-      argv: [JSON.generate(row), ttl.to_i, id, key_prefix, Scripts::ACTIVE_LOCK_TTL]
-    )
-    if outcome == 'busy'
+    outcome = admit(row, ttl, prior)
+    if %w[busy stale_replacement].include?(outcome)
       @photos.delete(photo_key(row)) if photo
       raise Plugent::RequestError.new(:conflict, 'preview_turn_busy', ['preview_session_id'])
     end
     return read(id) if outcome == 'inserted' || !photo
 
     read_photo_replay(row)
+  end
+
+  def admit(row, ttl, prior)
+    id = row.fetch(:turn_id)
+    session = row.fetch(:session_key)
+    @redis.eval(
+      Scripts::INSERT_WITH_LOCK,
+      keys: [key(id), active_key(session), "#{key_prefix}sequence:#{Digest::SHA256.hexdigest(session)}"],
+      argv: [JSON.generate(row), ttl.to_i, id, key_prefix, Scripts::ACTIVE_LOCK_TTL, prior&.fetch(:id).to_s, prior&.fetch(:digest).to_s, TTL.to_i]
+    )
+  end
+
+  def replacement_arguments(input, photo, session)
+    Plugent::Assistant::PreviewReplacement.parse(input, allowed: session.present? && photo.nil?) do |id|
+      valid_id(id, 'replacement.turn_id')
+    end
   end
 
   def read_photo_replay(row)

@@ -92,6 +92,8 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     result = render_raw("GROUNDED: #{quote['ref']}")
     expect(result[:reply_text]).to include('Subtotal ৳3100.00', 'Delivery ৳120.00', 'Total ৳3220.00')
     expect(result[:sources].pluck(:kind)).to contain_exactly('catalogue_item', 'business_setting')
+    summary = render_raw("SUMMARY: #{quote['ref']} | delivery_eta")
+    expect(summary[:reply_text]).to include('Total ৳3220.00', 'can’t confirm the delivery date')
 
     item[:revision] = 5
     details[:sources].first[:revision] = 5

@@ -19,26 +19,7 @@ module Plugent::Assistant::PreviewTurnScripts
       end
     end
   LUA
-  INSERT_WITH_LOCK = <<~LUA
-    if redis.call('EXISTS', KEYS[1]) == 1 then return 'existing' end
-    local other_id = redis.call('GET', KEYS[2])
-    if other_id and other_id ~= ARGV[3] then
-      local other_key = ARGV[4] .. other_id
-      local other_raw = redis.call('GET', other_key)
-      if other_raw then
-        local ok, other = pcall(cjson.decode, other_raw)
-        if ok and type(other) == 'table' and (other.status == 'queued' or other.status == 'running') then
-          if not other.minimum_ttl or redis.call('PTTL', other_key) > other.minimum_ttl then return 'busy' end
-          other.reason_code = other.status == 'queued' and 'preview_queue_timeout' or 'preview_worker_timeout'
-          other.status, other.text, other.photo, other.minimum_ttl, other.claim_token = 'failed', nil, nil, nil, nil
-          redis.call('SET', other_key, cjson.encode(other), 'KEEPTTL')
-        end
-      end
-    end
-    redis.call('SET', KEYS[2], ARGV[3], 'EX', tonumber(ARGV[5]))
-    redis.call('SET', KEYS[1], ARGV[1], 'EX', tonumber(ARGV[2]), 'NX')
-    return 'inserted'
-  LUA
+  INSERT_WITH_LOCK = Plugent::Assistant::PreviewTurnAdmission::SCRIPT
   READ = "#{LOAD_TURN}return raw".freeze
   CLAIM = LOAD_TURN + <<~LUA
     if not turn or turn.status ~= 'queued' then return false end

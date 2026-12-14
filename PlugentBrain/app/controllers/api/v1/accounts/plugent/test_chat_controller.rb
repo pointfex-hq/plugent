@@ -7,10 +7,11 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
 
   def create
     store = preview_store
-    body = request_body('request_id', 'preview_session_id', 'text', 'photo')
+    body = request_body('request_id', 'preview_session_id', 'text', 'photo', 'replacement')
     policy = current_policy
     turn = store.create(request_id: body['request_id'], preview_session_id: body['preview_session_id'].presence,
-                        text: message_text(body), photo: photo_bytes(body['photo'], policy), policy_revision: policy.revision)
+                        text: message_text(body), photo: photo_bytes(body['photo'], policy), policy_revision: policy.revision,
+                        replacement: replacement(body))
     id = turn.fetch(:turn_id)
     ::Plugent::PreviewTurnJob.perform_later(params[:account_id].to_i, current_user.id, id) if turn[:status] == 'queued'
     turn = presented_turn(store, id) if turn[:status] == 'completed'
@@ -29,6 +30,14 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   end
 
   private
+
+  def replacement(body)
+    input = body['replacement']
+    return if input.nil?
+    return input if input.is_a?(Hash) && input.keys.sort == %w[previous_text turn_id]
+
+    invalid!('replacement')
+  end
 
   def message_text(body)
     text = body.fetch('text', '')

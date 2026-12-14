@@ -11,9 +11,12 @@ module Plugent::Assistant::Agent::ReplyRealizer
   module_function
 
   def delivery_summary(facts, language)
-    # The initial composition supports exactly one verified price. Other
-    # fact combinations retain the existing GROUNDED format.
-    return unless facts.one? && facts.first.claim['kind'] == 'price'
+    return unless facts.one?
+
+    fact = facts.first
+    template, uncertainty = WORDING.fetch(language, WORDING.fetch('en'))
+    return "#{fact.text} #{uncertainty}" if fact.claim['kind'] == 'order_quote'
+    return unless fact.claim['kind'] == 'price'
 
     match = PRICE.match(facts.first.text)
     return unless match
@@ -21,7 +24,6 @@ module Plugent::Assistant::Agent::ReplyRealizer
     label, price = match.captures
     return if Plugent::Assistant::Agent::DirectReplyBoundary.seller_claim?(label)
 
-    template, uncertainty = WORDING.fetch(language, WORDING.fetch('en'))
     "#{format(template, label: label, price: price)} #{uncertainty}"
   end
 end

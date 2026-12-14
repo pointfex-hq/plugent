@@ -53,6 +53,28 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     response.parsed_body.dig('meta', 'test_chat')
   end
 
+  it 'requires an exact active draft to replace text and preserves normal busy admission', :aggregate_failures do
+    first = replay
+    old = store.claim(id)
+    replacement_id = SecureRandom.uuid
+    payload = { request_id: replacement_id, preview_session_id: first.fetch('preview_session_id'), text: 'na XL' }
+    post path, params: payload, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:conflict)
+
+    post path, params: payload.merge(replacement: { turn_id: id, previous_text: params.fetch(:text) }),
+               headers: other.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:not_found)
+
+    post path, params: payload.merge(replacement: { turn_id: id, previous_text: params.fetch(:text) }),
+               headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:accepted)
+    expect(store.claim(replacement_id)[:text]).to eq("Price?\nna XL")
+    expect(store.current_claim?(id, old[:claim_token])).to be(false)
+    expect(poll).to include('status' => 'superseded')
+  ensure
+    store.cancel(replacement_id) if replacement_id
+  end
+
   it 'suppresses replay on revision change even after global re-enable', :aggregate_failures do
     complete_turn
     expect(replay).to eq(poll)

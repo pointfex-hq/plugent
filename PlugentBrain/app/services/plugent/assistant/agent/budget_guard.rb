@@ -57,6 +57,12 @@ class Plugent::Assistant::Agent::BudgetGuard
     reservation = @budget.reserve_attempt(
       account_id: context.account_id, micro_bdt: micro_bdt, turn_id: trace.turn_id, attempt_no: trace.rounds, meta: merged_meta
     )
+    begin
+      trace.ensure_current_claim!
+    rescue Plugent::Assistant::ReplyBudget::Rejected
+      @budget.cancel_before_dispatch(account_id: context.account_id, attempt_id: reservation.attempt_id)
+      raise
+    end
     fenced = !@budget.mark_dispatching(account_id: context.account_id, attempt_id: reservation.attempt_id,
                                        claim_token: trace.claim_token, expected_generation: trace.expected_generation)
     raise Plugent::Assistant::ReplyBudget::Rejected, 'attempt_fenced' if fenced

@@ -24,6 +24,7 @@ class Plugent::Assistant::Agent::VariantMatcher
   COLOUR_WORDS = /(?<![\p{L}\p{M}\p{N}])#{Regexp.union(COLOUR_LOOKUP.keys.sort_by { |name| -name.length })}(?![\p{L}\p{M}\p{N}])/
   SKU_EXTRACT = /(?<![A-Za-z0-9-])(?:(?=[a-z0-9-]*\d)[a-z][a-z0-9]*(?:-[a-z0-9]+)+|(?:hidden|secret)-[a-z0-9]+)(?![A-Za-z0-9-])/i
   SIZE_PATTERN = /(?<![\p{Alnum}'’])(xs|s|m|l|xl|xxl)\b/
+  SIZE_CORRECTION = /\A(?:no|na|actually|instead|না)\s+(xs|s|m|l|xl|xxl)\s*[.!?]?\z/i
   NEGATION_BEFORE = /(?:\b(?:not|except|no)|বাদে)\s*\z/
   NEGATION_AFTER = /\A\s+(?:ta\s+na\b|না(?![\p{L}\p{M}])|বাদ(?![\p{L}\p{M}]))/
 
@@ -34,7 +35,8 @@ class Plugent::Assistant::Agent::VariantMatcher
 
   def initialize(question, session_state: nil)
     normalized = question.unicode_normalize(:nfkc).downcase.gsub(/([a-z0-9])-(?=[\u0980-\u09ff])/i, '\1 ')
-    @requested_sizes = normalized.gsub(SKU_EXTRACT, '').scan(SIZE_PATTERN).flatten.uniq
+    correction = normalized.lines.reverse_each.lazy.filter_map { |line| SIZE_CORRECTION.match(line.strip) }.first
+    @requested_sizes = correction ? [correction[1]] : normalized.gsub(SKU_EXTRACT, '').scan(SIZE_PATTERN).flatten.uniq
     @requested_colours = extract_colours(normalized)
     @saved_variant = extract_saved_variant(session_state)
   end
