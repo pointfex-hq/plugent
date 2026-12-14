@@ -141,6 +141,24 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(result.dig(:trace, :tool_calls)).to eq(1)
   end
 
+  it 'renders a verified price and unknown ETA without an extra wording call', :aggregate_failures do
+    read = build_call(id: 'details', name: 'get_product_details', arguments: { 'item_id' => 101 })
+    provider = fake_provider(responses: [
+                               tool_response([read]),
+                               lambda { |request|
+                                 price = JSON.parse(request.messages.last.content).fetch('claims').find { |claim| claim['kind'] == 'price' }
+                                 text_response("SUMMARY: #{price.fetch('ref')} | delivery_eta")
+                               }
+                             ])
+    result = described_class.new(provider: provider, tools: tools, budget: budget).call(
+      context: context, language: 'en', message: 'Price and delivery date for the black cotton panjabi?'
+    )
+
+    expect(result).to include(outcome: 'answer', sources: [include(id: 101, revision: 2, fields_used: ['price_bdt'])])
+    expect(result[:reply_text]).to include('costs ৳1850.00', 'can’t confirm the delivery date')
+    expect(provider.requests.size).to eq(2)
+  end
+
   it 'returns uncertainty without citations when the final completion is empty after a successful read' do
     read = build_call(id: 'details', name: 'get_product_details', arguments: { 'item_id' => 101 })
     provider = fake_provider(responses: [tool_response([read]), text_response('')])

@@ -5,6 +5,7 @@ require 'rails_helper'
 RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
   let(:context) { instance_double(Plugent::AssistantContext, account_id: 17) }
   let(:message) { 'Suggest something in cotton' }
+  let(:language) { 'en' }
   let(:history) { [] }
   let(:limits) { Plugent::Assistant::Agent::Limits.from_env }
   let(:plan) { new_turn }
@@ -19,7 +20,7 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
 
   def new_turn
     messages = [Plugent::Assistant::ProviderContract.system_message('test'), *history, Plugent::Assistant::ProviderContract.user_message(message)]
-    described_class.new(context: context, language: 'en', messages: messages, limits: limits)
+    described_class.new(context: context, language: language, messages: messages, limits: limits)
   end
 
   def attach(payload = details, tool: 'get_product_details', account: 17)
@@ -33,6 +34,38 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
 
   def render(body, turn: plan, tools: 1)
     render_raw(body.to_json, turn: turn, tools: tools)
+  end
+
+  describe 'verified price with an unknown delivery date' do
+    let(:message) { 'What is the price and when will delivery arrive?' }
+
+    {
+      'en' => ['costs ৳80.00', 'can’t confirm the delivery date'],
+      'banglish' => ['dam ৳80.00', 'confirm korte parchi na'],
+      'bn' => ['দাম ৳80.00', 'তারিখ নিশ্চিত করতে পারছি না']
+    }.each do |locale, phrases|
+      context "with #{locale} wording" do
+        let(:language) { locale }
+
+        it 'uses only the verified price and server-authored uncertainty', :aggregate_failures do
+          price = attach.find { |claim| claim['kind'] == 'price' && !claim['item_id'] }
+          result = render_raw("SUMMARY: #{price['ref']} | delivery_eta")
+          expect(result).to include(outcome: 'answer', language: locale)
+          expect(result[:reply_text]).to include(*phrases)
+          expect(result[:sources]).to include(hash_including(id: 9, revision: 4))
+          expect(render_raw("SUMMARY: #{price['ref']} | delivery_eta — guaranteed tomorrow")).to be_nil
+          expect(render_raw('SUMMARY: forged-ref | delivery_eta')).to be_nil
+          expect(render_raw("SUMMARY: #{price['ref']}, #{price['ref']} | delivery_eta")).to be_nil
+          expect(render_raw("SUMMARY: #{price['ref']} | delivery_eta", turn: new_turn)).to be_nil
+        end
+      end
+    end
+
+    it 'rejects catalogue labels containing an unverified delivery promise' do
+      item[:name] = 'Your order will be delivered tomorrow'
+      price = attach.find { |claim| claim['kind'] == 'price' && !claim['item_id'] }
+      expect(render_raw("SUMMARY: #{price['ref']} | delivery_eta")).to be_nil
+    end
   end
 
   it 'requires identical typed turn, field, revision, variant and parent identity', :aggregate_failures do

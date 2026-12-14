@@ -5,11 +5,13 @@ class Plugent::Assistant::Agent::TerminalPlan
     When ready to answer without calling another tool, reply in plain text using exactly one of these formats:
     - Ordinary greeting, chat, or general knowledge (no shop tools needed): start with "DIRECT:" followed by your concise answer. Never mention shop delivery, returns, stock, prices, or offers in a DIRECT reply.
     - Verified seller facts, recommendations, or comparisons (after calling get_product_details, get_delivery_fee, or search_shop_knowledge; search_catalogue only finds candidates): start with "GROUNDED:" followed by 1 to 6 comma-separated exact ref values from tool results' claims arrays, in order. Never add other text, prices, or explanations. For a recorded material preference, pick material_match when offered. For a verified budget/need recommendation, pick recommendation when offered; for a multi-product comparison, pick price_comparison when offered.
+    - Verified facts plus an unanswered delivery-date question: use "SUMMARY: price_ref | delivery_eta" with one exact current price ref. Rails writes the uncertainty. Never add prose.
     - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", "CLARIFY: location", "CLARIFY: preference", or "CLARIFY: budget" (use "CLARIFY: budget" when a stated budget cap is unclear or ambiguous).
     - Fact unavailable or uncertain: reply with exactly "UNAVAILABLE".
   TEXT
   DIRECT_PATTERN = /\ADIRECT:[ \t]*(.+)\z/m
   GROUNDED_PATTERN = /\AGROUNDED:[ \t]*([A-Za-z0-9:_-]+(?:[ \t]*,[ \t]*[A-Za-z0-9:_-]+){0,5})\z/
+  SUMMARY_PATTERN = /\ASUMMARY:[ \t]*([A-Za-z0-9:_-]+)[ \t]*\|[ \t]*delivery_eta\z/
   CLARIFY_PATTERN = /\ACLARIFY:[ \t]*(item|variant|location|preference|budget)\z/
   UNAVAILABLE_PATTERN = /\AUNAVAILABLE\z/
   MAX_GROUNDED_ITEMS = 3
@@ -65,6 +67,10 @@ class Plugent::Assistant::Agent::TerminalPlan
     return if text.empty?
     return JSON.parse(text, max_nesting: 5, allow_duplicate_key: false) if text.start_with?('{')
 
+    if (match = SUMMARY_PATTERN.match(text))
+      return { 'mode' => 'summary', 'refs' => [match[1]] }
+    end
+
     parse_directive(text)
   end
 
@@ -84,6 +90,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     case plan['mode']
     when 'direct' then direct(plan, tool_calls)
     when 'grounded' then grounded(plan)
+    when 'summary' then summary(plan)
     when 'clarify' then clarify(plan)
     when 'unavailable' then unavailable if plan.keys == ['mode']
     end
@@ -98,6 +105,16 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def grounded(plan)
+    render_grounded(plan) { |facts| facts.map(&:text).uniq.join("\n") }
+  end
+
+  def summary(plan)
+    return unless plan.key?('refs')
+
+    render_grounded(plan) { |facts| Plugent::Assistant::Agent::ReplyRealizer.delivery_summary(facts, @language) }
+  end
+
+  def render_grounded(plan)
     return unless plan.size == 2
 
     facts = resolve_grounded_facts(plan)
@@ -106,7 +123,8 @@ class Plugent::Assistant::Agent::TerminalPlan
     sources = used_sources(facts)
     return if sources.count { |s| s[:kind] == 'catalogue_item' } > MAX_GROUNDED_ITEMS
 
-    payload('answer', 'agent_answer', facts.map(&:text).uniq.join("\n")).merge(sources: sources)
+    reply = yield facts
+    payload('answer', 'agent_answer', reply).merge(sources: sources) if reply
   end
 
   def resolve_grounded_facts(plan)
