@@ -36,12 +36,12 @@ class Plugent::AssistantContext
     freeze
   end
 
-  def with_read_access
+  def with_read_access(isolation: nil)
     Account.connection_pool.with_connection do |connection|
       raise 'Plugent assistant context requires a top-level transaction' if connection.transaction_open?
 
       Account.uncached do
-        Account.transaction do
+        Account.transaction(isolation: isolation) do
           connection.execute('SET TRANSACTION READ ONLY')
           set_local(connection, 'plugent.runtime_role', 'assistant')
           set_local(connection, 'plugent.account_id', @account_id)

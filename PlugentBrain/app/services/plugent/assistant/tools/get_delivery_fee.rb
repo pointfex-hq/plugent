@@ -28,11 +28,15 @@ class Plugent::Assistant::Tools::GetDeliveryFee
   def call(arguments:, context:)
     location = arguments['location'].to_s.strip.presence
     context.with_read_access do |account|
-      setting = Plugent::BusinessSetting.find_by(account_id: account.id)
-      return { ok: true, data: { configured: false, mode: 'unconfigured', needs_location: false }, sources: [] } unless setting
-
-      build_delivery_result(setting, location)
+      read_setting(Plugent::BusinessSetting.find_by(account_id: account.id), location)
     end
+  end
+
+  # Called inside the quote's scoped read-only transaction.
+  def read_setting(setting, location)
+    return { ok: true, data: { configured: false, mode: 'unconfigured', needs_location: false }, sources: [] } unless setting
+
+    build_delivery_result(setting, location)
   end
 
   private

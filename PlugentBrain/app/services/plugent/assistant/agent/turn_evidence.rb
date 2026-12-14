@@ -76,7 +76,7 @@ class Plugent::Assistant::Agent::TurnEvidence
 
   def candidates_for(tool, payload)
     { 'get_product_details' => -> { product_facts(payload) }, 'get_delivery_fee' => -> { fee_facts(payload) },
-      'search_shop_knowledge' => -> { policy_facts(payload) } }.fetch(tool, -> { [] }).call
+      'search_shop_knowledge' => -> { policy_facts(payload) }, 'calculate_quote' => -> { quote_facts(payload) } }.fetch(tool, -> { [] }).call
   end
 
   def source(record, kind, label, field)
@@ -201,6 +201,11 @@ class Plugent::Assistant::Agent::TurnEvidence
   end
 
   def resolved_zone?(data) = data[:mode] == 'flat' ? data[:zone].nil? : %w[inside_dhaka outside_dhaka].include?(data[:zone]) && data[:mode] == 'zoned'
+
+  def quote_facts(payload)
+    text = Plugent::Assistant::Agent::QuoteReply.render(payload.fetch(:data), @language)
+    text ? [fact('order_quote', text, payload.fetch(:sources))].compact : []
+  end
 
   def policy_facts(payload)
     @policies.observe(payload.fetch(:data)) { |entry| build_policy_fact(payload, entry) }

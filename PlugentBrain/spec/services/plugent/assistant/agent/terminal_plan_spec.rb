@@ -82,6 +82,23 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(attach.pluck('kind')).not_to include('warranty_months', 'portion')
   end
 
+  it 'grounds quote totals and rejects the quote after a newer price revision is observed', :aggregate_failures do
+    payload = {
+      ok: true, data: { subtotal_bdt: '3100.00', delivery_fee_bdt: '120.00', total_bdt: '3220.00' },
+      sources: [{ id: 9, revision: 4, kind: 'catalogue_item', fields_used: %w[price_bdt stock] },
+                { id: 3, revision: 1, kind: 'business_setting', fields_used: ['delivery_fee_bdt'] }]
+    }
+    quote = attach(payload, tool: 'calculate_quote').sole
+    result = render_raw("GROUNDED: #{quote['ref']}")
+    expect(result[:reply_text]).to include('Subtotal ৳3100.00', 'Delivery ৳120.00', 'Total ৳3220.00')
+    expect(result[:sources].pluck(:kind)).to contain_exactly('catalogue_item', 'business_setting')
+
+    item[:revision] = 5
+    details[:sources].first[:revision] = 5
+    attach(details)
+    expect(render_raw("GROUNDED: #{quote['ref']}")).to be_nil
+  end
+
   it 'requires identical typed turn, field, revision, variant and parent identity', :aggregate_failures do
     claim = attach.find { |entry| entry['kind'] == 'price' && entry['item_id'] }
     expect(render({ mode: 'grounded', claims: [claim] })[:reply_text]).to include('৳80.00', 'L')

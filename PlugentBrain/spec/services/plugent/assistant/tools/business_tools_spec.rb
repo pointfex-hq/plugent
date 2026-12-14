@@ -511,6 +511,25 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     expect(projection.dig(:data, :items).first).not_to have_key(:stock)
   end
 
+  it 'quotes repeated lines once, preserves evidence and defers an unknown delivery fee', :aggregate_failures do
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+    item_id = seeded.fetch(:panjabi).id
+    variant_id = seeded.fetch(:variant_l).id
+    line = { 'item_id' => item_id, 'variant_id' => variant_id, 'quantity' => 1 }
+
+    quote = run_tool('calculate_quote', { 'lines' => [line, line], 'location' => 'Sylhet' }, context)
+    expect(quote[:data]).to include(subtotal_bdt: '3800.00', delivery_fee_bdt: '130.00', total_bdt: '3930.00')
+    expect(quote[:data][:lines]).to contain_exactly(include(quantity: 2))
+    expect(quote[:sources].pluck(:kind)).to contain_exactly('catalogue_item', 'variant', 'business_setting')
+
+    unknown = run_tool('calculate_quote', { 'lines' => [line], 'location' => 'Savar' }, context)
+    expect(unknown[:data]).to include(subtotal_bdt: '1900.00', delivery_fee_bdt: nil, total_bdt: nil, needs_location: true)
+    expect(run_tool('calculate_quote', { 'lines' => Array.new(4, line) }, context)).to include(error: 'quantity_unavailable')
+    expect(run_tool('calculate_quote', { 'lines' => [line.except('variant_id')] }, context)).to include(error: 'variant_required')
+    other = Plugent::AssistantContext.for_owner_preview(account_id: shop_b.id, actor: owner_b)
+    expect(run_tool('calculate_quote', { 'lines' => [line] }, other)).to include(error: 'item_unavailable')
+  end
+
   def run_bounded_details(args, context, byte_limit)
     validation = registry.validate('get_product_details', args)
     expect(validation).to be_ok, "Validation failed: #{validation.error} (#{validation.message})"
