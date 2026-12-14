@@ -83,6 +83,21 @@ PLUGENT_ASSET_SOURCE_MAPS=false NODE_OPTIONS=--max-old-space-size=4096 npx pnpm@
 
 For real-worker Phase 2.2 verification outside `ActiveJob::TestAdapter`, load `db/schema.rb` into a disposable database, create a `LOGIN NOSUPERUSER NOBYPASSRLS` PostgreSQL role with `PlugentBrain/db/plugent/runtime_grants.sql`, run a separate Puma server and a separate `bundle exec sidekiq -q default` worker under that restricted role against real Redis, and execute authenticated `POST /turns`, `GET /turns/:id`, `DELETE /turns/:id`, and `GET /usage` requests across two synthetic shops. Keep credentials out of logs and evidence. The opt-in live Groq smoke (`live_groq_smoke_spec.rb`) and the 12-case fluent human review (`docs/P2_2_AGENT_FRESH_EVAL.json`) remain separate pieces of evidence. [Verification history](STATUS.md#phase-22-implementation)
 
+### Verify Phase 2.5 reliability and multi-profile rehearsal
+
+Run from `PlugentBrain` against PostgreSQL 16 (with pgvector and `db/plugent/runtime_grants.sql` applied for restricted-role deployments) and Redis. All Phase 2.5 tests use fictional data and scripted HTTP fixtures with zero live paid calls:
+
+```sh
+bundle exec rails db:migrate
+bundle exec rails db:abort_if_pending_migrations
+bundle exec rails runner 'Rails.application.eager_load!'
+bundle exec rspec spec/services/plugent spec/requests/api/v1/accounts/plugent spec/requests/super_admin/plugent_llm_controls_spec.rb spec/jobs/plugent spec/db
+./node_modules/.bin/vitest run app/javascript/dashboard/routes/dashboard/plugent/
+./node_modules/.bin/eslint app/javascript/dashboard/routes/dashboard/plugent/TestChat.vue app/javascript/dashboard/routes/dashboard/plugent/TestChat.spec.js
+```
+
+Configure approved server-side profiles via `PLUGENT_LLM_PROFILES_JSON` (with `PLUGENT_APPROVED_LLM_HOSTS` if adding non-default hosts) and manage runtime profile switching, rollback, and emergency pause at `/super_admin/plugent_llm_controls` as an authenticated `SuperAdmin` (shop owners are denied on the server).
+
 ### Manual verification of prepared unseen evaluation cases (`docs/P2_1_AGENT_FRESH_EVAL.json`)
 
 `docs/P2_1_AGENT_FRESH_EVAL.json` contains 12 prepared unseen fictional scenarios (`P21-E01` – `P21-E12`). They are **not** scored automatically by CI (`execution_status: "prepared_not_executed_as_live_eval"`, `live_eval_score: null`). To produce a real live evaluation score and Bangla naturalness review:

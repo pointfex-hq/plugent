@@ -14,6 +14,7 @@ Snapshot after PR #59 on 14 December 2026. Confirm issue state and assignee befo
 | [#11](https://github.com/pointfex-hq/plugent/issues/11) | Execute and review the 12 fresh Phase 2.1 cases under the agreed protocol |
 | [#19](https://github.com/pointfex-hq/plugent/issues/19) | Review the separate 12 Phase 2.2 conversations, report language buckets and critical errors |
 | [#49](https://github.com/pointfex-hq/plugent/issues/49) | Bring imports, variant and knowledge fixtures into one candidate walkthrough. Verify target-host performance, deletion, recovery and rollback |
+| [#61](https://github.com/pointfex-hq/plugent/issues/61) | Phase 2.5 reliability stack (`#62`–`#68`) implemented across stacked PRs #81–#87 awaiting owner review and sequential merge into `dev`; live provider console limits and deployment-host sign-off remain separate |
 | [#50](https://github.com/pointfex-hq/plugent/issues/50) | Reconcile the evidence, including any explicit photo scope decision. Owner records the final decision last |
 
 #32 concerns repository workflow and is tracked separately. #18 closed after PR #58. Do not reopen completed implementation work solely because a separate acceptance check remains.

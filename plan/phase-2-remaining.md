@@ -8,7 +8,7 @@ The priority is useful seller replies when model capacity is limited. Keep devel
 
 ## 2.5 · Reliability
 
-Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assignment sequence](phase-2-improvements/2.5-engine-reliability.md). The numbered rows track scope. PRs A–G define delivery order. Start with 01–02. Turn the observed failures into reproducible tests before choosing a provider or changing retries.
+Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assignment sequence](phase-2-improvements/2.5-engine-reliability.md). The numbered rows track scope. PRs A–G (`#62`–`#68`, stacked PRs `#81`–`#87`) implement steps 01–08 for sequential owner review and merge into `dev`; live provider console limits, deployment-host acceptance (`#49`), and owner sign-off (`#50`) remain separate.
 
 | Step | Work | Evidence for review |
 | --- | --- | --- |
