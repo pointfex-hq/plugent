@@ -12,6 +12,8 @@ class Plugent::Assistant::Tools::SearchCatalogue
       query: { type: 'string', maxLength: 120 },
       category: { type: 'string', maxLength: 100 },
       kind: { type: 'string', enum: %w[product service] },
+      max_price_bdt: { type: 'integer', minimum: 1, maximum: 9_999_999 },
+      in_stock_only: { type: 'boolean' },
       limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT }
     },
     required: []
@@ -24,7 +26,7 @@ class Plugent::Assistant::Tools::SearchCatalogue
     kind = arguments['kind'].presence
 
     context.with_read_access do |account|
-      result = load_candidates(account.id, kind: kind, category: category, query: query)
+      result = load_candidates(account.id, kind: kind, category: category, query: query, filters: arguments)
       variants_by_item = load_variants(account.id, result.items)
       ranked = rank_items(result.items, variants_by_item, query)
       selected = ranked.first(limit)
@@ -34,10 +36,10 @@ class Plugent::Assistant::Tools::SearchCatalogue
 
   private
 
-  def load_candidates(account_id, kind:, category:, query:)
+  def load_candidates(account_id, kind:, category:, query:, filters:)
     scope = base_scope(account_id, kind: kind, category: category)
     Plugent::Assistant::Tools::CatalogueSearchQuery.new(
-      base_scope: scope,
+      base_scope: Plugent::Assistant::Tools::CatalogueEligibility.apply(scope, filters),
       max_scan: MAX_SCAN,
       exact_limit: MAX_LIMIT
     ).fetch(query)

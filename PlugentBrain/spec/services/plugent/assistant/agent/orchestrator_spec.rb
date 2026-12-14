@@ -114,7 +114,9 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     third_messages = provider.requests.last.messages
     tool_msgs = third_messages.select { |msg| msg.role == 'tool' }
     expect(tool_msgs.map(&:name)).to eq(%w[search_catalogue get_product_details])
-    expect(JSON.parse(tool_msgs.last.content).dig('data', 'item', 'custom_fields', 'material')).to eq('100% Cotton')
+    projected_item = JSON.parse(tool_msgs.last.content).dig('data', 'item')
+    expect(projected_item.dig('custom_fields', 'material')).to eq('100% Cotton')
+    expect(projected_item).not_to have_key('stock')
     expect(result.dig(:trace, :rounds)).to eq(3)
     expect(result.dig(:trace, :tool_calls)).to eq(2)
   end

@@ -161,7 +161,8 @@ class Plugent::Assistant::Agent::Orchestrator
   def execute_validated(name, arguments, context, evidence)
     result = @tools.execute(name: name, arguments: arguments,
                             context: context, max_result_bytes: @limits.max_tool_result_bytes)
-    evidence.attach(name, result, account_id: context.account_id, byte_limit: @limits.max_tool_result_bytes)
+    payload = evidence.attach(name, result, account_id: context.account_id, byte_limit: @limits.max_tool_result_bytes)
+    Plugent::Assistant::Agent::ToolProjection.for_provider(name, payload)
   end
 
   def reject_call(tool_call, error_code, message, started, trace)

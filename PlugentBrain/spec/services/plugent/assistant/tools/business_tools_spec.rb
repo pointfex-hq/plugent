@@ -496,6 +496,21 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, context)[:data]).to include(mode: 'flat', fee_bdt: '80.00')
   end
 
+  it 'applies price and stock eligibility before ranking and truncation' do
+    expected = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      create_catalog_item('Fixture headset exact expensive', 'ELIG-EX-1', price_bdt: 2500, stock: 2)
+      create_catalog_item('Fixture headset exact unavailable', 'ELIG-OUT-1', price_bdt: 800, stock: 0)
+      create_catalog_item('Fixture headset affordable', 'ELIG-OK-1', price_bdt: 900, stock: 2)
+    end
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+    result = run_tool('search_catalogue', { 'query' => 'Fixture headset', 'max_price_bdt' => 1000, 'in_stock_only' => true, 'limit' => 1 }, context)
+
+    expect(result.dig(:data, :items).pluck(:id)).to eq([expected.id])
+    projection = Plugent::Assistant::Agent::ToolProjection.for_provider('search_catalogue', result)
+    expect(projection.dig(:data, :items).first).to include(stock_state: 'in_stock')
+    expect(projection.dig(:data, :items).first).not_to have_key(:stock)
+  end
+
   def run_bounded_details(args, context, byte_limit)
     validation = registry.validate('get_product_details', args)
     expect(validation).to be_ok, "Validation failed: #{validation.error} (#{validation.message})"

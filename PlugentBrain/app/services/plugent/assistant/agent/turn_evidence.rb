@@ -103,7 +103,9 @@ class Plugent::Assistant::Agent::TurnEvidence
     @observed[:items][item[:id]] = item.slice(:id, :name, :sku)
     label = Templates.name(item.stringify_keys, @language)
     variants = Array(item[:variants])
-    facts = material_facts(item, label)
+    facts = Plugent::Assistant::Agent::PublicAttributes.facts(item, label, @language, @recommender) do |kind, text|
+      fact(kind, text, [source(item, 'catalogue_item', label, kind == 'material_match' ? 'material' : kind)])
+    end
     facts.concat(item_values(item, item, label)) if !item[:variant_query_applied] && @variant_matcher.allow_item_values?(item, variants)
     (facts + variant_facts(item, variants) + [comparison_fact(item, label)]).compact
   end
@@ -139,16 +141,6 @@ class Plugent::Assistant::Agent::TurnEvidence
   end
 
   def variant_belongs?(variant, item) = variant[:catalogue_item_id].nil? || variant[:catalogue_item_id] == item[:id]
-
-  def material_facts(item, label)
-    material = item.dig(:custom_fields, 'material')
-    return [] unless material.is_a?(String) && material.present?
-
-    sources = [source(item, 'catalogue_item', label, 'material')]
-    text = "#{label} — #{material}"
-    match_text = @recommender.material_match_text(material, text)
-    [fact('material', text, sources), (fact('material_match', match_text, sources) if match_text)].compact
-  end
 
   def item_values(item, record, label)
     variant = !item.equal?(record)

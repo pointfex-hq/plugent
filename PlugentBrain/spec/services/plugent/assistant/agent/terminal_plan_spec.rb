@@ -68,6 +68,20 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     end
   end
 
+  it 'grounds explicitly typed warranty and serving counts without inferring missing fields', :aggregate_failures do
+    item[:custom_fields].merge!('warranty_months' => 12, 'portion' => '2 servings', 'allergens' => 'unverified')
+    claims = attach.index_by { |entry| entry.fetch('kind') }
+    result = render_raw("GROUNDED: #{claims.fetch('warranty_months').fetch('ref')}, #{claims.fetch('portion').fetch('ref')}")
+    expect(result[:reply_text]).to include('Warranty: 12 months', 'Portion: 2 servings')
+    expect(result[:sources]).to include(hash_including(fields_used: %w[warranty_months portion]))
+    expect(claims).not_to have_key('allergens')
+
+    item[:revision] += 1
+    details[:sources].first[:revision] = item[:revision]
+    item[:custom_fields].merge!('warranty_months' => 'lifetime', 'portion' => '2')
+    expect(attach.pluck('kind')).not_to include('warranty_months', 'portion')
+  end
+
   it 'requires identical typed turn, field, revision, variant and parent identity', :aggregate_failures do
     claim = attach.find { |entry| entry['kind'] == 'price' && entry['item_id'] }
     expect(render({ mode: 'grounded', claims: [claim] })[:reply_text]).to include('৳80.00', 'L')
