@@ -81,4 +81,53 @@ RSpec.describe Plugent::Assistant::Agent::SessionContext do
     expect(state).not_to have_key('selected_item')
     expect(state).not_to have_key('selected_variant')
   end
+
+  it 'handles missing, nil, empty, invalid, single, and duplicate item clarification candidates safely (F8)', :aggregate_failures do
+    prior = {
+      'selected_item' => { 'id' => 1, 'name' => 'Loom' },
+      'selected_variant' => { 'id' => 8, 'item_id' => 1, 'options' => { 'size' => 'L' } }
+    }
+
+    [
+      {},
+      { candidates: nil },
+      { candidates: [] },
+      { candidates: [{ id: 0, name: 'Bad' }, { id: 2, name: '' }, { id: 'bad', name: 'Str' }, 'bad'] }
+    ].each do |observed|
+      state = described_class.next_state(
+        previous: prior, message: 'Dam koto?',
+        result: { outcome: 'clarify', reason_code: 'clarify_item' }, observed: observed
+      )
+      expect(state).to include('pending_clarification' => 'item', 'selected_item' => prior['selected_item'])
+      expect(state).not_to have_key('candidate_items')
+    end
+
+    single = described_class.next_state(
+      previous: {}, message: 'Which?', result: { outcome: 'clarify', reason_code: 'clarify_item' },
+      observed: { candidates: [{ id: 2, name: 'Nila' }] }
+    )
+    expect(single['candidate_items']).to eq([{ 'id' => 2, 'name' => 'Nila' }])
+
+    dups = described_class.next_state(
+      previous: prior, message: 'Which?', result: { outcome: 'clarify', reason_code: 'clarify_item' },
+      observed: { candidates: [{ id: 2, name: 'Nila' }, { id: 2, name: 'Nila' }] }
+    )
+    expect(dups['candidate_items']).to eq([{ 'id' => 2, 'name' => 'Nila' }])
+    expect(dups['selected_item']).to eq(prior['selected_item'])
+
+    variant_clarify = described_class.next_state(
+      previous: prior, message: 'Which size?', result: { outcome: 'clarify', reason_code: 'clarify_variant' }, observed: {}
+    )
+    expect(variant_clarify).to include('pending_clarification' => 'variant', 'selected_item' => prior['selected_item'])
+    expect(variant_clarify).not_to have_key('selected_variant')
+
+    resolved = described_class.next_state(
+      previous: single, message: 'Nila please',
+      result: { outcome: 'answer', sources: [{ id: 2, kind: 'catalogue_item' }] },
+      observed: { items: { 2 => { id: 2, name: 'Nila' } } }
+    )
+    expect(resolved).not_to have_key('pending_clarification')
+    expect(resolved).not_to have_key('candidate_items')
+    expect(resolved.dig('selected_item', 'id')).to eq(2)
+  end
 end

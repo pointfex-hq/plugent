@@ -255,5 +255,74 @@ RSpec.describe Plugent::PreviewTurnJob do
       real_memory&.clear(account_id: account_id, session_key: "preview:#{other_sid}")
       [t1, t2].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
     end
+
+    def clarify_item_provider
+      provider = instance_double(Plugent::Assistant::ProviderRouter, configured?: true, supports_tools?: true, model: 'scripted')
+      allow(provider).to receive(:complete) do |_req, &reserve|
+        reserve.call(BigDecimal(100))
+        Plugent::Assistant::ProviderContract::Response.new(
+          content: 'CLARIFY: item', tool_calls: [], finish_reason: 'stop',
+          usage: { input_tokens: 10, output_tokens: 5, thinking_tokens: 0 },
+          provider: 'groq', model: 'scripted', model_version: 'scripted', telemetry: { http_status: 200 }
+        )
+      end
+      provider
+    end
+
+    def stub_preview_context_and_persona(shop, owner)
+      real_context = Plugent::AssistantContext.send(
+        :new, account_id: shop.id, shop_name: shop.name, channel: 'test_chat', actor_type: :owner_preview
+      )
+      allow(User).to receive(:find).with(owner.id).and_return(owner)
+      allow(Plugent::AssistantContext).to receive(:for_owner_preview).with(account_id: shop.id, actor: owner).and_return(real_context)
+      allow(Plugent::Assistant::ShopPersona).to receive(:load).with(real_context)
+                                                              .and_return(Plugent::Assistant::ShopPersona.new(shop_name: shop.name))
+    end
+
+    def stub_clarify_item_runtime(shop, owner, job_store)
+      stub_preview_context_and_persona(shop, owner)
+      allow(Plugent::Assistant::ConversationState).to receive(:new).and_call_original
+      allow(Plugent::Assistant::ReplyBudget).to receive(:new).and_call_original
+      allow(Plugent::Assistant::PreviewTurns).to receive(:new).with(account_id: shop.id, actor_id: owner.id).and_return(job_store)
+      allow(Plugent::Assistant::AgentRuntime).to(receive(:new).and_wrap_original { |orig, **kw| orig.call(**kw, provider: clarify_item_provider) })
+    end
+
+    it 'completes empty-candidate item clarification safely across fresh, expired, and policy-filtered sessions (F8)', :aggregate_failures do
+      redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+      real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
+      shop = FactoryBot.create(:account, name: 'F8 Clarification Shop')
+      owner = FactoryBot.create(:user, account: shop, role: :administrator)
+      job_store = Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id, redis: redis)
+      stub_clarify_item_runtime(shop, owner, job_store)
+
+      sid = SecureRandom.uuid
+      token = Rails.application.message_verifier('plugent_test_chat').generate([shop.id, owner.id, sid], expires_in: 120)
+      real_memory.commit_proposal(
+        account_id: shop.id, session_key: "preview:#{sid}", expected_version: 0,
+        proposal: { user_message: 'old', assistant_message: 'old', state: { 'policy_revision' => 0 } }
+      )
+      [0, 1, :expired].each do |step|
+        policy_rev = step == :expired ? 1 : step
+        real_memory.clear(account_id: shop.id, session_key: "preview:#{sid}") if step == :expired
+        allow(Plugent::Assistant::PreviewPolicy).to receive(:load).with(account_id: shop.id, actor: owner).and_return(
+          instance_double(Plugent::Assistant::PreviewPolicy, revision: policy_rev, eligible?: true, photo_enabled?: false).tap do |pol|
+            allow(pol).to receive(:present) { |payload, **| payload }
+          end
+        )
+        tid = SecureRandom.uuid
+        job_store.create(request_id: tid, preview_session_id: token, text: 'ওটার কাপড় কী?', policy_revision: policy_rev)
+        described_class.new.perform(shop.id, owner.id, tid)
+        expect(job_store.show(tid)).to include(status: 'completed', outcome: 'clarify', reason_code: 'clarify_item', sources: [])
+        expect(job_store.show(tid)[:reply_text]).to include('কোন পণ্য')
+        redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{tid}")
+      end
+      expect(Plugent::Assistant::ConversationState.new(redis: redis).waiting_reason(shop.id, "preview:#{sid}")).to be_nil
+      expect(real_memory.read(account_id: shop.id, session_key: "preview:#{sid}", policy_revision: 1)).to be_empty
+    ensure
+      real_memory&.clear(account_id: shop.id, session_key: "preview:#{sid}") if shop
+      date = Time.current.in_time_zone('Asia/Dhaka').to_date
+      redis&.del("plugent:reply:rate:#{shop.id}:#{Digest::SHA256.hexdigest("preview-owner:#{owner.id}")}") if shop && owner
+      redis&.del("plugent:reply:spend:#{shop.id}:#{date.iso8601}") if shop
+    end
   end
 end

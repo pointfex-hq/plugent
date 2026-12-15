@@ -131,8 +131,8 @@ class Plugent::Assistant::Agent::SessionContext
   end
 
   def self.apply_clarification(state, observed, reason_code)
-    candidates = sanitize_candidates(observed[:candidates])
-    state['candidate_items'] = candidates if candidates.present?
+    candidates = Array(sanitize_candidates(observed[:candidates]))
+    state['candidate_items'] = candidates if candidates.any?
     state['pending_clarification'] = CLARIFY_REASONS[reason_code]
     state['selected_variant'] = nil if state['pending_clarification'] == 'variant'
     return unless state['pending_clarification'] == 'item' && candidates.size > 1

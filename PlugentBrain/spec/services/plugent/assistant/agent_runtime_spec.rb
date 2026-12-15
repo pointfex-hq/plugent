@@ -234,4 +234,26 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(stale_policy).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', sources: [], memory_proposal: nil)
     expect(stale_policy[:reply_text]).not_to include('10%')
   end
+
+  it 'returns a safe item clarification without crashing when no candidates exist in a fresh session (F8)', :aggregate_failures do
+    provider = instance_double(Plugent::Assistant::ProviderRouter, configured?: true, supports_tools?: true, model: 'openai/gpt-oss-20b')
+    allow(provider).to receive(:complete) do |_request, &reserve|
+      reserve.call(BigDecimal(300))
+      Plugent::Assistant::ProviderContract::Response.new(
+        content: 'CLARIFY: item', tool_calls: [], finish_reason: 'stop',
+        usage: { input_tokens: 25, output_tokens: 5, thinking_tokens: 0 },
+        provider: 'groq', model: 'openai/gpt-oss-20b', model_version: 'openai/gpt-oss-20b', telemetry: { http_status: 200 }
+      )
+    end
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+
+    result = runtime.call(context: context, session_key: session_key, message: 'ওটার কাপড় কী?', language: 'bn')
+    expect(result).to include(outcome: 'clarify', reason_code: 'clarify_item', sources: [])
+    expect(result[:reply_text]).to include('কোন পণ্য')
+    expect(result[:memory_proposal]).to include(user_message: nil, assistant_message: nil)
+    expect(result.dig(:memory_proposal, :state)).to include('pending_clarification' => 'item')
+    expect(result.dig(:memory_proposal, :state)).not_to have_key('candidate_items')
+    expect(provider).to have_received(:complete).once
+  end
 end
