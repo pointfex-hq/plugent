@@ -44,8 +44,8 @@ staff = []
   25.times { owners["login#{owners.length}"] = login(:administrator, amount) }
   staff << login(:agent, amount)
   save_private(destination, "mapped-#{@id}.csv", CSV.generate { |csv|
-    csv << %w[Code Product Amount Quantity]
-    csv << ["CSV-#{amount}", 'Fictional mapped item', amount, 2]
+    csv << %w[Code Product Mode Amount Quantity]
+    csv << ["CSV-#{amount}", 'Fictional mapped item', 'fixed', amount, 2]
   })
 end
 manifest = { shops: shops, sha256: fixture_digest(shops.map(&:values)) }
