@@ -19,6 +19,7 @@ module Plugent::Assistant::OfflinePatterns
   ].freeze
 
   SELECTED_PRICE = [
+    /\A(?:what(?:'s|\s+is)\s+(?:the\s+)?)?price\s+of\s+(?:this\s+item|it)(?:\s+again)?\??\z/i,
     /\A(?:what(?:'s|\s+is)\s+(?:the\s+)?)?price\??\z/i,
     /\A(?:etar|etir|er|itar)\s+(?:dam|daam|price)\s*(?:koto)?\??\z/i,
     /\A(?:এটার|এটির|এর)?\s*দাম\s*কত[?।]?\z/i

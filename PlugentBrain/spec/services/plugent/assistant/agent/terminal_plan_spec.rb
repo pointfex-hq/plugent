@@ -19,6 +19,21 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     { ok: true, data: { found: true, item: item }, sources: [{ id: 9, revision: 4, kind: 'catalogue_item' }] }
   end
 
+  context 'with an unselected Stage F quote' do
+    let(:message) { 'XL 2 ta Sylhet e total?' }
+
+    it 'asks for the missing product instead of repeating a known locality' do
+      expect(render_raw('CLARIFY: location', tools: 0)).to include(reason_code: 'clarify_item')
+    end
+
+    it 'does not turn a missing or ambiguous locality into a product question' do
+      ['XL 2 ta total?', 'XL 2 ta Savar e total?', 'Delivery fee to Sylhet?', 'XL 2 ta Sylhet or Banani?'].each do |input|
+        allow(self).to receive(:message).and_return(input)
+        expect(render_raw('CLARIFY: location', turn: new_turn, tools: 0)).to include(reason_code: 'clarify_location')
+      end
+    end
+  end
+
   def new_turn
     messages = [Plugent::Assistant::ProviderContract.system_message('test'), *history, Plugent::Assistant::ProviderContract.user_message(message)]
     described_class.new(context: context, language: language, messages: messages, limits: limits, tone: tone)

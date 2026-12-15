@@ -83,6 +83,10 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
     expect(state.dig('selected_item', 'sku')).to eq('PNJ-104')
     follow_up = responder.call(context: context, message: 'etar dam koto?', language: 'banglish', session_state: state)
     expect(follow_up[:reply_text]).to include('1850')
+    repeat = 'What is the price of this item again?'
+    expect(responder.call(context: context, message: repeat, language: 'en', session_state: state)[:reply_text]).to include('1850')
+    expect(responder.call(context: context, message: repeat, language: 'en')).to be_nil
+    expect(responder.call(context: context, message: 'Price of this item and delivery?', language: 'en', session_state: state)).to be_nil
   end
 
   it 'does not quote a fee when policy lookup failed' do

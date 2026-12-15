@@ -28,6 +28,7 @@ staff = []
   @acc.update!(name: "Fictional rehearsal #{amount}")
   shops << { account_id: @id, owner_id: @own.id }
   Plugent::ShopContext.with(account_id: @id, actor: @own, write: true) do
+    Plugent::SetupProfile.create!(account: @acc, template_key: 'other', step: 2)
     @simple.update!(price_bdt: amount)
     Plugent::CatalogueItem.create!(account_id: @id, kind: 'product', status: 'hidden',
                                    name: 'Private sample', sku: 'SMK-1750X', price_mode: 'fixed', price_bdt: 999, stock: 1)
@@ -44,8 +45,8 @@ staff = []
   25.times { owners["login#{owners.length}"] = login(:administrator, amount) }
   staff << login(:agent, amount)
   save_private(destination, "mapped-#{@id}.csv", CSV.generate { |csv|
-    csv << %w[Code Product Amount Quantity]
-    csv << ["CSV-#{amount}", 'Fictional mapped item', amount, 2]
+    csv << %w[Code Product Mode Amount Quantity]
+    csv << ["CSV-#{amount}", 'Fictional mapped item', 'fixed', amount, 2]
   })
 end
 manifest = { shops: shops, sha256: fixture_digest(shops.map(&:values)) }

@@ -43,6 +43,9 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       tool = contract::ToolCall.new(id: 'details', name: 'get_product_details', arguments: args,
                                     raw_arguments: args.to_json, malformed: false)
       [nil, [tool]]
+    elsif reply == :search
+      args = { 'query' => 'Indigo' }
+      [nil, [contract::ToolCall.new('search', 'search_catalogue', args, args.to_json, false)]]
     elsif reply.is_a?(Symbol)
       claims = JSON.parse(request.messages.last.content).fetch('claims')
       claim = claims.find { |candidate| candidate.fetch('kind') == reply.to_s }
@@ -315,9 +318,6 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
         [nil, [details_tool_call('d1', nila.id)]]
       elsif step == 4
         expect(req.messages.first.content).to include("Selected variant: variant_id=#{xl_var.id}")
-        ref = JSON.parse(req.messages.last.content).fetch('claims').find { |c| c['kind'] == 'material' }.fetch('ref')
-        ["GROUNDED: #{ref}", []]
-      elsif step == 5
         ["DIRECT: Yes, Nila Black XL (#{xl_var.id}) in English as requested.", []]
       else
         [nil, [details_tool_call('d2', l_var.catalogue_item_id)]]
@@ -470,5 +470,73 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { relinked_note.update!(catalogue_item: other_item) }
     accepted = runtime.call(context: context, session_key: session_key, message: '2 Black XL total?', language: 'en')
     expect(accepted[:reply_text]).to include('3100.00', '120.00', '3220.00')
+  end
+
+  it 'recovers a unique subtotal and material from fresh reads after premature responses' do
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'রাইস বক্স',
+                                     price_mode: 'fixed', price_bdt: 350, stock: 4, custom_fields: { 'material' => 'Paper' })
+    end
+    provider = scripted_provider(['CLARIFY: location', 'unverified cotton'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    quote = runtime.call(context: context, session_key: session_key, message: '২টা রাইস বক্স ডেলিভারিসহ কত? বাদাম আছে?')
+    expect(quote[:reply_text]).to include('700', 'অ্যালার্জি')
+    answer = runtime.call(context: context, session_key: session_key, message: 'ওটার কাপড় কী?')
+    expect(answer[:reply_text]).to include('Paper')
+    expect(provider.requests.length).to eq(2)
+  end
+
+  it 'does not infer an item or location from ambiguous requests' do
+    recovery = Plugent::Assistant::Agent::EvidenceRecovery
+    ['না XL Sylhet Dhaka e kal pabo?', 'ওটার কাপড় কী?', '২টা ডেলিভারিসহ কত?'].each do |message|
+      expect(recovery.new(message, nil).plan { raise 'unexpected tool' }).to be_nil
+    end
+  end
+
+  it 'rechecks the corrected size and fee before reporting delivery uncertainty' do
+    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Blue Shirt',
+                                     price_mode: 'fixed', price_bdt: 850, stock: 4)
+    end
+    provider = scripted_provider([item.id, :price, 'Which area?'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    runtime.call(context: context, session_key: session_key, message: 'Blue Shirt price?')
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'XL' }, stock: 3, price_bdt: 950)
+    end
+    result = runtime.call(context: context, session_key: session_key, message: 'na XL Sylhet e kal pabo?')
+    expect(result[:reply_text]).to include('950')
+    expect(result[:missing_topics]).to include('delivery_eta')
+  end
+
+  it 'finishes a uniquely matched size price without a third provider call' do
+    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      row = Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Indigo Shirt',
+                                           price_mode: 'fixed', price_bdt: 850, stock: 4)
+      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: row, options: { 'size' => 'L' }, stock: 3, price_bdt: 950)
+      row
+    end
+    provider = scripted_provider([:search, item.id, 'no third call'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    result = runtime.call(context: context, session_key: session_key, message: 'Indigo L er dam?')
+    expect(result[:reply_text]).to include('950')
+    expect(provider.requests.length).to eq(2)
+  end
+
+  it 'resolves explicit SKU prices through fresh details even if the model only searches' do
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Indigo Shirt',
+                                     sku: 'COLOR-10', price_mode: 'fixed', price_bdt: 950, stock: 4)
+    end
+    provider = scripted_provider([:search, 'wrong'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    result = runtime.call(context: context, session_key: session_key, message: 'Price of COLOR-10?')
+    expect(result[:reply_text]).to include('950')
+    expect(provider.requests.length).to eq(1)
+    expect(result.dig(:trace, :tool_calls)).to eq(2)
   end
 end

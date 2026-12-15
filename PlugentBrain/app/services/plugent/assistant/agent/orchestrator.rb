@@ -8,8 +8,7 @@ class Plugent::Assistant::Agent::Orchestrator
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
                  tools: Plugent::Assistant::Agent::ToolRegistry.new,
                  limits: Plugent::Assistant::Agent::Limits.from_env,
-                 budget: Plugent::Assistant::ReplyBudget.new,
-                 **options)
+                 budget: Plugent::Assistant::ReplyBudget.new, **options)
     @provider = provider
     @tools = tools
     @limits = limits
@@ -71,9 +70,8 @@ class Plugent::Assistant::Agent::Orchestrator
   def check_provider_readiness
     return 'provider_paused' if @guard.paused?
     return 'provider_unconfigured' unless @provider.configured?
-    return 'provider_capability_unsupported' if @tools.any? && !@provider.supports_tools?
 
-    nil
+    'provider_capability_unsupported' if @tools.any? && !@provider.supports_tools?
   end
 
   def run_agent_loop(turn:, messages:, terminal:)
@@ -83,11 +81,16 @@ class Plugent::Assistant::Agent::Orchestrator
       return fallback_response('turn_timeout', language, trace, context) unless remaining.positive?
 
       response = execute_model_round(messages, remaining, trace, context)
-      return finish_turn(terminal, response, trace, language, context) unless response.tool_calls?
+      return finish_turn(terminal, response, turn) unless response.tool_calls?
 
       messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
       halt_reason = dispatch_tool_calls(response.tool_calls, messages, context, trace, terminal.evidence)
       return fallback_response(halt_reason, language, trace, context) if halt_reason
+
+      answer = Plugent::Assistant::Agent::EvidenceRecovery.detail_reply(response, turn, messages) do |calls, local|
+        dispatch_tool_calls(calls, local, context, trace, terminal.evidence)
+      end
+      return finish_turn(terminal, answer, turn) if answer
     end
 
     fallback_response('budget_exhausted', language, trace, context)
@@ -104,7 +107,11 @@ class Plugent::Assistant::Agent::Orchestrator
     fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
   end
 
-  def finish_turn(terminal, response, trace, language, context)
+  def finish_turn(terminal, response, turn)
+    trace, language, context = turn.values_at(:trace, :language, :context)
+    response = Plugent::Assistant::Agent::EvidenceRecovery.apply(response, turn) do |calls, messages|
+      dispatch_tool_calls(calls, messages, context, trace, terminal.evidence)
+    end
     result = terminal.render(response, tool_calls: trace.tool_calls)
     return build_result(result.merge(observed: result[:observed] || terminal.evidence.observed_records), trace, context) if result
 
@@ -117,8 +124,7 @@ class Plugent::Assistant::Agent::Orchestrator
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
     request = Contract.request(messages: messages, tools: @tools.definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
-    reservation = nil
-    last_meta = nil
+    reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
       reservation = @guard.reserve(context: context, microusd: microusd, trace: trace, meta: meta)

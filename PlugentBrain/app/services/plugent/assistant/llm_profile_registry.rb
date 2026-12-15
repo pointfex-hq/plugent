@@ -61,6 +61,7 @@ class Plugent::Assistant::LlmProfileRegistry
   def build_default_profile(provider_name, spec, model)
     rates = resolve_default_rates(spec[:klass].call, provider_name, model)
     Profile.new(
+      **Plugent::Assistant::ProviderConfig.generation_limits,
       key: 'default', provider: provider_name, model: model,
       base_url: ENV[spec[:base_url_env]].presence || ENV['PLUGENT_LLM_BASE_URL'].presence || spec[:default_base_url],
       credential_alias: ENV[spec[:key_env]].present? ? spec[:key_env] : 'PLUGENT_LLM_API_KEY',

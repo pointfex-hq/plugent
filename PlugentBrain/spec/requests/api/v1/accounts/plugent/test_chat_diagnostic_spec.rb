@@ -138,10 +138,10 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
     expect(turn1.fetch('reply_text')).to include('৳1500.00')
     expect(turn2).to include('outcome' => 'answer', 'reason_code' => 'agent_answer')
     expect(turn2.fetch('reply_text')).to include('100% Cotton')
-    expect(captured.size).to eq(4)
+    expect(captured.size).to eq(3)
     expect(captured[2].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user assistant user])
-    expect(captured[3].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user assistant user assistant tool])
-    expect(turn2.dig('trace', 'attempts')).to eq(2)
+    expect(captured[1].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user assistant tool])
+    expect(turn2.dig('trace', 'attempts')).to eq(1)
   end
 
   it 'keeps unique buyer markers out of ActiveJob arguments, logs, and PreviewDiagnostics on synthetic HTTP 400', :aggregate_failures do

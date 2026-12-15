@@ -75,6 +75,10 @@ class Plugent::Assistant::ProviderConfig
     ENV[specific_key].presence || (generic_key ? ENV[generic_key].presence : nil)
   end
 
+  def self.generation_limits
+    { timeout_seconds: configured_timeout, max_output_tokens: configured_max_output_tokens }
+  end
+
   def self.configured_timeout
     raw = ENV['PLUGENT_LLM_TIMEOUT_SECONDS'].presence
     return DEFAULT_TIMEOUT_SECONDS unless raw

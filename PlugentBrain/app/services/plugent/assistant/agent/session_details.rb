@@ -8,6 +8,21 @@ module Plugent::Assistant::Agent::SessionDetails
 
   module_function
 
+  # Only redirect a location clarification for a bare size/quantity quote.
+  # This never selects a product, derives a fee or resolves ambiguous areas.
+  def missing_quote_item?(message, state)
+    return false if state.to_h['selected_item'].present?
+
+    words = message.unicode_normalize(:nfkc).downcase.scan(/[\p{L}\p{M}\p{N}]+/)
+    fees = Plugent::Assistant::Tools::GetDeliveryFee
+    areas = words & (fees::INSIDE_AREAS + fees::OUTSIDE_AREAS)
+    return false unless areas.one? && words.intersect?(%w[total quote মোট দাম])
+
+    remaining = words - areas - %w[total quote মোট দাম ta টা টি pieces units to in e delivery deliver]
+    remaining.any? { |word| word.match?(/\A(?:xs|s|m|l|xl|xxl)\z/) } &&
+      remaining.all? { |word| word.match?(/\A(?:xs|s|m|l|xl|xxl|[0-9০-৯]+)\z/) }
+  end
+
   def neutral_token?(message)
     text = message.to_s.unicode_normalize(:nfkc).strip.downcase
     text.match?(/\A[0-9০-৯]+\z/) || Plugent::Assistant::Agent::VariantMatcher.extract_skus(text) == [text]

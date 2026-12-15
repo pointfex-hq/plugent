@@ -1,5 +1,7 @@
 # Team status
 
+**16 December 2026 · [Offline handoff](../../plan/phase-2-improvements/2.7-offline-handoff.md).** Branch 13469b9 passed 100/100 local scoped turns and isolated rollback. Live reliability, independent scoring, integrated review, retention evidence and owner sign-off remain open. Hold release.
+
 The [v4 plan](../../plan/phase-2-improvements/README.md) governs Phase 2.5–2.7. Phase 2.5 ([#61](https://github.com/pointfex-hq/plugent/issues/61), PRs [#81](https://github.com/pointfex-hq/plugent/pull/81)–[#88](https://github.com/pointfex-hq/plugent/pull/88)) and Phase 2.6 ([#69](https://github.com/pointfex-hq/plugent/issues/69), PRs [#89](https://github.com/pointfex-hq/plugent/pull/89)–[#98](https://github.com/pointfex-hq/plugent/pull/98)) are **merged into `dev`** and **CLOSED** on GitHub.
 
 ## Start here
