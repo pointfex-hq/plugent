@@ -110,6 +110,13 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
       expect(q4[:sources].pluck(:kind)).to include('catalogue_item', 'variant')
     end
 
+    it 'preserves verified availability for mixed SKU and Bangla messages' do
+      available = responder.call(context: context, message: 'PNJ-104 স্টকে আছে কি?', language: 'mixed')
+      absent = responder.call(context: context, message: 'KRT-202 স্টকে আছে কি?', language: 'mixed')
+      expect(available[:reply_text]).to include('স্টকে আছে')
+      expect(absent[:reply_text]).to include('স্টকে নেই')
+    end
+
     it 'answers the 4 availability queries without ever exposing numeric stock counts' do
       state = { 'selected_variant' => { 'id' => selected_variant.id, 'item_id' => multi_price_item.id, 'options' => { 'size' => 'L' } } }
 

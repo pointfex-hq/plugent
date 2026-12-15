@@ -496,6 +496,14 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(brown_res[:reply_text]).not_to include('অ্যালার্জি')
   end
 
+  it 'labels a Bangla material reply while preserving the approved value' do
+    result = render_with_question(
+      question: 'ওটার কাপড় কী?', language_code: 'bn', tool: 'get_product_details', payload: details,
+      grounded: ->(claims) { "GROUNDED: #{claims.find { |claim| claim['kind'] == 'material' }['ref']}" }
+    )
+    expect(result[:reply_text]).to include('উপাদান: 100% Cotton')
+  end
+
   it 'appends explicit warranty uncertainty on Electronics B unless verified warranty exists (F1)', :aggregate_failures do
     q = 'Under ৳2,000, available headset with warranty?'
     eb_res = render_with_question(
