@@ -6,7 +6,7 @@ class Plugent::Assistant::PreviewTurns
   UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
   QUEUE_LIMIT = 60.seconds
   PRIVATE_FIELDS = %i[
-    text photo minimum_ttl claim_token digest session_key policy_revision expected_generation evidence_dependencies
+    text photo minimum_ttl claim_token digest session_key policy_revision expected_generation evidence_dependencies memory_commit_id
   ].freeze
   Scripts = Plugent::Assistant::PreviewTurnScripts
 
@@ -66,10 +66,11 @@ class Plugent::Assistant::PreviewTurns
     return complete(id, row, result) unless memory_proposal.is_a?(Hash)
 
     session_key = "preview:#{row.fetch(:session_key)}"
-    payload = row.except(:text, :photo, :minimum_ttl, :claim_token).merge(result, status: 'completed')
+    commit_id = SecureRandom.uuid
+    payload = row.except(:text, :photo, :minimum_ttl, :claim_token).merge(result, status: 'completed', memory_commit_id: commit_id)
     argv = [JSON.generate(payload)] + memory.commit_argv(memory_proposal, expected_version: memory_proposal[:expected_version])
     argv << (result[:outcome] == 'would_handoff' ? result.fetch(:reason_code) : '') << Plugent::Assistant::ConversationState::CONTEXT_TTL
-    argv << row[:claim_token].to_s
+    argv << row[:claim_token].to_s << commit_id
     outcome = @redis.eval(Scripts::COMPLETE_AND_COMMIT, keys: memory_commit_keys(id, row, memory, session_key), argv: argv)
     return complete(id, row, Plugent::Assistant::PreviewPolicy.stale_context(result)) if outcome == 'stale_context'
 
@@ -99,7 +100,8 @@ class Plugent::Assistant::PreviewTurns
     keys = [Plugent::Assistant::ConversationState.redis_key(@account_id, conversation), active_key(session),
             Plugent::Assistant::ConversationMemory.new(redis: @redis).context_key(@account_id, conversation)]
     @redis.eval(Plugent::Assistant::PreviewResume::SCRIPT, keys: keys,
-                                                           argv: [valid_id(handoff_turn_id, 'handoff_turn_id'), key_prefix, TTL.to_i]) == 1
+                                                           argv: [valid_id(handoff_turn_id, 'handoff_turn_id'), key_prefix, TTL.to_i,
+                                                                  SecureRandom.uuid]) == 1
   rescue Redis::BaseError
     raise Plugent::RequestError.new(:service_unavailable, 'preview_unavailable')
   end

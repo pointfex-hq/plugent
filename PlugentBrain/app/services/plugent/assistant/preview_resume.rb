@@ -23,6 +23,7 @@ module Plugent::Assistant::PreviewResume
     if raw_context then
       local state = cjson.decode(raw_context)
       state.version = (state.version or 0) + 1
+      state.commit_id = ARGV[4]
       redis.call('SET', KEYS[3], cjson.encode(state), 'KEEPTTL')
     end
     return 1

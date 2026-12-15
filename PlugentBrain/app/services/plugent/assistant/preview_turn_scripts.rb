@@ -58,7 +58,7 @@ module Plugent::Assistant::PreviewTurnScripts
       redis.call('HSET', KEYS[4], 'reason', ARGV[8], 'disclosed', 'yes', 'handoff_turn_id', turn.turn_id)
       redis.call('EXPIRE', KEYS[4], ARGV[9])
     end
-    redis.call('SET', KEYS[3], cjson.encode({ version = cur + 1, state = next_state }), 'EX', tonumber(ARGV[7]))
+    redis.call('SET', KEYS[3], cjson.encode({ version = cur + 1, commit_id = ARGV[11], state = next_state }), 'EX', tonumber(ARGV[7]))
     redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
     if KEYS[5] and KEYS[5] ~= '' and redis.call('GET', KEYS[5]) == turn.turn_id then redis.call('DEL', KEYS[5]) end
     return 'committed'

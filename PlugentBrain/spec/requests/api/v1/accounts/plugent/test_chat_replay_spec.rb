@@ -323,4 +323,47 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     expect(response).to have_http_status(:accepted)
     response.parsed_body.fetch('data')
   end
+
+  it 'preserves newer accepted memory, history digest, and selection when stale old turns are polled or replayed (F4)', :aggregate_failures do
+    item, setting = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      s = Plugent::BusinessSetting.create!(account_id: shop.id, language: 'en', tone: 'friendly', delivery_fee_bdt: 120)
+      i = Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Nila Cotton Shirt', sku: 'NILA-F4',
+                                         status: 'visible', price_mode: 'fixed', price_bdt: 1450, stock: 5)
+      [i, s]
+    end
+    memory = Plugent::Assistant::ConversationMemory.new(redis: redis)
+    turn_a = store.create(request_id: id, text: 'Price of Nila A?', preview_session_id: nil, policy_revision: setting.revision)
+    claimed_a = store.claim(id)
+    convo = "preview:#{claimed_a.fetch(:session_key)}"
+    res_a = { outcome: 'answer', reason_code: 'agent_answer', language: 'en', reply_text: '৳1450.00',
+              sources: [{ id: item.id, kind: 'catalogue_item', revision: item.revision, fields_used: ['price_bdt'] }] }
+    prop_a = { expected_version: 0, user_message: 'Price of Nila A?', assistant_message: '৳1450.00',
+               state: { 'policy_revision' => setting.revision, 'selected_item' => { 'id' => item.id, 'name' => 'L Shirt' } } }
+    expect(store.complete_with_memory(id, claimed_a, res_a, memory: memory, memory_proposal: prop_a)).to be(true)
+
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { item.update!(price_bdt: 1550, revision: 2) }
+    id_b = SecureRandom.uuid
+    store.create(request_id: id_b, text: 'Price of Nila B?', preview_session_id: turn_a.fetch(:preview_session_id), policy_revision: setting.revision)
+    claimed_b = store.claim(id_b)
+    res_b = { outcome: 'answer', reason_code: 'agent_answer', language: 'en', reply_text: '৳1550.00',
+              sources: [{ id: item.id, kind: 'catalogue_item', revision: 2, fields_used: ['price_bdt'] }] }
+    prop_b = { expected_version: 1, user_message: 'Price of Nila B?', assistant_message: '৳1550.00',
+               state: { 'policy_revision' => setting.revision, 'selected_item' => { 'id' => item.id, 'name' => 'XL Shirt' } } }
+    expect(store.complete_with_memory(id_b, claimed_b, res_b, memory: memory, memory_proposal: prop_b)).to be(true)
+    expected_snap = memory.read_snapshot(account_id: shop.id, session_key: convo, policy_revision: setting.revision)
+    expected_digest = Digest::SHA256.hexdigest(expected_snap[:history].to_json)
+
+    2.times { expect(poll).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence', 'reply_text' => nil) }
+    expect(post_replay_with_body(path, { request_id: id, text: 'Price of Nila A?' }))
+      .to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')
+
+    after_snap = memory.read_snapshot(account_id: shop.id, session_key: convo, policy_revision: setting.revision)
+    expect(after_snap[:version]).to eq(2)
+    expect(after_snap[:history].size).to eq(4)
+    expect(Digest::SHA256.hexdigest(after_snap[:history].to_json)).to eq(expected_digest)
+    expect(after_snap[:state].dig('selected_item', 'name')).to eq('XL Shirt')
+  ensure
+    redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{id_b}") if id_b
+    memory&.clear(account_id: shop.id, session_key: convo) if convo
+  end
 end

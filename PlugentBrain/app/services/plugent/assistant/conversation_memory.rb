@@ -35,9 +35,20 @@ class Plugent::Assistant::ConversationMemory
       redis.call('EXPIRE', KEYS[1], tonumber(ARGV[6]))
     end
     local next_ver = cur + 1
-    local payload = cjson.encode({ version = next_ver, state = next_state })
+    local payload = cjson.encode({ version = next_ver, commit_id = ARGV[7], state = next_state })
     redis.call('SET', KEYS[2], payload, 'EX', tonumber(ARGV[6]))
     return next_ver
+  LUA
+
+  INVALIDATE_IF_CURRENT_LUA = <<~LUA
+    local ctx_raw = redis.call('GET', KEYS[2])
+    if not ctx_raw then return 0 end
+    local ok, decoded = pcall(cjson.decode, ctx_raw)
+    if not ok or type(decoded) ~= 'table' then return 0 end
+    local cur_cid = type(decoded.commit_id) == 'string' and decoded.commit_id or ''
+    if cur_cid ~= ARGV[1] then return 0 end
+    redis.call('DEL', KEYS[1], KEYS[2])
+    return 1
   LUA
 
   attr_reader :ttl, :max_messages
@@ -59,13 +70,22 @@ class Plugent::Assistant::ConversationMemory
     { expected_version: snapshot.fetch(:version), state: snapshot.fetch(:state).merge('policy_revision' => revision) }
   end
 
-  def read_snapshot(account_id:, session_key:, policy_revision: nil)
-    return { version: 0, history: [], state: {} } unless valid_scope?(account_id, session_key)
+  def read_snapshot(account_id:, session_key:, policy_revision: nil, include_commit_id: false)
+    return empty_snapshot(0, include_commit_id) unless valid_scope?(account_id, session_key)
 
-    version, state = read_context_record(account_id, session_key)
-    return { version: version, history: [], state: {} } if policy_revision.is_a?(Integer) && state['policy_revision'] != policy_revision
+    version, state, commit_id = read_context_record(account_id, session_key)
+    return empty_snapshot(version, include_commit_id) if policy_revision.is_a?(Integer) && state['policy_revision'] != policy_revision
 
-    { version: version, history: read(account_id: account_id, session_key: session_key, policy_revision: policy_revision), state: state }
+    snap = { version: version, history: read(account_id: account_id, session_key: session_key, policy_revision: policy_revision), state: state }
+    include_commit_id ? snap.merge(commit_id: commit_id) : snap
+  end
+
+  def invalidate_if_current(account_id:, session_key:, commit_id:)
+    return false unless valid_scope?(account_id, session_key)
+    return false unless commit_id.nil? || (commit_id.is_a?(String) && commit_id.bytesize <= 128)
+
+    @redis.eval(INVALIDATE_IF_CURRENT_LUA, keys: [history_key(account_id, session_key), context_key(account_id, session_key)],
+                                           argv: [commit_id.to_s]) == 1
   end
 
   def append(account_id:, session_key:, user_message:, assistant_message:)
@@ -81,7 +101,7 @@ class Plugent::Assistant::ConversationMemory
   def commit_proposal(account_id:, session_key:, proposal:, expected_version: nil)
     return { committed: false, version: nil } unless valid_scope?(account_id, session_key) && proposal.is_a?(Hash)
 
-    argv = commit_argv(proposal, expected_version: expected_version)
+    argv = commit_argv(proposal, expected_version: expected_version) + [SecureRandom.uuid]
     ver = @redis.eval(COMMIT_LUA, keys: [history_key(account_id, session_key), context_key(account_id, session_key)], argv: argv)
     ver.to_i.positive? ? { committed: true, version: ver.to_i } : { committed: false, version: nil }
   end
@@ -119,16 +139,21 @@ class Plugent::Assistant::ConversationMemory
     account_id.is_a?(Integer) && account_id.positive? && session_key.is_a?(String) && session_key.bytesize.between?(1, 200)
   end
 
+  def empty_snapshot(version, include_commit_id)
+    base = { version: version, history: [], state: {} }
+    include_commit_id ? base.merge(commit_id: nil) : base
+  end
+
   def read_context_record(account_id, session_key)
     raw = @redis.get(context_key(account_id, session_key))
-    return [0, {}] unless raw.is_a?(String)
+    return [0, {}, nil] unless raw.is_a?(String)
 
     parsed = JSON.parse(raw)
-    return [0, {}] unless parsed.is_a?(Hash) && parsed['version'].is_a?(Integer)
+    return [0, {}, nil] unless parsed.is_a?(Hash) && parsed['version'].is_a?(Integer)
 
-    [parsed['version'], Plugent::Assistant::Agent::SessionContext.sanitize(parsed['state'])]
+    [parsed['version'], Plugent::Assistant::Agent::SessionContext.sanitize(parsed['state']), parsed['commit_id']]
   rescue JSON::ParserError
-    [0, {}]
+    [0, {}, nil]
   end
 
   def encode_entry(role, content, policy_revision: nil)
