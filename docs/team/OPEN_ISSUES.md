@@ -1,6 +1,20 @@
 # Open issues
 
-**16 December 2026 · [Offline handoff](../../plan/phase-2-improvements/2.7-offline-handoff.md).** Branch 13469b9 passed 100/100 local scoped turns and isolated rollback. Live reliability, independent scoring, integrated review, retention evidence and owner sign-off remain open. Hold release.
+**16 December 2026 · Implementation merged, acceptance pending.** [#99](https://github.com/pointfex-hq/plugent/issues/99) has six completed packages. PRs [#109](https://github.com/pointfex-hq/plugent/pull/109)–[#114](https://github.com/pointfex-hq/plugent/pull/114) integrated them into `dev` at [`3bde6a5`](https://github.com/pointfex-hq/plugent/commit/3bde6a5420749005a9c1088c1932fc0ddd94257c).
+
+| Package | Issue | Status |
+| --- | --- | --- |
+| 2.7-01 | [#100](https://github.com/pointfex-hq/plugent/issues/100) Production readiness audit and owner decisions | Merged in [#109](https://github.com/pointfex-hq/plugent/pull/109) |
+| 2.7-02 | [#101](https://github.com/pointfex-hq/plugent/issues/101) Conversation accuracy and commercial safeguards | Merged in [#110](https://github.com/pointfex-hq/plugent/pull/110) |
+| 2.7-03 | [#102](https://github.com/pointfex-hq/plugent/issues/102) Memory, concurrency and spend protection | Merged in [#111](https://github.com/pointfex-hq/plugent/pull/111) |
+| 2.7-04 | [#103](https://github.com/pointfex-hq/plugent/issues/103) Knowledge gaps and complaint handling | Merged in [#112](https://github.com/pointfex-hq/plugent/pull/112) |
+| 2.7-05 | [#104](https://github.com/pointfex-hq/plugent/issues/104) Preflight tooling and scripted regression suite | Merged in [#113](https://github.com/pointfex-hq/plugent/pull/113) |
+| 2.7-06 | [#105](https://github.com/pointfex-hq/plugent/issues/105) Live provider calibration and reliability | Open |
+| 2.7-07 | [#106](https://github.com/pointfex-hq/plugent/issues/106) Local load, recovery and rollback rehearsal | Merged in [#114](https://github.com/pointfex-hq/plugent/pull/114) |
+| 2.7-08 | [#107](https://github.com/pointfex-hq/plugent/issues/107) Independent evaluation and acceptance | Open |
+| 2.7-09 | [#108](https://github.com/pointfex-hq/plugent/issues/108) Final evidence and owner sign-off | Open |
+
+Keep the underlying acceptance issues open until their criteria are met.
 
 The [v4 plan](../../plan/phase-2-improvements/README.md) defines Phase 2.5–2.7 scope, and the [Phase 2.7 readiness report](../../plan/phase-2-improvements/2.7-production-readiness-report.md) + [Stage A decisions](../../plan/phase-2-improvements/2.7-owner-decisions.md) record current direction. See the [Q6 Historical Resolution Register](../../plan/phase-2-improvements/2.7-stage-b-historical-resolution.md) for all open and historical obligations.
 
@@ -15,7 +29,7 @@ Confirm current issue state on GitHub before starting. Phase 2.5 ([#61](https://
 | [#15](https://github.com/pointfex-hq/plugent/issues/15) | OPEN | Technical owner and Member C approvals recorded. Amend protocol for Torve AI (`laguna-xs-2-1`) if used in Stage G (`Q4`) and confirm a named fluent Bangla reviewer before Step 22 |
 | [#11](https://github.com/pointfex-hq/plugent/issues/11) | OPEN | Execute and review the 12 fresh Phase 2.1 cases (`P2_1_AGENT_FRESH_EVAL.json` or unseen reviewer replacement) under the agreed protocol |
 | [#19](https://github.com/pointfex-hq/plugent/issues/19) | OPEN | Review the separate 12 Phase 2.2 conversations (`P2_2_AGENT_FRESH_EVAL.json` or unseen reviewer replacement), report language buckets and critical errors (0/12 reviewed) |
-| [#49](https://github.com/pointfex-hq/plugent/issues/49) | OPEN | Combined walkthrough, 50-login / 100-turn load, deletion and backup/restore evidence on the designated local PC (`Q2`) after Stage C freeze |
+| [#49](https://github.com/pointfex-hq/plugent/issues/49) | OPEN | [Local load and rollback passed](../../plan/phase-2-improvements/2.7-offline-handoff.md). Verify the full dashboard, shop switching, integrated freeze and seven-day retention across recoverable copies |
 | [#50](https://github.com/pointfex-hq/plugent/issues/50) | OPEN | Reconcile all evidence, [Q6 historical resolution register](../../plan/phase-2-improvements/2.7-stage-b-historical-resolution.md), PR `#3` (`7f18c529` ancestor of `7360278`), and explicit text-only scope exclusion (`Q3`). Owner records the final decision last |
 | [#32](https://github.com/pointfex-hq/plugent/issues/32) | OPEN | Repository workflow requirement implemented in PR `#31` (`4103675`, ancestor `ce60173` in `7360278`); verify compliance on every PR and keep open until owner closes |
 

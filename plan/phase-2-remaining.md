@@ -8,7 +8,7 @@ The priority is useful seller replies when model capacity is limited. Keep devel
 
 ## 2.5 · Reliability (merged into `dev` at `7360278`, `#61` closed)
 
-Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assignment sequence](phase-2-improvements/2.5-engine-reliability.md). PRs A–G (`#62`–`#68`, PRs `#81`–`#88`) are merged into `dev` and closed; Stage B resolves dispatch ordering (`F9`), and Stage E/F/G verify fault races, live provider console limits, deployment-host acceptance (`#49`), and owner sign-off (`#50`).
+Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assignment sequence](phase-2-improvements/2.5-engine-reliability.md). PRs A–G (`#62`–`#68`, PRs `#81`–`#88`) are merged into `dev` and closed; Phase 2.7 integrated dispatch ordering and exercised worker interruption locally. Provider reliability and acceptance remain open.
 
 | Step | Work | Evidence for review |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assign
 
 ## 2.6 · Seller conversations (merged into `dev` at `7360278`, `#69` closed)
 
-Build on accepted memory and the existing recommendation evaluator. PRs `#89`–`#98` (`#70`–`#79`) are merged into `dev`; Stage B resolves Q7 knowledge-gap improvements (`F1`) and Q8 defects (`F2`, `F3`, `F4`, `F8`) ahead of the Stage C freeze.
+Build on accepted memory and the existing recommendation evaluator. PRs `#89`–`#98` (`#70`–`#79`) are merged into `dev`; Phase 2.7 integrated knowledge-gap and conversation fixes.
 
 | Step | Work | Evidence for review |
 | --- | --- | --- |
@@ -38,6 +38,10 @@ Build on accepted memory and the existing recommendation evaluator. PRs `#89`–
 | 17 | Improve escalation | Test waiting state, staff takeover, safe resumption and actual handoff confirmation. Channel notifications belong to Phase 3 |
 
 ## 2.7 · Small photo trial and acceptance
+
+**16 December 2026 · Implementation merged, acceptance pending.** [#99](https://github.com/pointfex-hq/plugent/issues/99) has six completed packages. PRs [#109](https://github.com/pointfex-hq/plugent/pull/109)–[#114](https://github.com/pointfex-hq/plugent/pull/114) integrated them into `dev` at [`3bde6a5`](https://github.com/pointfex-hq/plugent/commit/3bde6a5420749005a9c1088c1932fc0ddd94257c). Remaining work covers [#105](https://github.com/pointfex-hq/plugent/issues/105) live reliability, [#107](https://github.com/pointfex-hq/plugent/issues/107) independent evaluation and [#108](https://github.com/pointfex-hq/plugent/issues/108) final evidence and owner sign-off.
+
+The [offline handoff](phase-2-improvements/2.7-offline-handoff.md) covers Steps 19–20 and the local portion of Step 23. Step 18 visual scoring is excluded by the text-only decision. Step 21 [failed the live gate](phase-2-improvements/2.7-stage-f-retest.md). The [review packet](phase-2-acceptance/STEP22-REVIEW.md) is prepared and unscored.
 
 | Step | Work | Evidence for review |
 | --- | --- | --- |
