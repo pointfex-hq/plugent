@@ -124,17 +124,23 @@ class Plugent::Assistant::ProviderAdapter
     end
   end
 
-  def execute_completion(request, deadline, trace)
+  def execute_completion(request, deadline, trace, &)
     with_deadline(deadline, trace) do |remaining|
       http_request = build_completion_request(request)
       Plugent::Assistant::ProviderErrorClassifier.record_request_size(http_request, trace, framing: PROMPT_FRAMING_TOKENS)
       trace[:stage] = 'budget_reserve'
-      if block_given?
-        microusd = Plugent::Assistant::ProviderPricing.reservation_microusd(self, http_request, request)
-        yield(microusd, attempt_meta(http_request))
-      end
+      reserve_for_completion(http_request, request, trace, &)
       parse_completion(exchange(http_request, remaining, trace), trace)
     end
+  end
+
+  def reserve_for_completion(http_request, request, trace)
+    return unless block_given?
+
+    guard = yield(Plugent::Assistant::ProviderPricing.reservation_microusd(self, http_request, request), attempt_meta(http_request))
+    return unless guard.respond_to?(:call) && !guard.call
+
+    raise Error.new('attempt_fenced', trace.merge(stage: 'budget_reserve', failure_class: 'unknown'))
   end
 
   def with_deadline(deadline, trace)

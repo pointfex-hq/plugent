@@ -23,9 +23,14 @@ class Plugent::Assistant::Agent::BudgetGuard
     nil
   end
 
+  def generation_matches?(trace)
+    return true unless trace.respond_to?(:expected_generation) && trace.expected_generation.present?
+
+    Plugent::Assistant::LlmControlStore.new.generation_matches?(trace.expected_generation)
+  end
+
   def check_generation!(trace)
-    return unless trace.respond_to?(:expected_generation) && trace.expected_generation.present?
-    return if Plugent::Assistant::LlmControlStore.new.generation_matches?(trace.expected_generation)
+    return if generation_matches?(trace)
 
     raise Plugent::Assistant::ReplyBudget::Rejected, 'stale_generation'
   end
@@ -57,17 +62,25 @@ class Plugent::Assistant::Agent::BudgetGuard
     reservation = @budget.reserve_attempt(
       account_id: context.account_id, micro_bdt: micro_bdt, turn_id: trace.turn_id, attempt_no: trace.rounds, meta: merged_meta
     )
-    begin
-      trace.ensure_current_claim!
-    rescue Plugent::Assistant::ReplyBudget::Rejected
-      @budget.cancel_before_dispatch(account_id: context.account_id, attempt_id: reservation.attempt_id)
-      raise
-    end
-    fenced = !@budget.mark_dispatching(account_id: context.account_id, attempt_id: reservation.attempt_id,
-                                       claim_token: trace.claim_token, expected_generation: trace.expected_generation)
-    raise Plugent::Assistant::ReplyBudget::Rejected, 'attempt_fenced' if fenced
-
+    authorize_dispatch!(context, reservation, trace)
     trace.record_budget_reservation(micro_bdt)
     reservation
+  end
+
+  def authorize_dispatch!(context, reservation, trace)
+    authorized = check_mark_dispatching(context, reservation, trace)
+    return if authorized
+
+    @budget.cancel_before_dispatch(account_id: context.account_id, attempt_id: reservation.attempt_id)
+    raise Plugent::Assistant::ReplyBudget::Rejected, 'attempt_fenced'
+  end
+
+  def check_mark_dispatching(context, reservation, trace)
+    @budget.mark_dispatching(
+      account_id: context.account_id, attempt_id: reservation.attempt_id, claim_token: trace.claim_token,
+      expected_generation: trace.expected_generation, session_lock_key: trace.session_lock_key
+    ) { !paused? && trace.current_claim? }
+  rescue StandardError
+    false
   end
 end

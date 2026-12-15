@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::Agent::TurnTrace
-  attr_reader :started, :turn_deadline, :rounds, :tool_calls, :sources, :turn_id, :claim_token, :expected_generation
+  attr_reader :started, :turn_deadline, :rounds, :tool_calls, :sources, :turn_id, :claim_token, :expected_generation, :session_lock_key
 
   def initialize(started:, timeout_seconds:, initial_model:, clock:, **options)
     @started = started
@@ -10,6 +10,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @turn_id = options[:turn_id].presence || SecureRandom.uuid
     @claim_token = options[:claim_token].presence
     @expected_generation = options[:expected_generation]
+    @session_lock_key = options[:session_lock_key].presence
     @dispatch_guard = options[:dispatch_guard]
     @rounds = 0
     @attempts = 0
@@ -23,8 +24,14 @@ class Plugent::Assistant::Agent::TurnTrace
     @model = initial_model
   end
 
+  def current_claim?
+    !@dispatch_guard || @dispatch_guard.call == true
+  rescue Redis::BaseError, Plugent::RequestError
+    false
+  end
+
   def ensure_current_claim!
-    return if !@dispatch_guard || @dispatch_guard.call
+    return if current_claim?
 
     raise Plugent::Assistant::ReplyBudget::Rejected, 'attempt_fenced'
   end

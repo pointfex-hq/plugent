@@ -127,4 +127,37 @@ RSpec.describe Plugent::Assistant::ConversationMemory do
       .to eq(['rev3 first', 'rev3 reply'])
     expect(memory.read(account_id: 101, session_key: session_a).pluck(:content)).to eq(['rev3 first', 'rev3 reply'])
   end
+
+  it 'invalidates memory atomically only when commit_id matches (F4)', :aggregate_failures do
+    state_a = { 'policy_revision' => 1, 'selected_item' => { 'id' => 10, 'name' => 'Nila' } }
+    state_b = { 'policy_revision' => 1, 'selected_item' => { 'id' => 20, 'name' => 'Megh' } }
+    memory.commit_proposal(account_id: 101, session_key: session_a, expected_version: 0,
+                           proposal: { user_message: 'turn A', assistant_message: 'reply A', state: state_a })
+    snap_a = memory.read_snapshot(account_id: 101, session_key: session_a, include_commit_id: true)
+    expect(snap_a[:commit_id]).to be_present
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a).keys).to contain_exactly(:version, :history, :state)
+
+    memory.commit_proposal(account_id: 101, session_key: session_a, expected_version: 1,
+                           proposal: { user_message: 'turn B', assistant_message: 'reply B', state: state_b })
+    snap_b = memory.read_snapshot(account_id: 101, session_key: session_a, include_commit_id: true)
+    expect(snap_b[:commit_id]).not_to eq(snap_a[:commit_id])
+
+    expect(memory.invalidate_if_current(account_id: 101, session_key: session_a, commit_id: snap_a[:commit_id])).to be(false)
+    expect(memory.invalidate_if_current(account_id: 101, session_key: session_a, commit_id: nil)).to be(false)
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a)[:history].size).to eq(4)
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a)[:state].dig('selected_item', 'id')).to eq(20)
+
+    expect(memory.invalidate_if_current(account_id: 101, session_key: session_a, commit_id: snap_b[:commit_id])).to be(true)
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a)).to eq(version: 0, history: [], state: {})
+
+    memory.commit_proposal(account_id: 101, session_key: session_a, expected_version: 0,
+                           proposal: { user_message: 'turn C', assistant_message: 'reply C', state: state_a })
+    expect(memory.invalidate_if_current(account_id: 101, session_key: session_a, commit_id: snap_a[:commit_id])).to be(false)
+    expect(memory.read_snapshot(account_id: 101, session_key: session_a)[:version]).to eq(1)
+
+    legacy_session = "preview:#{SecureRandom.uuid}"
+    redis.set(memory.context_key(101, legacy_session), JSON.generate(version: 1, state: state_a), ex: 60)
+    expect(memory.invalidate_if_current(account_id: 101, session_key: legacy_session, commit_id: nil)).to be(true)
+    expect(memory.read_snapshot(account_id: 101, session_key: legacy_session)).to eq(version: 0, history: [], state: {})
+  end
 end

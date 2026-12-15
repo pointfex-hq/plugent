@@ -94,7 +94,9 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
     checker = ::Plugent::Assistant::Agent::EvidenceRechecker.new
     return presented if checker.valid?(context: context, sources: presented[:sources], dependencies: presented[:evidence_dependencies])
 
-    ::Plugent::Assistant::ConversationMemory.new.clear(account_id: account_id, session_key: conversation_key)
+    ::Plugent::Assistant::ConversationMemory.new.invalidate_if_current(
+      account_id: account_id, session_key: conversation_key, commit_id: presented[:memory_commit_id]
+    )
     presented.merge(::Plugent::Assistant::PreviewPolicy::SUPPRESSED, reason_code: 'stale_evidence')
   end
 

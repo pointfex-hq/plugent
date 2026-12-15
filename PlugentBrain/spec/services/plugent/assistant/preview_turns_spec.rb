@@ -190,5 +190,40 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
       store.cancel(third_id)
       redis.del("plugent:test_chat:90:91:#{second_id}", "plugent:test_chat:90:91:#{third_id}")
     end
+
+    it 'tracks memory_commit_id privately, commits it atomically, and rotates it on owner resume (F4)', :aggregate_failures do
+      memory = Plugent::Assistant::ConversationMemory.new(redis: redis)
+      first = store.create(request_id: id, text: 'Handoff question', preview_session_id: nil, policy_revision: 1)
+      session_token = first.fetch(:preview_session_id)
+      claimed = store.claim(id)
+      convo = "preview:#{claimed.fetch(:session_key)}"
+      proposal = { expected_version: 0, state: { 'policy_revision' => 1 } }
+      expect(store.complete_with_memory(id, claimed, { outcome: 'would_handoff', reason_code: 'owner_handoff', language: 'en' },
+                                        memory: memory, memory_proposal: proposal)).to be(true)
+      expect(store.show(id)).not_to have_key(:memory_commit_id)
+      before_snap = memory.read_snapshot(account_id: 90, session_key: convo, include_commit_id: true)
+      expect(before_snap[:commit_id]).to be_present
+
+      expect(store.resume(preview_session_id: session_token, handoff_turn_id: id)).to be(true)
+      after_snap = memory.read_snapshot(account_id: 90, session_key: convo, include_commit_id: true)
+      expect(after_snap[:version]).to eq(2)
+      expect(after_snap[:commit_id]).to be_present
+      expect(after_snap[:commit_id]).not_to eq(before_snap[:commit_id])
+      expect(memory.invalidate_if_current(account_id: 90, session_key: convo, commit_id: before_snap[:commit_id])).to be(false)
+    end
+
+    it 'maps PostgreSQL coordinator lock errors cleanly in resume and cancel without leaking locks (F9)', :aggregate_failures do
+      allow(Plugent::Assistant::PreviewSessionCoordinator).to receive(:with_preview_session_lock).and_raise(PG::LockNotAvailable, 'lock timeout')
+      first = store.create(request_id: id, text: 'Cancel check', preview_session_id: nil, policy_revision: 1)
+      expect { store.cancel(id) }.to raise_error(Plugent::RequestError) do |err|
+        expect(err.status).to eq(:service_unavailable)
+        expect(err.code).to eq('preview_unavailable')
+      end
+      expect { store.resume(preview_session_id: first.fetch(:preview_session_id), handoff_turn_id: id) }
+        .to raise_error(Plugent::RequestError) do |err|
+        expect(err.status).to eq(:service_unavailable)
+        expect(err.code).to eq('preview_unavailable')
+      end
+    end
   end
 end

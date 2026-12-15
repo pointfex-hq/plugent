@@ -324,5 +324,33 @@ RSpec.describe Plugent::PreviewTurnJob do
       redis&.del("plugent:reply:rate:#{shop.id}:#{Digest::SHA256.hexdigest("preview-owner:#{owner.id}")}") if shop && owner
       redis&.del("plugent:reply:spend:#{shop.id}:#{date.iso8601}") if shop
     end
+
+    it 'forwards session_lock_key from PreviewTurnJob into AgentRuntime dispatch options (F9)' do
+      redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+      shop = FactoryBot.create(:account, name: 'F9 Job Shop')
+      owner = FactoryBot.create(:user, account: shop, role: :administrator)
+      job_store = Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id, redis: redis)
+      tid = SecureRandom.uuid
+      created = job_store.create(request_id: tid, preview_session_id: nil, text: 'hello', policy_revision: 0)
+      sid = Rails.application.message_verifier('plugent_test_chat').verify(created[:preview_session_id]).last
+      expected_key = Plugent::Assistant::PreviewSessionCoordinator.lock_key(account_id: shop.id, actor_id: owner.id, session_key: sid)
+      stub_clarify_item_runtime(shop, owner, job_store)
+      policy = instance_double(Plugent::Assistant::PreviewPolicy, revision: 0, eligible?: true, photo_enabled?: false)
+      allow(policy).to receive(:present) { |payload, **| payload }
+      allow(Plugent::Assistant::PreviewPolicy).to receive(:load).with(account_id: shop.id, actor: owner).and_return(policy)
+      seen_args = nil
+      runtime_double = instance_double(Plugent::Assistant::AgentRuntime)
+      allow(Plugent::Assistant::AgentRuntime).to receive(:new).and_return(runtime_double)
+      allow(runtime_double).to receive(:call) do |**kwargs|
+        seen_args = kwargs
+        { outcome: 'clarify', reason_code: 'clarify_item', language: 'en', reply_text: 'Which product?', sources: [] }
+      end
+
+      described_class.new.perform(shop.id, owner.id, tid)
+      expect(seen_args[:session_lock_key]).to eq(expected_key)
+    ensure
+      redis&.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{tid}") if shop && owner && tid
+      redis&.del("plugent:reply:rate:#{shop.id}:#{Digest::SHA256.hexdigest("preview-owner:#{owner.id}")}") if shop && owner
+    end
   end
 end

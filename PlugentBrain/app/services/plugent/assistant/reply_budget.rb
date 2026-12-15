@@ -55,8 +55,11 @@ class Plugent::Assistant::ReplyBudget
     raise Rejected, 'budget_unavailable'
   end
 
-  def mark_dispatching(account_id:, attempt_id:, claim_token: nil, expected_generation: nil)
-    @ledger.mark_dispatching!(account_id: account_id, attempt_id: attempt_id, claim_token: claim_token, expected_generation: expected_generation)
+  def mark_dispatching(account_id:, attempt_id:, claim_token: nil, expected_generation: nil, session_lock_key: nil, &)
+    @ledger.mark_dispatching!(
+      account_id: account_id, attempt_id: attempt_id, claim_token: claim_token,
+      expected_generation: expected_generation, session_lock_key: session_lock_key, &
+    )
   rescue ActiveRecord::ActiveRecordError, PG::Error
     false
   end

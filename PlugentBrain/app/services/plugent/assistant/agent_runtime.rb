@@ -28,7 +28,8 @@ class Plugent::Assistant::AgentRuntime
       context: context, message: message, history: snapshot[:history],
       session_state: snapshot[:state], persona: persona, language: language,
       turn_id: options[:turn_id], claim_token: options[:claim_token],
-      expected_generation: options[:expected_generation], dispatch_guard: options[:dispatch_guard]
+      expected_generation: options[:expected_generation], session_lock_key: options[:session_lock_key],
+      dispatch_guard: options[:dispatch_guard]
     )
     checked = revalidate_evidence(context, result)
     proposal = build_proposal(snapshot, message, checked, policy_revision)
