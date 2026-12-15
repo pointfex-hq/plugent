@@ -20,15 +20,19 @@ class Plugent::Assistant::Tools::GetDeliveryFee
   SCHEMA = {
     type: 'object',
     properties: {
-      location: { type: 'string', maxLength: 120 }
+      location: { type: 'string', maxLength: 120 },
+      item_id: { type: 'integer', minimum: 1 }
     },
     required: []
   }.freeze
 
   def call(arguments:, context:)
     location = arguments['location'].to_s.strip.presence
+    item_id = arguments['item_id']
+    item_ids = Plugent::AssistantContext.valid_account_id?(item_id) ? [item_id] : nil
     context.with_read_access do |account|
-      read_setting(Plugent::BusinessSetting.find_by(account_id: account.id), location)
+      result = read_setting(Plugent::BusinessSetting.find_by(account_id: account.id), location)
+      apply_delivery_policy(account.id, item_ids, result)
     end
   end
 
@@ -49,6 +53,18 @@ class Plugent::Assistant::Tools::GetDeliveryFee
     return { ok: true, data: flat_fee_data(setting), sources: [source] } unless zoned?(setting)
 
     { ok: true, data: zoned_fee_data(setting, location), sources: [source] }
+  end
+
+  def apply_delivery_policy(account_id, item_ids, result)
+    return result unless result.dig(:data, :configured)
+
+    if Plugent::Assistant::DeliveryPolicyEligibility.qualifying_policies?(account_id: account_id, item_ids: item_ids)
+      return result.merge(data: result.fetch(:data).merge(
+        fee_bdt: nil, inside_dhaka_fee_bdt: nil, outside_dhaka_fee_bdt: nil, policy_qualified: true
+      ))
+    end
+
+    result.merge(internal_meta: { item_ids: Array(item_ids) })
   end
 
   def zoned?(setting)

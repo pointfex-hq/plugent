@@ -139,8 +139,7 @@ class Plugent::Assistant::Tools::CalculateQuote
     fee = Plugent::Assistant::Tools::GetDeliveryFee.new.read_setting(setting, location)
     items = rows.map { |row| row.dig(:line, :item_id) }
     # A published delivery policy may qualify the configured fee.
-    policies = Plugent::KnowledgeEntry.eligible_for_assistant(account_id).where(kind: 'delivery', catalogue_item_id: [nil, *items])
-    policies.exists? ? fee.merge(data: {}) : fee
+    Plugent::Assistant::DeliveryPolicyEligibility.qualifying_policies?(account_id: account_id, item_ids: items) ? fee.merge(data: {}) : fee
   end
 
   def failure(code) = { ok: false, error: code, sources: [] }

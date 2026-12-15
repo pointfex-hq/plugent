@@ -23,15 +23,12 @@ class Plugent::Assistant::Agent::TurnEvidence
     @policies = Plugent::Assistant::Agent::KnowledgeEvidence.new
     @observed = { items: {}, variants: {}, candidates: [] }
     @fact_observed = {}
+    @fact_dependencies = {}
   end
 
-  def observed_records
-    @observed.transform_values(&:dup)
-  end
-
-  def observed_for(facts)
-    Plugent::Assistant::Agent::QuoteReply.merge_observed(observed_records, facts, @fact_observed)
-  end
+  def observed_records = @observed.transform_values(&:dup)
+  def observed_for(facts) = Plugent::Assistant::Agent::QuoteReply.merge_observed(observed_records, facts, @fact_observed)
+  def evidence_dependencies_for(facts) = Plugent::Assistant::Agent::QuoteReply.merge_dependencies(facts, @fact_dependencies)
 
   def budget_unclear? = @recommender.budget_unclear?
 
@@ -198,7 +195,9 @@ class Plugent::Assistant::Agent::TurnEvidence
   def matching_source(read, rec, kind) = Array(read[:sources]).find { |s| s.values_at(:kind, :id, :revision) == [kind, rec[:id], rec[:revision]] }
 
   def fee_facts(payload)
-    Plugent::Assistant::Agent::QuoteReply.fee_facts(payload, @language) { |kind, text, sources| fact(kind, text, sources) }
+    entries = Plugent::Assistant::Agent::QuoteReply.fee_facts(payload, @language) { |kind, text, sources| fact(kind, text, sources) }
+    entries.each { |e| @fact_dependencies[e.claim.fetch('ref')] = Plugent::Assistant::Agent::QuoteReply.delivery_dependencies_for_fee(payload) }
+    entries
   end
 
   def quote_facts(payload)
@@ -206,19 +205,16 @@ class Plugent::Assistant::Agent::TurnEvidence
     entry = fact('order_quote', text, payload.fetch(:sources)) if text
     return [] unless entry
 
-    @fact_observed[entry.claim.fetch('ref')] = Plugent::Assistant::Agent::QuoteReply.verified_meta(payload, account_id: @account_id)
+    ref = entry.claim.fetch('ref')
+    @fact_observed[ref] = Plugent::Assistant::Agent::QuoteReply.verified_meta(payload, account_id: @account_id)
+    @fact_dependencies[ref] = Plugent::Assistant::Agent::QuoteReply.delivery_dependencies_for_quote(payload)
     [entry]
   end
 
   def policy_facts(payload)
-    @policies.observe(payload.fetch(:data)) { |entry| build_policy_fact(payload, entry) }
-  end
-
-  def build_policy_fact(payload, entry)
-    return unless matching_source(payload, entry, 'faq') && entry[:body_complete] == true && entry[:body].is_a?(String) && entry[:body].present?
-
-    text = [entry[:scope_label], entry[:title], entry[:body]].compact.join(' — ')
-    fact('policy', entry[:expires_at] ? "#{text} (#{entry[:expires_at]})" : text, [source(entry, 'faq', entry[:title], 'body')])
+    @policies.observe(payload.fetch(:data)) do |entry|
+      Plugent::Assistant::Agent::QuoteReply.policy_fact_entry(payload, entry) { |k, t, s| fact(k, t, s) }
+    end
   end
 
   def localized(values) = values.fetch({ 'en' => 0, 'banglish' => 1 }.fetch(@language, 2))

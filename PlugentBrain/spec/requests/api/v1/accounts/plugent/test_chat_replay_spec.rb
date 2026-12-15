@@ -256,4 +256,71 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     )
     expect(created[:turn_id]).to eq(id)
   end
+
+  it 'suppresses GET and POST replay of a cached quote or legacy fee when a qualifying delivery policy is published (F2)', :aggregate_failures do
+    item, setting = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      s = Plugent::BusinessSetting.create!(account_id: shop.id, language: 'en', tone: 'friendly', delivery_fee_bdt: 120)
+      i = Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Nila XL Shirt', sku: 'NILA-F2',
+                                         status: 'visible', price_mode: 'fixed', price_bdt: 1550, stock: 5)
+      [i, s]
+    end
+    store.create(request_id: id, text: '2 Nila XL Sylhet?', preview_session_id: nil, policy_revision: setting.revision)
+    claimed = store.claim(id)
+    result = {
+      outcome: 'answer', reason_code: 'agent_answer', language: 'en',
+      reply_text: 'Subtotal ৳3100.00. Delivery ৳120.00. Total ৳3220.00.',
+      evidence_dependencies: [{ 'kind' => 'delivery_policy_absent', 'item_ids' => [item.id] }],
+      sources: [{ id: item.id, kind: 'catalogue_item', revision: item.revision, fields_used: %w[price_bdt stock] },
+                { id: setting.id, kind: 'business_setting', revision: setting.revision, fields_used: ['delivery_fee_bdt'] }]
+    }
+    store.complete(id, claimed, result)
+    expect(poll).to include('outcome' => 'answer', 'reply_text' => include('3220.00'))
+    expect(poll).not_to have_key('evidence_dependencies')
+
+    policy = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::KnowledgeEntry.create!(account_id: shop.id, kind: 'delivery', title: 'Free over 2 XL',
+                                      body: 'Delivery free for 2+ XL.', active: true, private_entry: false)
+    end
+    expect(poll).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence', 'reply_text' => nil, 'sources' => [])
+    replayed = post_replay_with_body(path, params.merge(text: '2 Nila XL Sylhet?'))
+    expect(replayed).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence', 'reply_text' => nil)
+
+    legacy_id = seed_legacy_quote_turn(claimed.fetch(:session_key), setting.revision, result[:sources])
+    get "#{path}/#{legacy_id}", headers: owner.create_new_auth_token, as: :json
+    expect(response.parsed_body.fetch('data')).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')
+
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { policy.destroy! }
+    expect(poll).to include('outcome' => 'answer', 'reply_text' => include('3220.00'))
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      setting.update!(delivery_fee_bdt: 150, revision: setting.revision + 1)
+    end
+    expect(poll).to include('outcome' => 'suppressed', 'reply_text' => nil)
+    expect(fresh_quote_for(item.id)[:data]).to include(subtotal_bdt: '3100.00', delivery_fee_bdt: '150.00', total_bdt: '3250.00')
+  ensure
+    redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{legacy_id}") if legacy_id
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { Plugent::KnowledgeEntry.where(account_id: shop.id).delete_all }
+  end
+
+  def seed_legacy_quote_turn(session_key, revision, sources)
+    legacy_id = SecureRandom.uuid
+    redis.set("plugent:test_chat:#{shop.id}:#{owner.id}:#{legacy_id}",
+              JSON.generate(turn_id: legacy_id, status: 'completed', outcome: 'answer', reason_code: 'agent_answer',
+                            language: 'en', session_key: session_key, policy_revision: revision,
+                            reply_text: 'Subtotal ৳3100.00. Delivery ৳120.00. Total ৳3220.00.', sources: sources), ex: 60)
+    legacy_id
+  end
+
+  def fresh_quote_for(item_id)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    Plugent::Assistant::Tools::CalculateQuote.new.call(
+      arguments: { 'lines' => [{ 'item_id' => item_id, 'quantity' => 2 }], 'location' => 'Sylhet' },
+      context: context
+    )
+  end
+
+  def post_replay_with_body(url, body)
+    post url, params: body, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:accepted)
+    response.parsed_body.fetch('data')
+  end
 end

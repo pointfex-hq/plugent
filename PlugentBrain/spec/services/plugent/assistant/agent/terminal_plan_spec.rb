@@ -441,4 +441,23 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     forged_quote = attach(forged, tool: 'calculate_quote').sole
     expect(render_raw("GROUNDED: #{forged_quote['ref']}").dig(:observed, :items)).to be_empty
   end
+
+  it 'withholds policy-qualified fees and records delivery_policy_absent dependencies on fee and quote answers (F2)', :aggregate_failures do
+    qualified = {
+      ok: true,
+      data: { configured: true, mode: 'flat', fee_bdt: nil, policy_qualified: true },
+      sources: [{ id: 3, revision: 1, kind: 'business_setting', fields_used: ['delivery_fee_bdt'] }]
+    }
+    expect(attach(qualified, tool: 'get_delivery_fee')).to be_empty
+
+    quote_payload = {
+      ok: true, data: { subtotal_bdt: '3100.00', delivery_fee_bdt: '120.00', total_bdt: '3220.00' },
+      sources: [{ id: 9, revision: 4, kind: 'catalogue_item', fields_used: %w[name price_bdt stock] },
+                { id: 3, revision: 1, kind: 'business_setting', fields_used: ['delivery_fee_bdt'] }],
+      internal_meta: { account_id: 17, items: [{ id: 9, revision: 4, name: 'Loom shirt', sku: 'LIN-1' }], variants: [] }
+    }
+    claim = attach(quote_payload, tool: 'calculate_quote').sole
+    result = render_raw("GROUNDED: #{claim['ref']}")
+    expect(result[:evidence_dependencies]).to eq([{ 'kind' => 'delivery_policy_absent', 'item_ids' => [9] }])
+  end
 end

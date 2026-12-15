@@ -169,4 +169,32 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
     expect(result[:sources].pluck(:kind)).to eq(['catalogue_item'])
     expect(result.dig(:trace, :rounds)).to eq(0)
   end
+
+  it 'withholds offline delivery fee when a Bangla delivery policy applies and preserves fee for unrelated items (F2)', :aggregate_failures do
+    item_a, item_b = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::BusinessSetting.find_by!(account_id: shop.id).update!(
+        delivery_fee_inside_dhaka_bdt: 60, delivery_fee_outside_dhaka_bdt: 120
+      )
+      a = Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Nila', sku: 'OFF-A',
+                                         status: 'visible', price_mode: 'fixed', price_bdt: 1550, stock: 5)
+      b = Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Megh', sku: 'OFF-B',
+                                         status: 'visible', price_mode: 'fixed', price_bdt: 900, stock: 5)
+      [a, b]
+    end
+    bangla_policy = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::KnowledgeEntry.create!(
+        account_id: shop.id, kind: 'delivery', title: 'ডেলিভারি ছাড়',
+        body: '২টির বেশি নিলে ডেলিভারি ফ্রি।', active: true, private_entry: false, catalogue_item: item_b
+      )
+    end
+
+    expect(responder.call(context: context, message: 'Sylhet e delivery charge koto?', language: 'banglish')).to be_nil
+    selected_a = { 'selected_item' => { 'id' => item_a.id, 'name' => 'Nila' } }
+    ok = responder.call(context: context, message: 'Sylhet e delivery charge koto?', language: 'banglish', session_state: selected_a)
+    expect(ok[:reply_text]).to include('120')
+    expect(ok[:evidence_dependencies]).to include(hash_including('kind' => 'delivery_policy_absent', 'item_ids' => [item_a.id]))
+
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { bangla_policy.update!(catalogue_item: nil) }
+    expect(responder.call(context: context, message: 'Sylhet e delivery charge koto?', language: 'banglish', session_state: selected_a)).to be_nil
+  end
 end

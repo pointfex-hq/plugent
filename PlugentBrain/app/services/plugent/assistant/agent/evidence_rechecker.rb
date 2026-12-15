@@ -1,17 +1,48 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::Agent::EvidenceRechecker
-  def valid?(context:, sources:)
-    records = normalize_sources(sources)
-    return true if records.empty?
+  DELIVERY_FEE_FIELDS = %w[delivery_fee_bdt delivery_fee_inside_dhaka_bdt delivery_fee_outside_dhaka_bdt].freeze
 
-    context.with_read_access do |account|
-      grouped = records.group_by { |source| source[:kind] }
-      grouped.all? { |kind, entries| valid_group?(account.id, kind, entries) }
-    end
+  def valid?(context:, sources:, dependencies: nil)
+    records = normalize_sources(sources)
+    deps = normalize_dependencies(dependencies, records)
+    return true if records.empty? && deps.empty?
+
+    context.with_read_access { |account| valid_sources_and_deps?(account.id, records, deps) }
+  rescue ActiveRecord::ActiveRecordError
+    false
   end
 
   private
+
+  def valid_sources_and_deps?(account_id, records, deps)
+    grouped = records.group_by { |source| source[:kind] }
+    grouped.all? { |kind, entries| valid_group?(account_id, kind, entries) } &&
+      deps.all? { |dep| valid_dependency?(account_id, dep) }
+  end
+
+  def normalize_dependencies(dependencies, records)
+    return legacy_fee_dependencies(records) if dependencies.nil?
+
+    Array(dependencies).filter_map { |dep| dep.stringify_keys if dep.is_a?(Hash) }
+  end
+
+  def legacy_fee_dependencies(records)
+    return [] unless records.any? { |source| delivery_fee_source?(source) }
+
+    item_ids = records.filter_map { |source| source[:id] if source[:kind] == 'catalogue_item' }.uniq
+    [{ 'kind' => 'delivery_policy_absent', 'item_ids' => item_ids }]
+  end
+
+  def delivery_fee_source?(source)
+    source[:kind] == 'business_setting' && Array(source[:fields_used]).map(&:to_s).intersect?(DELIVERY_FEE_FIELDS)
+  end
+
+  def valid_dependency?(account_id, dep)
+    return false unless dep['kind'] == 'delivery_policy_absent'
+
+    Plugent::Assistant::DeliveryPolicyEligibility.unconditional_fee_allowed?(account_id: account_id, item_ids: dep['item_ids'])
+  end
 
   def normalize_sources(sources)
     Array(sources).filter_map do |source|

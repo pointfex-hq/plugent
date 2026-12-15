@@ -434,4 +434,41 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       other_shop.destroy!
     end
   end
+
+  it 'blocks stale quote total when a qualifying delivery policy is published before final acceptance (F2)', :aggregate_failures do
+    nila, _l_var, xl_var = build_nila_catalogue(shop, owner)
+    other_item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Other',
+                                     sku: 'OTH-02', price_mode: 'fixed', price_bdt: 500, stock: 5)
+    end
+    step = 0
+    provider = queue_provider do |req|
+      step += 1
+      if [1, 3].include?(step)
+        [nil, [quote_tool_call("q#{step}", [{ 'item_id' => nila.id, 'variant_id' => xl_var.id, 'quantity' => 2 }])]]
+      elsif step == 2
+        Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+          Plugent::KnowledgeEntry.create!(account_id: shop.id, kind: 'delivery', title: 'Free over 2 XL',
+                                          body: 'Order 2+ Nila XL for free delivery.', active: true, private_entry: false,
+                                          catalogue_item: nila)
+        end
+        ref = JSON.parse(req.messages.last.content).fetch('claims').sole.fetch('ref')
+        ["GROUNDED: #{ref}", []]
+      else
+        ref = JSON.parse(req.messages.last.content).fetch('claims').sole.fetch('ref')
+        ["GROUNDED: #{ref}", []]
+      end
+    end
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+
+    stale = runtime.call(context: context, session_key: session_key, message: '2 Black XL total?', language: 'en')
+    expect(stale).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', memory_proposal: nil)
+    expect(stale[:reply_text]).not_to include('3220')
+
+    relinked_note = Plugent::ShopContext.with(account_id: shop.id, actor: owner) { Plugent::KnowledgeEntry.where(account_id: shop.id).last }
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { relinked_note.update!(catalogue_item: other_item) }
+    accepted = runtime.call(context: context, session_key: session_key, message: '2 Black XL total?', language: 'en')
+    expect(accepted[:reply_text]).to include('3100.00', '120.00', '3220.00')
+  end
 end
