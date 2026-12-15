@@ -5,6 +5,10 @@ class Plugent::Assistant::PreviewPolicy
   SUPPRESSED = { outcome: 'suppressed', reason_code: 'assistant_disabled', reply_text: nil,
                  sources: [], cards: [], handoff: nil, trace: nil }.freeze
 
+  def self.photo_matching_disabled?
+    ENV['PLUGENT_PHOTO_MATCHING_DISABLED'] == 'true'
+  end
+
   def self.load(account_id:, actor:)
     Plugent::ShopContext.with(account_id: account_id, actor: actor, owner: true) { |account| for_shop(account.id) }
   end
@@ -38,6 +42,7 @@ class Plugent::Assistant::PreviewPolicy
 
   def present(payload, account_id:, conversation_key:, expected_revision:)
     return payload.merge(SUPPRESSED) unless eligible?(expected_revision)
+    return payload.merge(SUPPRESSED, reason_code: 'photo_encoder_unavailable') if payload[:cards].present? && !photo_enabled?
     return payload if %w[would_handoff suppressed].include?(payload[:outcome])
 
     waiting = Plugent::Assistant::ConversationState.new.waiting_reason(account_id, conversation_key)
@@ -47,7 +52,7 @@ class Plugent::Assistant::PreviewPolicy
   end
 
   def photo_enabled?
-    eligible?(nil) && @settings&.assistant_channel_overrides&.dig(CHANNEL, 'photo_matching') != false
+    !self.class.photo_matching_disabled? && eligible?(nil) && @settings&.assistant_channel_overrides&.dig(CHANNEL, 'photo_matching') != false
   end
 
   def model_enabled?

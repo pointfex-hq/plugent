@@ -12,10 +12,10 @@ spec.loader.exec_module(preflight)
 
 class PreflightTests(unittest.TestCase):
     def setUp(self):
-        service = {"revision": "candidate", "image": "image", "runtime_role": "gate1_runtime", "tmpfs": True}
+        service = {"revision": "candidate", "image": "image", "runtime_role": "gate1_runtime", "tmpfs": True, "profile": "a"*64, "fixtures": "b"*64, "disabled": True, "database": "test"}
         self.receipt = {
-            "git_sha": "candidate", "rails": service, "sidekiq": copy.deepcopy(service),
-            "database": {"vector_version": "0.8", "forced_rls": True, "superuser": False,
+            "role": "gate1_runtime", "dirty": False, "db_name": "test", "profile": "a"*64, "fixtures": "b"*64, "git_sha": "candidate", "rails": service, "sidekiq": copy.deepcopy(service),
+            "database": {"vector_version": "0.8", "forced_rls": True, "tables": list(preflight.TABLES), "grants": True, "isolated": True, "superuser": False,
                          "bypass_rls": False, "create_role": False, "create_db": False},
             "photo_persistence": {"save": "", "appendonly": "no"}, "photo_tmpfs": True,
             "model_sha256": preflight.MODEL_SHA, "model_read_only": True,
@@ -53,6 +53,60 @@ class PreflightTests(unittest.TestCase):
                 receipt = copy.deepcopy(self.receipt)
                 receipt["rails"][field] = value
                 preflight.validate(receipt)
+
+
+    def test_text_only_retains_database_and_service_checks(self):
+        self.receipt["text_only"] = True
+        del self.receipt["model_sha256"]
+        preflight.validate(self.receipt)
+        for section, field, value in [
+            ("rails", "disabled", False), ("sidekiq", "disabled", False),
+            ("database", "tables", ["catalogue_items"]), ("database", "grants", False),
+            ("database", "isolated", False), ("database", "forced_rls", False),
+            ("database", "superuser", True), ("database", "bypass_rls", True),
+            ("sidekiq", "image", "other"), ("rails", "runtime_role", "other"),
+            ("rails", "profile", "0" * 64), ("sidekiq", "fixtures", "0" * 64),
+            ("rails", "database", "wrong"), ("rails", "tmpfs", False),
+        ]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                receipt = copy.deepcopy(self.receipt)
+                receipt[section][field] = value
+                preflight.validate(receipt)
+
+    def test_dirty_checkout_fails_in_both_modes(self):
+        self.receipt["dirty"] = True
+        for mode in (True, False):
+            self.receipt["text_only"] = mode
+            with self.assertRaises(ValueError):
+                preflight.validate(self.receipt)
+
+    def test_invalid_identifiers(self):
+        self.assertEqual(preflight.identifier("my_role2"), "my_role2")
+        for value in ["", "a b", "db;drop", "x'","-d", "1bad", "a" * 64, "x\n"]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                preflight.identifier(value)
+
+    def test_invalid_manifest(self):
+        for shops in ([], [{"account_id": "1;drop", "owner_id": 1}], [{"account_id": 1, "owner_id": False}]):
+            with self.assertRaises(ValueError):
+                preflight.shops_from({"shops": shops})
+
+    def test_missing_gaps(self):
+        self.receipt["database"]["tables"].remove("knowledge_gaps")
+        with self.assertRaises(ValueError):
+            preflight.validate(self.receipt)
+
+    def test_custom_runtime(self):
+        self.receipt["role"] = "preview_user"
+        for name in ("rails", "sidekiq"):
+            self.receipt[name]["runtime_role"] = "preview_user"
+        preflight.validate(self.receipt)
+
+    def test_manifest_is_pinned(self):
+        for field in ("fixtures", "profile"):
+            for value in ("", None, "0" * 64):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    preflight.validate(dict(self.receipt, **{field: value}))
 
 
 if __name__ == "__main__":

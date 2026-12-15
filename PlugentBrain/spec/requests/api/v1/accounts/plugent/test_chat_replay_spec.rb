@@ -187,6 +187,45 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     expect(response.body).not_to include('old-answer')
   end
 
+  context 'with text-only acceptance enabled' do
+    around { |example| ClimateControl.modify(PLUGENT_PHOTO_MATCHING_DISABLED: 'true') { example.run } }
+
+    before { allow(Plugent::Assistant::PhotoEncoder).to receive(:configured?).and_return(true) }
+
+    def image_upload
+      Rack::Test::UploadedFile.new(Rails.root.join('spec/assets/sample.png').to_s, 'image/png')
+    end
+
+    it 'rejects preview photos before and after setup but still queues text', :aggregate_failures do
+      post path, params: params.merge(photo: image_upload), headers: owner.create_new_auth_token
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.body).to include('photo_encoder_unavailable')
+      update_settings(0, assistant_enabled: true)
+      post path, params: params.merge(photo: image_upload), headers: owner.create_new_auth_token
+      expect(response).to have_http_status(:service_unavailable)
+      expect(replay.fetch('status')).to eq('queued')
+    end
+
+    it 'suppresses cached suggestions on poll and replay', :aggregate_failures do
+      store.create(request_id: id, text: params[:text], preview_session_id: nil, policy_revision: 0)
+      complete_turn(cards: [{ id: 1 }])
+      expect(poll).to include('cards' => [], 'reply_text' => nil)
+      expect(replay).to include('cards' => [], 'reply_text' => nil)
+    end
+
+    it 'keeps catalogue uploads and deletion available without indexing', :aggregate_failures do
+      item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+        Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Shirt', status: 'visible', price_mode: 'fixed', price_bdt: 100)
+      end
+      media = "#{base}/catalogue/#{item.id}/media"
+      post media, params: { file: image_upload }, headers: owner.create_new_auth_token
+      expect(response).to have_http_status(:created)
+      expect(enqueued_jobs.pluck(:job)).not_to include(Plugent::IndexCataloguePhotoJob)
+      delete "#{media}/#{response.parsed_body.dig('data', 'id')}", headers: owner.create_new_auth_token
+      expect(response).to have_http_status(:no_content)
+    end
+  end
+
   it 'refreshes a hidden photo match on both replay and poll' do
     item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Hidden', status: 'hidden', price_mode: 'fixed', price_bdt: 100)

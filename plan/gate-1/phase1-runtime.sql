@@ -17,6 +17,6 @@ GRANT EXECUTE ON FUNCTION plugent.trim_expired_imports() TO gate1_runtime;
 \else
 \echo This script is for the isolated Phase 1 database.
 \quit 2
-\endif
 GRANT SELECT, INSERT, UPDATE ON plugent.knowledge_gaps TO gate1_runtime;
 GRANT USAGE ON SEQUENCE plugent.knowledge_gaps_id_seq TO gate1_runtime;
+\endif

@@ -31,11 +31,14 @@ python3 plan/phase-2-acceptance/preflight.py \
   --project plugent-naim-phase2 \
   --runtime-role plugent_runtime \
   --database plugent_production \
+  --migrator-role plugent_migrator \
+  --expected-profile-fingerprint "$approved_profile_sha256" \
+  --fixture-manifest "$scratch/fixtures.json" \
   --text-only \
   --output "$scratch/preflight.json"
 ```
 
-Preflight requires a clean checkout, exact running revision in both application services, matching images, the configured restricted runtime role (`NOSUPERUSER NOBYPASSRLS`), pgvector, explicit Plugent table inventory (including `knowledge_gaps`), forced Plugent RLS, behavioral restricted-role checks, and memory-backed upload scratch. Under `--text-only` (Stage A `Q3` scope), it verifies `PLUGENT_PHOTO_MATCHING_DISABLED=true` and absent `PLUGENT_PHOTO_ENCODER_URL` across both Rails and Sidekiq while keeping all security, database, image, and revision checks active. When `--text-only` is omitted, it additionally verifies volatile photo Redis, memory-backed `/data`, and the checksum-verified read-only encoder model. It records only selected safe fields. The receipt always says `pending_independent_review`.
+Preflight requires a clean checkout, exact running revision in both application services, matching images, the configured restricted runtime role (`NOSUPERUSER NOBYPASSRLS`), pgvector, explicit Plugent table inventory (including `knowledge_gaps`), forced Plugent RLS, behavioral restricted-role checks, and memory-backed upload scratch. Under `--text-only` (Stage A `Q3` scope), it verifies `PLUGENT_PHOTO_MATCHING_DISABLED=true` and absent `PLUGENT_PHOTO_ENCODER_URL` across both Rails and Sidekiq while keeping all security, database, image, and revision checks active. Both modes require volatile photo Redis with memory-backed `/data`. Photo mode also checks the read-only encoder model checksum. Pin the seeder manifest externally before the run. Its `shops` array contains numeric account_id and owner_id pairs and its `sha256` covers catalogue items, variants, settings and knowledge. Both application containers run a fresh Rails probe with a rolled-back gap write and an actor visibility check. The probe checks configuration at launch and cannot attest to an already running process after an environment change. It records only selected safe fields. The receipt always says `pending_independent_review`.
 
 Freeze the eligible catalogue, approved reference photos, model and thresholds for scoring. Record catalogue/variant/stock revisions and file checksums with the receipt. A change to application code, index generation, catalogue eligibility, references or thresholds requires a new freeze and appropriately new independent scoring. Preserve locked and reserved datasets and their historical scores.
 
