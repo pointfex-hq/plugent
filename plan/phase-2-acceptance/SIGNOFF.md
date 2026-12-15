@@ -6,7 +6,8 @@ Complete this record after reviewing evidence. Do not infer approval from prefli
 
 | Freeze field | Recorded value |
 | --- | --- |
-| Full candidate Git SHA | Local 13469b950fc55ec7f07357d6bcf1a1b2c3518b69. Integrated freeze pending |
+| Implementation merged into dev | `3bde6a5420749005a9c1088c1932fc0ddd94257c` via PRs #109–#114. No independent freeze yet. |
+| Local test revision | `13469b950fc55ec7f07357d6bcf1a1b2c3518b69`. Identical PlugentBrain tree. Image and fixture records below apply to the local test. |
 | Rails / Sidekiq image ID | Local sha256:8c7bf2c5513d3fd5a392cf2139d22056b018915f0f6af3b3ecb5fd00b4b293cb |
 | Encoder image and model checksum | Excluded by Q3. Photo matching disabled |
 | Catalogue, reference and variant revisions/checksums | Post-import 42939e018a7cedbc9b66aa12453c40ea6fb5dadc56343b62e77391a7bcd10047. Independent freeze pending |
