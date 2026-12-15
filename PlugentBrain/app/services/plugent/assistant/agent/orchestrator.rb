@@ -88,6 +88,9 @@ class Plugent::Assistant::Agent::Orchestrator
       messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
       halt_reason = dispatch_tool_calls(response.tool_calls, messages, context, trace, terminal.evidence)
       return fallback_response(halt_reason, language, trace, context) if halt_reason
+
+      answer = Plugent::Assistant::Agent::EvidenceRecovery.detail_reply(response, turn, messages)
+      return finish_turn(terminal, answer, turn) if answer
     end
 
     fallback_response('budget_exhausted', language, trace, context)
@@ -121,8 +124,7 @@ class Plugent::Assistant::Agent::Orchestrator
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
     request = Contract.request(messages: messages, tools: @tools.definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
-    reservation = nil
-    last_meta = nil
+    reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
       reservation = @guard.reserve(context: context, microusd: microusd, trace: trace, meta: meta)

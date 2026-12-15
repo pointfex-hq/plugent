@@ -43,6 +43,9 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       tool = contract::ToolCall.new(id: 'details', name: 'get_product_details', arguments: args,
                                     raw_arguments: args.to_json, malformed: false)
       [nil, [tool]]
+    elsif reply == :search
+      args = { 'query' => 'Indigo' }
+      [nil, [contract::ToolCall.new('search', 'search_catalogue', args, args.to_json, false)]]
     elsif reply.is_a?(Symbol)
       claims = JSON.parse(request.messages.last.content).fetch('claims')
       claim = claims.find { |candidate| candidate.fetch('kind') == reply.to_s }
@@ -315,9 +318,6 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
         [nil, [details_tool_call('d1', nila.id)]]
       elsif step == 4
         expect(req.messages.first.content).to include("Selected variant: variant_id=#{xl_var.id}")
-        ref = JSON.parse(req.messages.last.content).fetch('claims').find { |c| c['kind'] == 'material' }.fetch('ref')
-        ["GROUNDED: #{ref}", []]
-      elsif step == 5
         ["DIRECT: Yes, Nila Black XL (#{xl_var.id}) in English as requested.", []]
       else
         [nil, [details_tool_call('d2', l_var.catalogue_item_id)]]
@@ -509,5 +509,20 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     result = runtime.call(context: context, session_key: session_key, message: 'na XL Sylhet e kal pabo?')
     expect(result[:reply_text]).to include('950')
     expect(result[:missing_topics]).to include('delivery_eta')
+  end
+
+  it 'finishes a uniquely matched size price without a third provider call' do
+    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      row = Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Indigo Shirt',
+                                           price_mode: 'fixed', price_bdt: 850, stock: 4)
+      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: row, options: { 'size' => 'L' }, stock: 3, price_bdt: 950)
+      row
+    end
+    provider = scripted_provider([:search, item.id, 'no third call'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    result = runtime.call(context: context, session_key: session_key, message: 'Indigo L er dam?')
+    expect(result[:reply_text]).to include('950')
+    expect(provider.requests.length).to eq(2)
   end
 end

@@ -6,6 +6,17 @@ class Plugent::Assistant::Agent::EvidenceRecovery
   CORRECTION = /\A(?:na|no|actually|instead|না) (xs|s|m|l|xl|xxl) ([a-z]+) e (?:kal|tomorrow) (?:pabo|hobe)\??\z/
   SUBTOTAL = /\A([1-9]\d?)\s*(?:টা|টি) ([\p{L}\p{M} ]{1,80}) ডেলিভারিসহ কত\??(?: [\p{L}\p{M} ]+ আছে\??)?\z/
 
+  SIZE_PRICE = /\A([\p{L}\p{M} ]{2,80}) (?:xs|s|m|l|xl|xxl) (?:er dam|price|দাম)\??\z/
+  SKU_PRICE = /\A(?:what is the )?price of ([a-z0-9_-]+)\??\z/
+
+  def self.detail_reply(response, turn, messages)
+    return unless response.tool_calls.one? && messages.last.name == 'get_product_details'
+
+    reader = new(turn[:message], turn[:session_state])
+    ref = reader.detail_ref(messages, response.tool_calls.first.arguments)
+    response.with(content: "GROUNDED: #{ref}", finish_reason: 'stop', tool_calls: []) if ref
+  end
+
   def self.apply(response, turn)
     return response unless turn[:trace].tool_calls.zero? && response.finish_reason == 'stop'
 
@@ -23,6 +34,47 @@ class Plugent::Assistant::Agent::EvidenceRecovery
     @quantity = state.to_h['quantity']
     @text = message.unicode_normalize(:nfkc).downcase.tr('০১২৩৪৫৬৭৮৯', '0123456789').strip.squish
     @item = state.to_h.dig('selected_item', 'id')
+  end
+
+  def detail_ref(messages, arguments)
+    payload = JSON.parse(messages.last.content)
+    item = payload.dig('data', 'item')
+    return unless item
+
+    return unique_claim(payload, 'material')&.fetch('ref') if item['id'] == @item && MATERIAL.match?(@text)
+
+    price_ref(payload, item, messages, arguments)
+  end
+
+  def price_ref(payload, item, messages, arguments)
+    price = unique_claim(payload, 'price')
+    return unless price
+
+    return price['ref'] if exact_sku?(item, arguments) && price['item_id'].nil?
+
+    price['ref'] if price['item_id'] == item['id'] && unique_variant?(messages, item)
+  end
+
+  def exact_sku?(item, arguments)
+    return unless item['total_variants']&.zero?
+
+    sku = SKU_PRICE.match(@text)
+    sku && arguments['sku'].to_s.downcase == sku[1] && item['sku'].to_s.downcase == sku[1]
+  end
+
+  def unique_variant?(messages, item)
+    return if item['variants_truncated'] || item['variant_ambiguous']
+
+    match = SIZE_PRICE.match(@text)
+    return unless match && messages[-3]&.name == 'search_catalogue'
+    return unless "#{item['name'].downcase} ".start_with?("#{match[1]} ")
+
+    data = JSON.parse(messages[-3].content)['data'].to_h
+    unique_item?(data, item)
+  end
+
+  def unique_item?(data, item)
+    data['coverage_complete'] && data['total_matches'] == 1 && data.dig('items', 0, 'id') == item['id']
   end
 
   def plan(&read)
