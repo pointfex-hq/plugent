@@ -14,7 +14,7 @@ module Plugent::Assistant::Agent::PublicAttributes
     fields = read(item[:custom_fields], language).transform_values { |text| "#{label} — #{text}" }
     material = item.dig(:custom_fields, 'material')
     if material.is_a?(String) && material.present?
-      text = "#{label} — #{material}"
+      text = language == 'bn' ? "#{label} — উপাদান: #{material}" : "#{label} — #{material}"
       fields['material'] = text
       match = recommender.material_match_text(material, text)
       fields['material_match'] = match if match

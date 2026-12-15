@@ -23,7 +23,9 @@ def show(id, mode = 'poll', replay: nil)
   snap=A::ConversationMemory.new.read_snapshot(account_id: @id, session_key: "preview:#{row[:session_key]}", policy_revision: row[:policy_revision])
   state = snap[:state]
   result = {
-    case: mode, id: id[0, 6], status: x['status'], reason: x['reason_code'], reply: x['reply_text'],
+    outcome: x['outcome'], language: x['language'], budget: state['budget'], pending: state['pending_clarification'],
+    context: state.slice('language', 'quantity', 'delivery_location', 'pending_clarification', 'budget', 'selected_item', 'selected_variant'),
+    input: @inputs&.fetch(id, nil), input_order: @inputs&.keys&.index(id)&.succ, case: mode, id: id[0, 6], status: x['status'], reason: x['reason_code'], reply: x['reply_text'],
     sources: Array(x['sources']).map { |source| [source['kind'], source['revision']] },
     version: snap[:version], history: snap[:history].length, item: state.dig('selected_item', 'sku'),
     variant: state.dig('selected_variant', 'options'), quantity: state['quantity'], location: state['delivery_location'],
@@ -35,6 +37,7 @@ end
 
 def turn(mode, text, hold: nil, prior: nil, missing: false)
   id=SecureRandom.uuid
+  (@inputs ||= {})[id] = text
   body={ text: text, request_id: id, preview_session_id: @session }.compact
   body[:replacement]={ turn_id: prior[:request_id], previous_text: prior[:text] } if prior
   R.set("cfg#{id}", { mode: mode, hold: hold, food: @simple.id, item: @item.id, xl: @xl.id, missing: missing }.to_json)
@@ -98,6 +101,10 @@ def attempt(label)
 rescue => e
   @failures << label
   puts "ERR #{e.class} #{e.backtrace.grep(/harness/).first}"
+end
+if ARGV.first == 'journeys'
+  require_relative 'journeys'
+  exit(@failures.empty? ? 0 : 1)
 end
 if ARGV.first=='crash'
   seed

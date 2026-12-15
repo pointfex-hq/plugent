@@ -162,6 +162,7 @@ class Plugent::Assistant::OfflineResponder
   end
 
   def format_availability(label, stock_state, language)
+    language = 'bn' if language == 'mixed'
     template = AVAILABILITY_TEMPLATES.fetch([stock_state, language], AVAILABILITY_TEMPLATES.fetch(%w[unknown en]))
     format(template, label: label)
   end
