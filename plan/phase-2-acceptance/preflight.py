@@ -40,7 +40,10 @@ def probe(name, shops):
     result = subprocess.run(["docker", "exec", "-i", name, "bundle", "exec", "rails", "runner", "-"],
                             input=f"shops = {json.dumps(shops)}\n" + script, capture_output=True,
                             text=True, check=True, timeout=90)
-    return json.loads(result.stdout.split("PREFLIGHT=")[-1].splitlines()[0])
+    rows = [line[len("PREFLIGHT="):] for line in result.stdout.splitlines() if line.startswith("PREFLIGHT=")]
+    if len(rows) != 1:
+        raise ValueError("Missing or duplicate runtime probe")
+    return json.loads(rows[0])
 
 
 def command(*args):
@@ -65,7 +68,9 @@ def validate(receipt):
             raise ValueError("Active profile or fixture mismatch")
         if receipt.get("text_only") and row["disabled"] is not True:
             raise ValueError("Explicit photo disablement required")
-    if receipt["rails"]["image"] != receipt["sidekiq"]["image"]:
+    if receipt["rails"]["container"] == receipt["sidekiq"]["container"]:
+        raise ValueError("Separate Rails and Sidekiq services required")
+    if not receipt["rails"]["image"] or receipt["rails"]["image"] != receipt["sidekiq"]["image"]:
         raise ValueError("Rails and Sidekiq must use the same image")
     database = receipt["database"]
     if sorted(database["tables"] or []) != TABLES or database["grants"] is not True or database["isolated"] is not True:
@@ -119,7 +124,7 @@ def main():
         name = getattr(args, service + "_container") or f"{args.project}-{service}-1"
         info = inspect(name)
         receipt[service] = {
-            "image": info["Image"], **probe(name, shops),
+            "container": info["Id"], "image": info["Image"], **probe(name, shops),
             "revision": command("docker", "exec", name, "cat", "/app/.git_sha"),
             "tmpfs": bool((info["HostConfig"].get("Tmpfs") or {}).get("/tmp")),
         }

@@ -21,6 +21,14 @@ class PreflightTests(unittest.TestCase):
             "model_sha256": preflight.MODEL_SHA, "model_read_only": True,
         }
 
+        for name in ("rails", "sidekiq"):
+            self.receipt[name]["container"] = name
+
+    def test_same_container_fails(self):
+        self.receipt["sidekiq"]["container"] = "rails"
+        with self.assertRaises(ValueError):
+            preflight.validate(self.receipt)
+
     def test_consistent_candidate_passes_without_granting_acceptance(self):
         preflight.validate(self.receipt)
         self.assertNotIn("accepted", self.receipt)
