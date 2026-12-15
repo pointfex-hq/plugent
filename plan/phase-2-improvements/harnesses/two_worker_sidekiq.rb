@@ -87,6 +87,8 @@ module Fake
     end
     event('dispatch')
     barrier('http')
+    raise A::ProviderAdapter::Error.new('provider_timeout', { stage: 'http_exchange', failure_class: 'timeout' }) if mode == 'timeout'
+
     last=req.messages.last
     calls=[]
     text=nil
@@ -96,15 +98,24 @@ module Fake
       cs=payload['claims']||[]
       event(cs.map { |x| x['kind'] }.join(','))
       kind={ 'old'=>'price', 'material'=>'material', 'fee'=>'fee', 'detail'=>'price', 'simple'=>'price' }.fetch(mode, 'order_quote')
+      event('private_marker') if last.content.include?('NEVER_PUBLIC_49')
       ref=cs.find { |x| x['kind']==kind }&.fetch('ref')
       text=ref ? (mode=='both'||mode=='quote' ? "SUMMARY: #{ref} | delivery_eta" : "GROUNDED: #{ref}") : 'UNAVAILABLE'
     else
       name='get_product_details'
       args={ 'item_id'=>cfg['item'], 'variant_query'=>'XL' }
       case mode
+      when 'budget', 'preference', 'variant'
+        text = "CLARIFY: #{mode}"
+      when 'forged'
+        text = 'GROUNDED: NEVER_PUBLIC_49'
+      when 'split', 'excess'
+        name = 'calculate_quote'
+        line = { 'item_id' => cfg['item'], 'variant_id' => cfg['xl'], 'quantity' => mode == 'split' ? 1 : 2 }
+        args = { 'lines' => [line, line.dup], 'location' => 'Sylhet' }
       when 'food'
         name='calculate_quote'
-        args={ 'lines'=>[{ 'item_id'=>cfg['food'], 'quantity'=>2 }], 'location'=>'Sylhet' }
+        args = { 'lines' => [{ 'item_id' => cfg['food'], 'quantity' => 2 }] }
       when 'fee'
         name='get_delivery_fee'
         args={ 'location'=>'Sylhet' }
