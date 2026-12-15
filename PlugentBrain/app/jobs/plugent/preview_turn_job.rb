@@ -96,16 +96,18 @@ class Plugent::PreviewTurnJob < ApplicationJob
   end
 
   def format_agent_payload(result)
+    deps = Array(result[:evidence_dependencies])
     {
       outcome: result.fetch(:outcome),
       reason_code: result.fetch(:reason_code),
       language: result.fetch(:language),
       reply_text: result[:reply_text],
       sources: Array(result[:sources]),
+      evidence_dependencies: (deps if deps.any?),
       handoff: result[:handoff],
       cards: [],
       trace: Plugent::Assistant::PreviewDiagnostics.trace(result[:trace])
-    }
+    }.compact
   end
 
   def waiting_payload(reason)

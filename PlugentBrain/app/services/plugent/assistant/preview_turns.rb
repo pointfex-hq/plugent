@@ -5,6 +5,9 @@ class Plugent::Assistant::PreviewTurns
   PHOTO_TTL = 5.minutes
   UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
   QUEUE_LIMIT = 60.seconds
+  PRIVATE_FIELDS = %i[
+    text photo minimum_ttl claim_token digest session_key policy_revision expected_generation evidence_dependencies
+  ].freeze
   Scripts = Plugent::Assistant::PreviewTurnScripts
 
   def initialize(account_id:, actor_id:, redis: Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'),
@@ -68,7 +71,7 @@ class Plugent::Assistant::PreviewTurns
     argv << (result[:outcome] == 'would_handoff' ? result.fetch(:reason_code) : '') << Plugent::Assistant::ConversationState::CONTEXT_TTL
     argv << row[:claim_token].to_s
     outcome = @redis.eval(Scripts::COMPLETE_AND_COMMIT, keys: memory_commit_keys(id, row, memory, session_key), argv: argv)
-    return complete(id, row, stale_turn_payload(result)) if outcome == 'stale_context'
+    return complete(id, row, Plugent::Assistant::PreviewPolicy.stale_context(result)) if outcome == 'stale_context'
 
     outcome == 'committed'
   end
@@ -159,17 +162,10 @@ class Plugent::Assistant::PreviewTurns
   end
 
   def public_data(row)
-    data = row.except(:text, :photo, :minimum_ttl, :claim_token, :digest, :session_key, :policy_revision, :expected_generation)
+    data = row.except(*PRIVATE_FIELDS)
     data[:reason_code] = Plugent::Assistant::PreviewDiagnostics.failure(data[:reason_code]) if data[:outcome] == 'safe_fallback' && data[:trace]
     data[:trace] = Plugent::Assistant::PreviewDiagnostics.trace(data[:trace]) if data[:trace]
     data
-  end
-
-  def stale_turn_payload(result)
-    Plugent::Assistant::PreviewPolicy::SUPPRESSED.merge(
-      reason_code: 'stale_context',
-      language: result[:language] || 'en'
-    )
   end
 
   def read(id)

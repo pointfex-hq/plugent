@@ -105,7 +105,7 @@ class Plugent::Assistant::Agent::Orchestrator
 
   def finish_turn(terminal, response, trace, language, context)
     result = terminal.render(response, tool_calls: trace.tool_calls)
-    return build_result(result.merge(observed: terminal.evidence.observed_records), trace, context) if result
+    return build_result(result.merge(observed: result[:observed] || terminal.evidence.observed_records), trace, context) if result
 
     fallback_response('invalid_output', language, trace, context)
   end

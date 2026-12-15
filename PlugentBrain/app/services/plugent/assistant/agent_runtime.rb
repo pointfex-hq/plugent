@@ -40,8 +40,9 @@ class Plugent::Assistant::AgentRuntime
   private
 
   def revalidate_evidence(context, result)
-    return result unless result[:outcome] == 'answer' && Array(result[:sources]).any?
-    return result if @rechecker.valid?(context: context, sources: result[:sources])
+    has_evidence = Array(result[:sources]).any? || Array(result[:evidence_dependencies]).any?
+    return result unless result[:outcome] == 'answer' && has_evidence
+    return result if @rechecker.valid?(context: context, sources: result[:sources], dependencies: result[:evidence_dependencies])
 
     language = result[:language] || 'en'
     result.merge(
@@ -49,6 +50,7 @@ class Plugent::Assistant::AgentRuntime
       reason_code: 'stale_evidence',
       reply_text: Plugent::Assistant::Agent::SafetyPolicy.fallback_reply(language),
       sources: [],
+      evidence_dependencies: nil,
       handoff: nil,
       observed: nil
     )

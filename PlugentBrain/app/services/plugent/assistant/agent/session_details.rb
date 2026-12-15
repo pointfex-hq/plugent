@@ -63,4 +63,53 @@ module Plugent::Assistant::Agent::SessionDetails
   def selection_changed?(state, previous)
     %w[selected_item selected_variant].any? { |key| state.dig(key, 'id') != previous.dig(key, 'id') }
   end
+
+  def update_selection(state, prev, message, used, observed)
+    update_selected_item(state, prev, used, observed)
+    update_selected_variant(state, prev, message, used, observed)
+  end
+
+  def update_selected_item(state, prev, used, observed)
+    item_ids = used.select { |s| s[:kind] == 'catalogue_item' }.pluck(:id).uniq
+    if item_ids.many?
+      state['selected_item'] = nil
+      state['selected_variant'] = nil
+      return
+    end
+    return unless item_ids.one?
+
+    item = observed.fetch(:items, {})[item_ids.first]
+    return unless item
+
+    state['selected_item'] = Plugent::Assistant::Agent::SessionContext.sanitize_item(item)
+    state['candidate_items'] = nil
+    state['selected_variant'] = nil if prev.dig('selected_item', 'id') != item[:id]
+  end
+
+  def update_selected_variant(state, prev, message, used, observed)
+    if state['selected_item'].nil?
+      state['selected_variant'] = nil
+      return
+    end
+
+    variant_ids = used.select { |s| s[:kind] == 'variant' }.pluck(:id).uniq
+    return assign_single_variant(state, variant_ids.first, observed) if variant_ids.one?
+    return unless variant_ids.many? || colour_or_size_changed?(prev['selected_variant'], message)
+
+    state['selected_variant'] = nil
+  end
+
+  def assign_single_variant(state, variant_id, observed)
+    variant = observed.fetch(:variants, {})[variant_id]
+    return unless variant.is_a?(Hash)
+
+    item_id = variant[:item_id] || variant['item_id']
+    state['selected_variant'] = Plugent::Assistant::Agent::SessionContext.sanitize_variant(variant) if item_id == state.dig('selected_item', 'id')
+  end
+
+  def colour_or_size_changed?(prev_variant, message)
+    return false unless prev_variant
+
+    !Plugent::Assistant::Agent::VariantMatcher.new(message.to_s).matches_saved_options?(prev_variant['options'])
+  end
 end

@@ -412,4 +412,52 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
       expect(render({ mode: 'clarify', question: 'item' })).to include(reply_text: 'Which product do you mean?', sources: [])
     end
   end
+
+  it 'binds quote identity only to accepted order_quote facts and rejects spoofed or unused quote metadata (F3)', :aggregate_failures do
+    l_payload = {
+      ok: true, data: { subtotal_bdt: '1450.00', delivery_fee_bdt: '120.00', total_bdt: '1570.00' },
+      sources: [{ id: 9, revision: 4, kind: 'catalogue_item', fields_used: %w[name price_bdt stock] },
+                { id: 10, revision: 1, kind: 'variant', fields_used: %w[options price_bdt stock] }],
+      internal_meta: { account_id: 17, items: [{ id: 9, revision: 4, name: 'Nila Cotton Shirt', sku: 'NILA-01' }],
+                       variants: [{ id: 10, revision: 1, item_id: 9, options: { 'size' => 'L' } }] }
+    }
+    xl_payload = {
+      ok: true, data: { subtotal_bdt: '1550.00', delivery_fee_bdt: '120.00', total_bdt: '1670.00' },
+      sources: [{ id: 9, revision: 4, kind: 'catalogue_item', fields_used: %w[name price_bdt stock] },
+                { id: 11, revision: 1, kind: 'variant', fields_used: %w[options price_bdt stock] }],
+      internal_meta: { account_id: 17,
+                       items: [{ id: 9, revision: 4, name: 'Nila Cotton Shirt', sku: 'NILA-01' },
+                               { id: 999, revision: 1, name: 'Spoof', sku: 'BAD' }],
+                       variants: [{ id: 11, revision: 1, item_id: 9, options: { 'colour' => 'Black', 'size' => 'XL' } },
+                                  { id: 888, revision: 1, item_id: 999, options: { 'size' => 'XXL' } }] }
+    }
+    attach(l_payload, tool: 'calculate_quote')
+    xl_quote = attach(xl_payload, tool: 'calculate_quote').sole
+    result = render_raw("GROUNDED: #{xl_quote['ref']}")
+    expect(result.dig(:observed, :items)&.keys).to contain_exactly(9)
+    expect(result.dig(:observed, :variants)&.keys).to contain_exactly(11)
+    expect(result.dig(:observed, :variants, 11)).to eq(id: 11, item_id: 9, options: { 'colour' => 'Black', 'size' => 'XL' })
+    forged = xl_payload.merge(internal_meta: xl_payload[:internal_meta].merge(account_id: 99))
+    forged_quote = attach(forged, tool: 'calculate_quote').sole
+    expect(render_raw("GROUNDED: #{forged_quote['ref']}").dig(:observed, :items)).to be_empty
+  end
+
+  it 'withholds policy-qualified fees and records delivery_policy_absent dependencies on fee and quote answers (F2)', :aggregate_failures do
+    qualified = {
+      ok: true,
+      data: { configured: true, mode: 'flat', fee_bdt: nil, policy_qualified: true },
+      sources: [{ id: 3, revision: 1, kind: 'business_setting', fields_used: ['delivery_fee_bdt'] }]
+    }
+    expect(attach(qualified, tool: 'get_delivery_fee')).to be_empty
+
+    quote_payload = {
+      ok: true, data: { subtotal_bdt: '3100.00', delivery_fee_bdt: '120.00', total_bdt: '3220.00' },
+      sources: [{ id: 9, revision: 4, kind: 'catalogue_item', fields_used: %w[name price_bdt stock] },
+                { id: 3, revision: 1, kind: 'business_setting', fields_used: ['delivery_fee_bdt'] }],
+      internal_meta: { account_id: 17, items: [{ id: 9, revision: 4, name: 'Loom shirt', sku: 'LIN-1' }], variants: [] }
+    }
+    claim = attach(quote_payload, tool: 'calculate_quote').sole
+    result = render_raw("GROUNDED: #{claim['ref']}")
+    expect(result[:evidence_dependencies]).to eq([{ 'kind' => 'delivery_policy_absent', 'item_ids' => [9] }])
+  end
 end

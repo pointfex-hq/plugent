@@ -32,7 +32,7 @@ class Plugent::Assistant::OfflineResponder
     case parsed[:intent]
     when :price then answer_price(context, parsed, language, session_state)
     when :availability then answer_availability(context, parsed, language, session_state)
-    when :delivery_fee then answer_delivery_fee(context, parsed[:location], language)
+    when :delivery_fee then answer_delivery_fee(context, parsed[:location], language, session_state)
     end
   end
 
@@ -57,21 +57,27 @@ class Plugent::Assistant::OfflineResponder
     build_answer(reply, language, lookup[:sources], lookup[:observed])
   end
 
-  def answer_delivery_fee(context, location, language)
-    response = @delivery_tool.call(arguments: { 'location' => location }, context: context)
+  def answer_delivery_fee(context, location, language, session_state = nil)
+    item_id = selected_item_id(session_state)
+    response = @delivery_tool.call(arguments: { 'location' => location, 'item_id' => item_id }.compact, context: context)
     data = response[:data]
-    return unless response[:ok] && data[:configured] && !data[:needs_location] && data[:fee_bdt].present?
-    return if conditional_delivery_policy?(context)
+    return unless response[:ok] && data[:configured] && !data[:needs_location] && !data[:policy_qualified] && data[:fee_bdt].present?
+    return if conditional_delivery_policy?(context, item_id)
 
     reply = format_delivery(location, data[:fee_bdt], language)
-    build_answer(reply, language, Array(response[:sources]), nil)
+    deps = [{ 'kind' => 'delivery_policy_absent', 'item_ids' => Array(item_id) }]
+    build_answer(reply, language, Array(response[:sources]), nil).merge(evidence_dependencies: deps)
   end
 
-  def conditional_delivery_policy?(context)
+  def conditional_delivery_policy?(context, item_id = nil)
     result = @knowledge_tool.call(arguments: { 'query' => 'delivery' }, context: context)
     return true unless result[:ok] && result.dig(:data, :entries).is_a?(Array)
+    return true if result.dig(:data, :ambiguous)
 
-    result.dig(:data, :ambiguous) || result.dig(:data, :entries).any?
+    entries = result.dig(:data, :entries)
+    return entries.any? unless item_id
+
+    entries.any? { |entry| entry[:catalogue_item_id].nil? || entry[:catalogue_item_id] == item_id }
   end
 
   def resolve_product_target(context, parsed, session_state)

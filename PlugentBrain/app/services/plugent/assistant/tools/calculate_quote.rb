@@ -60,10 +60,10 @@ class Plugent::Assistant::Tools::CalculateQuote
     rejected = rows.find { |row| row.is_a?(String) }
     return failure(rejected) if rejected
 
-    priced_quote(rows, delivery_for(account_id, rows, location))
+    priced_quote(account_id, rows, delivery_for(account_id, rows, location))
   end
 
-  def priced_quote(rows, delivery)
+  def priced_quote(account_id, rows, delivery)
     subtotal = rows.sum { |row| row.fetch(:subtotal) }
     fee = delivery.dig(:data, :fee_bdt)
     total = subtotal + BigDecimal(fee) if fee
@@ -71,7 +71,16 @@ class Plugent::Assistant::Tools::CalculateQuote
       ok: true,
       data: { currency: 'BDT', lines: rows.pluck(:line), subtotal_bdt: Plugent::Money.format(subtotal), delivery_fee_bdt: fee,
               total_bdt: (Plugent::Money.format(total) if total), needs_location: delivery.dig(:data, :needs_location) == true },
-      sources: (rows.flat_map { |row| row.fetch(:sources) } + delivery.fetch(:sources)).uniq
+      sources: (rows.flat_map { |row| row.fetch(:sources) } + delivery.fetch(:sources)).uniq,
+      internal_meta: quote_internal_meta(account_id, rows)
+    }
+  end
+
+  def quote_internal_meta(account_id, rows)
+    {
+      account_id: account_id,
+      items: rows.map { |row| row.fetch(:item_meta) }.uniq { |entry| entry[:id] },
+      variants: rows.filter_map { |row| row[:variant_meta] }.uniq { |entry| entry[:id] }
     }
   end
 
@@ -110,7 +119,15 @@ class Plugent::Assistant::Tools::CalculateQuote
     sources = [source(item, 'catalogue_item', %w[name price_bdt stock])]
     sources << source(variant, 'variant', %w[options price_bdt stock]) if variant
     { line: { item_id: item.id, variant_id: variant&.id, quantity: quantity, unit_price_bdt: Plugent::Money.format(unit_price),
-              subtotal_bdt: Plugent::Money.format(subtotal) }, subtotal: subtotal, sources: sources }
+              subtotal_bdt: Plugent::Money.format(subtotal) }, subtotal: subtotal, sources: sources,
+      item_meta: { id: item.id, revision: item.revision, name: item.name, sku: item.sku }, variant_meta: variant_meta_for(item, variant) }
+  end
+
+  def variant_meta_for(item, variant)
+    return unless variant
+
+    { id: variant.id, revision: variant.revision, item_id: item.id,
+      options: Plugent::CatalogueFields.public_variant_options(variant.options) }
   end
 
   def source(record, kind, fields)
@@ -122,8 +139,7 @@ class Plugent::Assistant::Tools::CalculateQuote
     fee = Plugent::Assistant::Tools::GetDeliveryFee.new.read_setting(setting, location)
     items = rows.map { |row| row.dig(:line, :item_id) }
     # A published delivery policy may qualify the configured fee.
-    policies = Plugent::KnowledgeEntry.eligible_for_assistant(account_id).where(kind: 'delivery', catalogue_item_id: [nil, *items])
-    policies.exists? ? fee.merge(data: {}) : fee
+    Plugent::Assistant::DeliveryPolicyEligibility.qualifying_policies?(account_id: account_id, item_ids: items) ? fee.merge(data: {}) : fee
   end
 
   def failure(code) = { ok: false, error: code, sources: [] }

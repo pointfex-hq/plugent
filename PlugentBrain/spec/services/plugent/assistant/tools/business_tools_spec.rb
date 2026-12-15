@@ -660,4 +660,59 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
       expect(enriched.fetch(:claims, []).select { |claim| claim['item_id'] }).to be_empty
     end
   end
+
+  it 'attaches server-controlled internal_meta on calculate_quote and strips it in ToolProjection (F3)', :aggregate_failures do
+    item = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a) do
+      Plugent::CatalogueItem.find_by!(account_id: shop_a.id, sku: 'PNJ-BLK-01')
+    end
+    variant = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a) do
+      Plugent::CatalogueVariant.where(account_id: shop_a.id, catalogue_item_id: item.id).where(stock: 1..).order(:id).first!
+    end
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      quote = run_tool('calculate_quote', { 'lines' => [{ 'item_id' => item.id, 'variant_id' => variant.id, 'quantity' => 1 }] }, context)
+      expect(quote.dig(:internal_meta, :items)).to contain_exactly(id: item.id, revision: item.revision, name: item.name, sku: 'PNJ-BLK-01')
+      expect(quote.dig(:internal_meta, :variants)).to contain_exactly(
+        id: variant.id, revision: variant.revision, item_id: item.id, options: Plugent::CatalogueFields.public_variant_options(variant.options)
+      )
+      projected = Plugent::Assistant::Agent::ToolProjection.for_provider('calculate_quote', quote)
+      expect(projected).not_to have_key(:internal_meta)
+      expect(projected).not_to have_key('internal_meta')
+    end
+  end
+
+  it 'enforces delivery-policy applicability on standalone get_delivery_fee and calculate_quote (F2)', :aggregate_failures do
+    item_a = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop_a.id, kind: 'product', status: 'visible', name: 'XL Shirt',
+                                     sku: 'XL-F2', price_mode: 'fixed', price_bdt: 1550, stock: 5)
+    end
+    other_a = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop_a.id, kind: 'product', status: 'visible', name: 'Other Item',
+                                     sku: 'OTH-F2', price_mode: 'fixed', price_bdt: 500, stock: 5)
+    end
+    Plugent::ShopContext.with(account_id: shop_b.id, actor: owner_b, write: true) do
+      Plugent::KnowledgeEntry.create!(account_id: shop_b.id, kind: 'delivery', title: 'Foreign delivery', body: 'Free over 2',
+                                      active: true, private_entry: false)
+    end
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::BusinessSetting.find_by!(account_id: shop_a.id).update!(
+        delivery_fee_bdt: 120, delivery_fee_inside_dhaka_bdt: nil, delivery_fee_outside_dhaka_bdt: nil
+      )
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'delivery', title: 'Hidden draft', body: 'Free',
+                                      active: false, private_entry: false)
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'delivery', title: 'Private delivery', body: 'Free',
+                                      active: true, private_entry: true)
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'delivery', title: 'Expired offer', body: 'Free',
+                                      active: true, private_entry: false, timed_offer: true, expires_at: 1.hour.ago)
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'delivery', title: 'Other only', body: 'Free on Other',
+                                      active: true, private_entry: false, catalogue_item: other_a)
+    end
+    as_restricted_role do
+      ctx = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      clear = run_tool('calculate_quote', { 'lines' => [{ 'item_id' => item_a.id, 'quantity' => 2 }], 'location' => 'Sylhet' }, ctx)
+      expect(clear[:data]).to include(subtotal_bdt: '3100.00', delivery_fee_bdt: '120.00', total_bdt: '3220.00')
+      expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet', 'item_id' => item_a.id }, ctx)[:data]).to include(fee_bdt: '120.00')
+      expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, ctx)[:data]).to include(fee_bdt: nil, policy_qualified: true)
+    end
+  end
 end

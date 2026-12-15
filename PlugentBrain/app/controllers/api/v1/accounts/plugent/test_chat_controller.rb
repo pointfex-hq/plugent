@@ -86,11 +86,13 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   end
 
   def recheck_presented_evidence(presented, conversation_key)
-    return presented unless presented[:outcome] == 'answer' && Array(presented[:sources]).any?
+    has_evidence = Array(presented[:sources]).any? || Array(presented[:evidence_dependencies]).any?
+    return presented unless presented[:outcome] == 'answer' && has_evidence
 
     account_id = params[:account_id].to_i
     context = ::Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: current_user)
-    return presented if ::Plugent::Assistant::Agent::EvidenceRechecker.new.valid?(context: context, sources: presented[:sources])
+    checker = ::Plugent::Assistant::Agent::EvidenceRechecker.new
+    return presented if checker.valid?(context: context, sources: presented[:sources], dependencies: presented[:evidence_dependencies])
 
     ::Plugent::Assistant::ConversationMemory.new.clear(account_id: account_id, session_key: conversation_key)
     presented.merge(::Plugent::Assistant::PreviewPolicy::SUPPRESSED, reason_code: 'stale_evidence')

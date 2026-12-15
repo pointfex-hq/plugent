@@ -13,6 +13,10 @@ class Plugent::Assistant::PreviewPolicy
     new(Plugent::BusinessSetting.find_by(account_id: account_id))
   end
 
+  def self.stale_context(result)
+    SUPPRESSED.merge(reason_code: 'stale_context', language: result[:language] || 'en')
+  end
+
   def initialize(settings)
     @settings = settings
   end
