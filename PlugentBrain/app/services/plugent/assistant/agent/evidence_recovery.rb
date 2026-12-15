@@ -9,25 +9,42 @@ class Plugent::Assistant::Agent::EvidenceRecovery
   SIZE_PRICE = /\A([\p{L}\p{M} ]{2,80}) (?:xs|s|m|l|xl|xxl) (?:er dam|price|দাম)\??\z/
   SKU_PRICE = /\A(?:what is the )?price of ([a-z0-9_-]+)\??\z/
 
-  def self.detail_reply(response, turn, messages)
-    return unless response.tool_calls.one? && messages.last.name == 'get_product_details'
+  def self.detail_reply(response, turn, messages, &)
+    return unless response.tool_calls.one?
 
     reader = new(turn[:message], turn[:session_state])
-    ref = reader.detail_ref(messages, response.tool_calls.first.arguments)
+    ref = case messages.last.name
+          when 'get_product_details' then reader.detail_ref(messages, response.tool_calls.first.arguments)
+          when 'search_catalogue' then reader.sku_ref(&)
+          end
     response.with(content: "GROUNDED: #{ref}", finish_reason: 'stop', tool_calls: []) if ref
   end
 
-  def self.apply(response, turn)
+  def self.read(name, arguments)
+    call = Plugent::Assistant::ProviderContract::ToolCall.new('local', name, arguments, arguments.to_json, false)
+    messages = []
+    return {} if yield([call], messages)
+
+    JSON.parse(messages.last.content)
+  end
+
+  def self.apply(response, turn, &)
     return response unless turn[:trace].tool_calls.zero? && response.finish_reason == 'stop'
 
-    plan = new(turn[:message], turn[:session_state]).plan do |name, arguments|
-      call = Plugent::Assistant::ProviderContract::ToolCall.new('local', name, arguments, arguments.to_json, false)
-      messages = []
-      break if yield([call], messages)
-
-      JSON.parse(messages.last.content)
-    end
+    plan = new(turn[:message], turn[:session_state]).plan { |name, args| read(name, args, &) }
     plan ? response.with(content: plan) : response
+  end
+
+  def sku_ref(&)
+    sku = SKU_PRICE.match(@text)
+    return unless sku && sku[1].match?(/[0-9]/)
+
+    arguments = { 'sku' => sku[1] }
+    payload = self.class.read('get_product_details', arguments, &)
+    item = payload.dig('data', 'item')
+    return unless item && exact_sku?(item, arguments)
+
+    unique_claim(payload, 'price')&.fetch('ref')
   end
 
   def initialize(message, state)

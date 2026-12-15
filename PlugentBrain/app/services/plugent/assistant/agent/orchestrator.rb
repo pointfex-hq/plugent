@@ -8,8 +8,7 @@ class Plugent::Assistant::Agent::Orchestrator
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
                  tools: Plugent::Assistant::Agent::ToolRegistry.new,
                  limits: Plugent::Assistant::Agent::Limits.from_env,
-                 budget: Plugent::Assistant::ReplyBudget.new,
-                 **options)
+                 budget: Plugent::Assistant::ReplyBudget.new, **options)
     @provider = provider
     @tools = tools
     @limits = limits
@@ -71,9 +70,8 @@ class Plugent::Assistant::Agent::Orchestrator
   def check_provider_readiness
     return 'provider_paused' if @guard.paused?
     return 'provider_unconfigured' unless @provider.configured?
-    return 'provider_capability_unsupported' if @tools.any? && !@provider.supports_tools?
 
-    nil
+    'provider_capability_unsupported' if @tools.any? && !@provider.supports_tools?
   end
 
   def run_agent_loop(turn:, messages:, terminal:)
@@ -89,7 +87,9 @@ class Plugent::Assistant::Agent::Orchestrator
       halt_reason = dispatch_tool_calls(response.tool_calls, messages, context, trace, terminal.evidence)
       return fallback_response(halt_reason, language, trace, context) if halt_reason
 
-      answer = Plugent::Assistant::Agent::EvidenceRecovery.detail_reply(response, turn, messages)
+      answer = Plugent::Assistant::Agent::EvidenceRecovery.detail_reply(response, turn, messages) do |calls, local|
+        dispatch_tool_calls(calls, local, context, trace, terminal.evidence)
+      end
       return finish_turn(terminal, answer, turn) if answer
     end
 

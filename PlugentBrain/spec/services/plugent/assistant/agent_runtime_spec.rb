@@ -525,4 +525,18 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(result[:reply_text]).to include('950')
     expect(provider.requests.length).to eq(2)
   end
+
+  it 'resolves explicit SKU prices through fresh details even if the model only searches' do
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Indigo Shirt',
+                                     sku: 'COLOR-10', price_mode: 'fixed', price_bdt: 950, stock: 4)
+    end
+    provider = scripted_provider([:search, 'wrong'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    result = runtime.call(context: context, session_key: session_key, message: 'Price of COLOR-10?')
+    expect(result[:reply_text]).to include('950')
+    expect(provider.requests.length).to eq(1)
+    expect(result.dig(:trace, :tool_calls)).to eq(2)
+  end
 end
