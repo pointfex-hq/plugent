@@ -76,6 +76,48 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     store.cancel(replacement_id) if replacement_id
   end
 
+  context 'when preview rate is exhausted' do
+    def exhaust_preview_rate
+      budget = Plugent::Assistant::ReplyBudget.new
+      Plugent::Assistant::ReplyBudget::PREVIEW_TURNS_PER_MINUTE.times do
+        expect(budget.rate(shop.id, "preview-owner:#{owner.id}")).to be_nil
+      end
+      expect(Plugent::Assistant::AgentRuntime).not_to receive(:new)
+    end
+
+    def capped_turn(text, session = nil)
+      body = { request_id: session ? SecureRandom.uuid : id, text: text, preview_session_id: session }.compact
+      perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+        post path, params: body, headers: owner.create_new_auth_token, as: :json
+      end
+      expect(response).to have_http_status(:accepted)
+      store.show(body[:request_id])
+    end
+
+    it 'commits a local complaint handoff once and preserves waiting until resume', :aggregate_failures do
+      exhaust_preview_rate
+      first = capped_turn('SMK-1750 er dam koto? ager order ta chera ashche!')
+      expect(first).to include(outcome: 'would_handoff', reason_code: 'human_needed')
+      expect(poll.fetch('reply_text')).not_to include('1750')
+      session = first.fetch(:preview_session_id)
+      expect(capped_turn('Order arrived damaged', session)).to include(reason_code: 'waiting_for_human')
+      post "#{base}/test_chat/resume", params: { preview_session_id: session, handoff_turn_id: id },
+                                       headers: owner.create_new_auth_token, as: :json
+      expect(response).to have_http_status(:no_content)
+      expect(capped_turn('Price?', session)).to include(reason_code: 'customer_rate_limited', handoff: nil)
+    end
+
+    it 'keeps routine payment questions capped' do
+      exhaust_preview_rate
+      expect(capped_turn('Can I pay by card?')).to include(outcome: 'safe_fallback', reason_code: 'customer_rate_limited', handoff: nil)
+    end
+
+    it 'routes an explicit request for a human without model work' do
+      exhaust_preview_rate
+      expect(capped_turn('I want to talk to a human')).to include(outcome: 'would_handoff', reason_code: 'human_requested')
+    end
+  end
+
   it 'suppresses replies after a complaint until the owner resumes the current handoff', :aggregate_failures do
     perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
       post path, params: { request_id: id, text: 'Price? Ager order ta chera ashche.' }, headers: owner.create_new_auth_token, as: :json
