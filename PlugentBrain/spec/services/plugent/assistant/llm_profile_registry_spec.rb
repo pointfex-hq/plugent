@@ -21,6 +21,21 @@ RSpec.describe Plugent::Assistant::LlmProfileRegistry do
     previous.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
   end
 
+  it 'applies bounded environment limits to the Stage F default profile and its fingerprint' do
+    with_env('PLUGENT_LLM_PROFILES_JSON' => nil, 'PLUGENT_LLM_PROVIDER' => 'openai_compatible',
+             'PLUGENT_OPENAI_COMPATIBLE_MODEL' => 'test-model', 'PLUGENT_LLM_TIMEOUT_SECONDS' => '15',
+             'PLUGENT_LLM_MAX_OUTPUT_TOKENS' => '300') do
+      profile = described_class.new.default_profile
+      expect(profile.timeout_seconds).to eq(15)
+      expect(profile.max_output_tokens).to eq(300)
+      with_env('PLUGENT_LLM_TIMEOUT_SECONDS' => '999') do
+        changed = described_class.new.default_profile
+        expect(changed.timeout_seconds).to eq(60)
+        expect(changed.fingerprint).not_to eq(profile.fingerprint)
+      end
+    end
+  end
+
   it 'fixture-tests Groq, Gemini, and OpenAI-compatible profiles through single-route routers without legacy fallback' do
     env = {
       'SYN_GROQ_KEY' => 'synthetic-groq-secret',

@@ -41,6 +41,7 @@ class Plugent::Assistant::Agent::TerminalPlan
       account_id: context.account_id, language: language, question: messages.last.content, session_state: options[:session_state]
     )
     @question = messages.last.content
+    @session_state = options[:session_state]
     @history = messages[1...-1]
     @language = language
     @tone = options.fetch(:tone, 'friendly')
@@ -184,10 +185,12 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def clarify(plan)
-    options = QUESTIONS[plan['question']]
+    question = plan['question']
+    question = 'item' if question == 'location' && Plugent::Assistant::Agent::SessionDetails.missing_quote_item?(@question, @session_state)
+    options = QUESTIONS[question]
     return unless plan.size == 2 && options
 
-    payload('clarify', "clarify_#{plan['question']}", options.fetch({ 'en' => 0, 'banglish' => 1 }.fetch(@language, 2)))
+    payload('clarify', "clarify_#{question}", options.fetch({ 'en' => 0, 'banglish' => 1 }.fetch(@language, 2)))
   end
 
   def unavailable(plan)
