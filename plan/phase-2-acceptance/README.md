@@ -19,7 +19,7 @@ docker build --build-arg "PLUGENT_REVISION=$candidate" \
   -f PlugentBrain/docker/Dockerfile -t "$image" PlugentBrain
 ```
 
-Set `GATE1_SOURCE_IMAGE` in the private Compose environment to that image tag, then recreate Rails, Sidekiq and the loopback relay with the base, source-image, loopback, Phase 1 and photo overrides. Keep PostgreSQL, Redis, the model volume and existing fixtures. Follow [local setup](../../docs/team/HOW_TO_RUN.md) and [photo setup](../../docs/team/P2_PHOTO_LOCAL_RUN.md). Apply pending migrations as the migrator role and documented grants before starting runtime services when schema changes are present. The current fixes do not add migrations.
+Set `GATE1_SOURCE_IMAGE` in the private Compose environment to that image tag, then recreate Rails, Sidekiq and the loopback relay with the base, source-image, loopback, Phase 1 and (when visual matching is in scope) photo overrides. Keep PostgreSQL, Redis, and existing fixtures. Follow [local setup](../../docs/team/HOW_TO_RUN.md) and [photo setup](../../docs/team/P2_PHOTO_LOCAL_RUN.md). Back up PostgreSQL before running migrations, apply pending migrations as the migrator role (including `20261215143000_add_plugent_knowledge_gaps.rb`, whose `down` migration drops `plugent.knowledge_gaps`), and apply **only** the grant script matching your target runtime role (`PlugentBrain/db/plugent/runtime_grants.sql` with `-v runtime_role=<role>`, or `plan/gate-1/phase1-runtime.sql` for `gate1_runtime`) before starting runtime services.
 
 Create an external receipt after the services are ready:
 
@@ -29,10 +29,13 @@ mkdir -p "$scratch"
 chmod 700 "$scratch"
 python3 plan/phase-2-acceptance/preflight.py \
   --project plugent-naim-phase2 \
+  --runtime-role plugent_runtime \
+  --database plugent_production \
+  --text-only \
   --output "$scratch/preflight.json"
 ```
 
-Preflight requires a clean checkout, exact running revision in both application services, matching images, the restricted runtime role, pgvector, forced Plugent RLS, memory-backed upload scratch and photo storage, disabled photo persistence, and the checksum-verified read-only model. It records only selected safe fields. The receipt always says `pending_independent_review`.
+Preflight requires a clean checkout, exact running revision in both application services, matching images, the configured restricted runtime role (`NOSUPERUSER NOBYPASSRLS`), pgvector, explicit Plugent table inventory (including `knowledge_gaps`), forced Plugent RLS, behavioral restricted-role checks, and memory-backed upload scratch. Under `--text-only` (Stage A `Q3` scope), it verifies `PLUGENT_PHOTO_MATCHING_DISABLED=true` and absent `PLUGENT_PHOTO_ENCODER_URL` across both Rails and Sidekiq while keeping all security, database, image, and revision checks active. When `--text-only` is omitted, it additionally verifies volatile photo Redis, memory-backed `/data`, and the checksum-verified read-only encoder model. It records only selected safe fields. The receipt always says `pending_independent_review`.
 
 Freeze the eligible catalogue, approved reference photos, model and thresholds for scoring. Record catalogue/variant/stock revisions and file checksums with the receipt. A change to application code, index generation, catalogue eligibility, references or thresholds requires a new freeze and appropriately new independent scoring. Preserve locked and reserved datasets and their historical scores.
 
@@ -52,9 +55,11 @@ git diff --check
 
 The ordinary 152-case review and 55 published development conversations run with provider keys cleared and the documented scratch databases. Their commands and fixture boundaries are in [How to run](../../docs/team/HOW_TO_RUN.md) and [development evidence](../evidence/phase2-answer-quality/fresh-evaluation.md#reproduce-local-results). They do not substitute for independent language or visual scoring.
 
-## 3. Independent visual gate
+## 3. Independent visual gate (EXCLUDED under Stage A Q3 text-only decision unless re-entered)
 
-Supply 120 fresh positives and 120 negatives, separated from development and references. Use two approved reference views per SKU. Include alternate views, unrelated images, close lookalikes and wrong-shop cases. The reviewer supplies the complete eligible SKU allowlist per shop and verifies hidden, removed, sold-out and ineligible candidates against the frozen catalogue.
+Under [Stage A Decision Q3](../phase-2-improvements/2.7-owner-decisions.md), Phase 2.7 proceeds as **text-only acceptance** with photo matching explicitly disabled for existing and newly provisioned shops, upload rejection verified, and 7-day deletion obligations preserved. A skipped visual evaluation remains **EXCLUDED** and is never credited as a pass.
+
+Re-entry into visual acceptance requires supplying 120 fresh positives and 120 negatives, separated from development and references. Use two approved reference views per SKU. Include alternate views, unrelated images, close lookalikes and wrong-shop cases. The reviewer supplies the complete eligible SKU allowlist per shop and verifies hidden, removed, sold-out and ineligible candidates against the frozen catalogue.
 
 Use the manifest and Owner-file schema in [How to run](../../docs/team/HOW_TO_RUN.md#independent-photo-evaluation). Every case must be caption-free. The runner validates the entire manifest before logging in and refuses incomplete or unbalanced sets. Known SKU/caption lookups are separate product smoke checks and cannot count toward visual recall.
 
