@@ -8,6 +8,7 @@ class Plugent::Assistant::PreviewTurns
   PRIVATE_FIELDS = %i[
     text photo minimum_ttl claim_token digest session_key policy_revision expected_generation evidence_dependencies memory_commit_id
   ].freeze
+  Coordinator = Plugent::Assistant::PreviewSessionCoordinator
   Scripts = Plugent::Assistant::PreviewTurnScripts
 
   def initialize(account_id:, actor_id:, redis: Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'),
@@ -25,8 +26,9 @@ class Plugent::Assistant::PreviewTurns
     prior = replacement_arguments(options[:replacement], photo, preview_session_id)
     text, digest = Plugent::Assistant::PreviewReplacement.text_and_digest(text, photo, prior)
     generation = Plugent::Assistant::LlmControlStore.new.current.generation
+    token = Rails.application.message_verifier('plugent_test_chat').generate([@account_id, @actor_id, session_key], expires_in: TTL)
     row = { expected_generation: generation, turn_id: id, request_id: id, status: 'queued', session_key: session_key,
-            preview_session_id: preview_session_id || verifier.generate([@account_id, @actor_id, session_key], expires_in: TTL),
+            preview_session_id: preview_session_id || token,
             policy_revision: options[:policy_revision], text: photo ? '' : text, digest: digest }
     stored = insert_turn(row, text, photo, prior: prior)
     verify_replay!(stored, digest, session_key, preview_session_id)
@@ -86,12 +88,16 @@ class Plugent::Assistant::PreviewTurns
 
   def cancel(id)
     turn_id = valid_id(id, 'turn_id')
-    raw = @redis.eval(Scripts::CANCEL, keys: [key(turn_id)], argv: [PHOTO_TTL.to_i])
+    raw = Coordinator.cancel_locked(account_id: @account_id, actor_id: @actor_id) do |action|
+      action == :peek ? @redis.get(key(turn_id)) : @redis.eval(Scripts::CANCEL, keys: [key(turn_id)], argv: [PHOTO_TTL.to_i])
+    end
     return unless raw
 
     row = JSON.parse(raw, symbolize_names: true)
     @redis.eval(Scripts::RELEASE_LOCK_FOR_TURN, keys: [active_key(row[:session_key])], argv: [turn_id]) if row[:session_key]
     @photos.delete(photo_key(row)) if row[:photo] == true
+  rescue Redis::BaseError, ActiveRecord::ActiveRecordError, PG::Error
+    raise Plugent::RequestError.new(:service_unavailable, 'preview_unavailable')
   end
 
   def resume(preview_session_id:, handoff_turn_id:)
@@ -99,10 +105,12 @@ class Plugent::Assistant::PreviewTurns
     conversation = "preview:#{session}"
     keys = [Plugent::Assistant::ConversationState.redis_key(@account_id, conversation), active_key(session),
             Plugent::Assistant::ConversationMemory.new(redis: @redis).context_key(@account_id, conversation)]
-    @redis.eval(Plugent::Assistant::PreviewResume::SCRIPT, keys: keys,
-                                                           argv: [valid_id(handoff_turn_id, 'handoff_turn_id'), key_prefix, TTL.to_i,
-                                                                  SecureRandom.uuid]) == 1
-  rescue Redis::BaseError
+    Coordinator.with_preview_session_lock(account_id: @account_id, actor_id: @actor_id, session_key: session) do
+      @redis.eval(Plugent::Assistant::PreviewResume::SCRIPT, keys: keys,
+                                                             argv: [valid_id(handoff_turn_id, 'handoff_turn_id'), key_prefix, TTL.to_i,
+                                                                    SecureRandom.uuid]) == 1
+    end
+  rescue Redis::BaseError, ActiveRecord::ActiveRecordError, PG::Error
     raise Plugent::RequestError.new(:service_unavailable, 'preview_unavailable')
   end
 
@@ -133,13 +141,14 @@ class Plugent::Assistant::PreviewTurns
   end
 
   def admit(row, ttl, prior)
-    id = row.fetch(:turn_id)
-    session = row.fetch(:session_key)
-    @redis.eval(
-      Scripts::INSERT_WITH_LOCK,
-      keys: [key(id), active_key(session), "#{key_prefix}sequence:#{Digest::SHA256.hexdigest(session)}"],
-      argv: [JSON.generate(row), ttl.to_i, id, key_prefix, Scripts::ACTIVE_LOCK_TTL, prior&.fetch(:id).to_s, prior&.fetch(:digest).to_s, TTL.to_i]
-    )
+    id, session = row.values_at(:turn_id, :session_key)
+    Coordinator.admit_locked(account_id: @account_id, actor_id: @actor_id, session_key: session, prior: prior) do
+      @redis.eval(
+        Scripts::INSERT_WITH_LOCK,
+        keys: [key(id), active_key(session), "#{key_prefix}sequence:#{Digest::SHA256.hexdigest(session)}"],
+        argv: [JSON.generate(row), ttl.to_i, id, key_prefix, Scripts::ACTIVE_LOCK_TTL, prior&.fetch(:id).to_s, prior&.fetch(:digest).to_s, TTL.to_i]
+      )
+    end
   end
 
   def replacement_arguments(input, photo, session)
@@ -180,36 +189,10 @@ class Plugent::Assistant::PreviewTurns
     row
   end
 
-  def valid_id(id, field)
-    return id.downcase if id.is_a?(String) && UUID.match?(id)
-
-    raise Plugent::RequestError.new(:unprocessable_entity, 'invalid_fields', [field])
-  end
-
-  def verify_session(token)
-    data = verifier.verified(token) if token.is_a?(String) && token.bytesize <= 600
-    return data[2] if data.is_a?(Array) && data.take(2) == [@account_id, @actor_id] && UUID.match?(data[2].to_s)
-
-    raise Plugent::RequestError.new(:not_found, 'turn_not_found', ['preview_session_id'])
-  end
-
-  def verifier
-    Rails.application.message_verifier('plugent_test_chat')
-  end
-
-  def photo_key(row)
-    "#{key(row.fetch(:turn_id))}:payload:#{row.fetch(:digest)}"
-  end
-
-  def key_prefix
-    "plugent:test_chat:#{@account_id}:#{@actor_id}:"
-  end
-
-  def active_key(session_key)
-    "plugent:test_chat:active:#{@account_id}:#{@actor_id}:#{Digest::SHA256.hexdigest(session_key.to_s)}"
-  end
-
-  def key(id)
-    "#{key_prefix}#{id}"
-  end
+  def valid_id(id, field) = Coordinator.valid_id(id, field)
+  def verify_session(token) = Coordinator.verify_session_token(token, account_id: @account_id, actor_id: @actor_id)
+  def photo_key(row) = "#{key(row.fetch(:turn_id))}:payload:#{row.fetch(:digest)}"
+  def key_prefix = "plugent:test_chat:#{@account_id}:#{@actor_id}:"
+  def active_key(session_key) = "plugent:test_chat:active:#{@account_id}:#{@actor_id}:#{Digest::SHA256.hexdigest(session_key.to_s)}"
+  def key(id) = "#{key_prefix}#{id}"
 end

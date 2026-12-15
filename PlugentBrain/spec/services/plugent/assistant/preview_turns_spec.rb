@@ -211,5 +211,19 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
       expect(after_snap[:commit_id]).not_to eq(before_snap[:commit_id])
       expect(memory.invalidate_if_current(account_id: 90, session_key: convo, commit_id: before_snap[:commit_id])).to be(false)
     end
+
+    it 'maps PostgreSQL coordinator lock errors cleanly in resume and cancel without leaking locks (F9)', :aggregate_failures do
+      allow(Plugent::Assistant::PreviewSessionCoordinator).to receive(:with_preview_session_lock).and_raise(PG::LockNotAvailable, 'lock timeout')
+      first = store.create(request_id: id, text: 'Cancel check', preview_session_id: nil, policy_revision: 1)
+      expect { store.cancel(id) }.to raise_error(Plugent::RequestError) do |err|
+        expect(err.status).to eq(:service_unavailable)
+        expect(err.code).to eq('preview_unavailable')
+      end
+      expect { store.resume(preview_session_id: first.fetch(:preview_session_id), handoff_turn_id: id) }
+        .to raise_error(Plugent::RequestError) do |err|
+        expect(err.status).to eq(:service_unavailable)
+        expect(err.code).to eq('preview_unavailable')
+      end
+    end
   end
 end

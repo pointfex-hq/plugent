@@ -26,17 +26,22 @@ class Plugent::Assistant::SpendLedger
     build_reservation(attempt)
   end
 
-  def mark_dispatching!(account_id:, attempt_id:, claim_token: nil, expected_generation: nil)
+  def mark_dispatching!(account_id:, attempt_id:, claim_token: nil, expected_generation: nil, session_lock_key: nil)
     with_assistant_ledger_tx(account_id) do
+      Plugent::Assistant::PreviewSessionCoordinator.acquire_in_transaction!(Account.connection, session_lock_key)
       return false unless Plugent::LlmRuntimeControl.dispatch_allowed?(expected_generation)
 
       attempt = Plugent::LlmAttemptLedger.lock('FOR UPDATE').find_by(id: attempt_id, account_id: account_id)
-      return false unless attempt&.state == 'reserved'
-      return false if claim_token.present? && attempt.claim_token.present? && attempt.claim_token != claim_token
+      return false unless claim_matches?(attempt, claim_token)
+      return false if block_given? && !yield
 
       attempt.update!(state: 'dispatching', dispatched_at: @clock.call)
       true
     end
+  end
+
+  def claim_matches?(attempt, claim_token)
+    attempt&.state == 'reserved' && (claim_token.blank? || attempt.claim_token.blank? || attempt.claim_token == claim_token)
   end
 
   def settle!(account_id:, attempt_id:, usage: nil, **telemetry)
@@ -143,12 +148,8 @@ class Plugent::Assistant::SpendLedger
   end
 
   def settlement_fields(telemetry)
-    {
-      http_status: telemetry[:http_status],
-      failure_class: telemetry[:failure_class],
-      provider_error_code: telemetry[:provider_error_code],
-      settled_at: @clock.call
-    }
+    { http_status: telemetry[:http_status], failure_class: telemetry[:failure_class],
+      provider_error_code: telemetry[:provider_error_code], settled_at: @clock.call }
   end
 
   def compute_actual_micro_bdt(attempt, usage)

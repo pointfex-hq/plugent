@@ -49,7 +49,8 @@ class Plugent::Assistant::Agent::Orchestrator
       started: @clock.call, timeout_seconds: @limits.total_turn_timeout_seconds,
       initial_model: @provider.model, clock: @clock,
       turn_id: options[:turn_id], claim_token: options[:claim_token],
-      expected_generation: options[:expected_generation], dispatch_guard: options[:dispatch_guard]
+      expected_generation: options[:expected_generation], session_lock_key: options[:session_lock_key],
+      dispatch_guard: options[:dispatch_guard]
     )
     { context: context, message: message, language: language, session_state: session_state, trace: trace }
   end
@@ -121,6 +122,7 @@ class Plugent::Assistant::Agent::Orchestrator
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
       reservation = @guard.reserve(context: context, microusd: microusd, trace: trace, meta: meta)
+      pre_send_checker(trace)
     end
     @guard.settle(account_id: context.account_id, reservation: reservation, usage: response.usage, telemetry: response.telemetry)
     trace.record_model_round(response, round_started)
@@ -131,8 +133,13 @@ class Plugent::Assistant::Agent::Orchestrator
     raise
   end
 
+  def pre_send_checker(trace)
+    -> { !@guard.paused? && trace.current_claim? && @guard.generation_matches?(trace) }
+  end
+
   def dispatch_tool_calls(tool_calls, messages, context, trace, evidence)
     tool_calls.each do |tool_call|
+      trace.ensure_current_claim!
       return 'turn_timeout' unless trace.remaining_seconds.positive?
       return 'budget_exhausted' if trace.tool_calls >= @limits.max_tool_calls
 

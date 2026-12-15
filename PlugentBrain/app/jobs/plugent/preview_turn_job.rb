@@ -92,7 +92,10 @@ class Plugent::PreviewTurnJob < ApplicationJob
     return options unless row[:claim_token]
 
     store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor_id)
-    options.merge(dispatch_guard: -> { store.current_claim?(row[:turn_id], row[:claim_token]) })
+    lock_key = Plugent::Assistant::PreviewSessionCoordinator.lock_key(
+      account_id: account_id, actor_id: actor_id, session_key: row.fetch(:session_key)
+    )
+    options.merge(session_lock_key: lock_key, dispatch_guard: -> { store.current_claim?(row[:turn_id], row[:claim_token]) })
   end
 
   def format_agent_payload(result)

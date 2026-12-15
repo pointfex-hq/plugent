@@ -382,4 +382,46 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(Plugent::Assistant::PreviewDiagnostics.trace(result[:trace]).to_json).not_to include(marker)
     expect(logs.string).not_to include(marker)
   end
+
+  it 'refunds pre-dispatch reservations when fenced and enforces Barrier 6 post-auth pre-send without HTTP dispatch (F9)', :aggregate_failures do
+    ledger = instance_double(Plugent::Assistant::SpendLedger)
+    reply_budget = Plugent::Assistant::ReplyBudget.new(redis: nil, ledger: ledger)
+    reservation = Plugent::Assistant::SpendLedger::Reservation.new(
+      attempt_id: 77, account_id: context.account_id, turn_id: 't1', attempt_no: 1,
+      reserved_micro_bdt: 500, period_date: Date.current, period_month: Date.current.strftime('%Y-%m')
+    )
+    allow(ledger).to receive(:reserve!).and_return(reservation)
+    allow(ledger).to receive(:cancel_before_dispatch!).and_return(true)
+    allow(ledger).to receive(:settle!)
+
+    allow(ledger).to receive(:mark_dispatching!).and_return(false)
+    stub_request(:post, 'https://api.groq.com/openai/v1/chat/completions').to_return(status: 200, body: '{}')
+    adapter = Plugent::Assistant::OpenaiCompatible.new(
+      key: 'k', model: 'openai/gpt-oss-20b', base_url: 'https://api.groq.com/openai/v1',
+      profile_rates: [BigDecimal('0.075'), BigDecimal('0.30')]
+    )
+    router = Plugent::Assistant::ProviderRouter.new(providers: [adapter])
+    lock_key = Plugent::Assistant::PreviewSessionCoordinator.lock_key(account_id: context.account_id, actor_id: 1, session_key: 's')
+
+    real_clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+    fenced = described_class.new(provider: router, tools: tools, budget: reply_budget, logger: Logger.new(logs), clock: real_clock)
+                            .call(context: context, message: 'Price?', turn_id: 't1', claim_token: 'c1',
+                                  session_lock_key: lock_key, dispatch_guard: -> { true })
+    expect(fenced).to include(outcome: 'safe_fallback', reason_code: 'attempt_fenced')
+    expect(ledger).to have_received(:cancel_before_dispatch!).with(account_id: context.account_id, attempt_id: 77)
+    expect(WebMock).not_to have_requested(:post, 'https://api.groq.com/openai/v1/chat/completions')
+
+    claim_active = true
+    allow(ledger).to receive(:mark_dispatching!) do |&blk|
+      ok = blk.call
+      claim_active = false
+      ok
+    end
+    post_auth = described_class.new(provider: router, tools: tools, budget: reply_budget, logger: Logger.new(logs), clock: real_clock)
+                               .call(context: context, message: 'Price?', turn_id: 't2', claim_token: 'c2',
+                                     session_lock_key: lock_key, dispatch_guard: -> { claim_active })
+    expect(post_auth).to include(outcome: 'safe_fallback', reason_code: 'attempt_fenced')
+    expect(ledger).to have_received(:settle!).with(hash_including(attempt_id: 77, usage: nil))
+    expect(WebMock).not_to have_requested(:post, 'https://api.groq.com/openai/v1/chat/completions')
+  end
 end

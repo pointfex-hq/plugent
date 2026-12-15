@@ -242,4 +242,22 @@ RSpec.describe Plugent::Assistant::SpendLedger do
     conn.execute("DROP OWNED BY #{role}") if conn.select_value("SELECT 1 FROM pg_roles WHERE rolname = '#{role}'")
     conn.execute("DROP ROLE IF EXISTS #{role}")
   end
+
+  it 'evaluates dispatch_guard inside mark_dispatching! under session advisory lock and fences superseded claims (F9)', :aggregate_failures do
+    ledger = described_class.new(redis: redis)
+    control = Plugent::Assistant::LlmControlStore.new.current
+    reservation = ledger.reserve!(account_id: shop_a.id, reserved_micro_bdt: 1_000, profile: profile,
+                                  turn_id: 'f9-turn-1', attempt_no: 1, claim_token: 'claim-a')
+    lock_key = Plugent::Assistant::PreviewSessionCoordinator.lock_key(account_id: shop_a.id, actor_id: 1, session_key: 's-1')
+    ok = ledger.mark_dispatching!(
+      account_id: shop_a.id, attempt_id: reservation.attempt_id, claim_token: 'claim-a',
+      expected_generation: control.generation, session_lock_key: lock_key
+    ) { false }
+
+    expect(ok).to be(false)
+    expect(Plugent::LlmAttemptLedger.find(reservation.attempt_id).state).to eq('reserved')
+    expect(ledger.cancel_before_dispatch!(account_id: shop_a.id, attempt_id: reservation.attempt_id)).to be(true)
+    expect(Plugent::LlmAttemptLedger.find(reservation.attempt_id).state).to eq('cancelled_before_dispatch')
+    expect(ledger.shop_daily_usage(shop_a.id)[:reserved_micro_bdt]).to eq(0)
+  end
 end
