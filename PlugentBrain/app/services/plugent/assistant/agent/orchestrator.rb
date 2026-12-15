@@ -83,7 +83,7 @@ class Plugent::Assistant::Agent::Orchestrator
       return fallback_response('turn_timeout', language, trace, context) unless remaining.positive?
 
       response = execute_model_round(messages, remaining, trace, context)
-      return finish_turn(terminal, response, trace, language, context) unless response.tool_calls?
+      return finish_turn(terminal, response, turn) unless response.tool_calls?
 
       messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
       halt_reason = dispatch_tool_calls(response.tool_calls, messages, context, trace, terminal.evidence)
@@ -104,7 +104,11 @@ class Plugent::Assistant::Agent::Orchestrator
     fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
   end
 
-  def finish_turn(terminal, response, trace, language, context)
+  def finish_turn(terminal, response, turn)
+    trace, language, context = turn.values_at(:trace, :language, :context)
+    response = Plugent::Assistant::Agent::EvidenceRecovery.apply(response, turn) do |calls, messages|
+      dispatch_tool_calls(calls, messages, context, trace, terminal.evidence)
+    end
     result = terminal.render(response, tool_calls: trace.tool_calls)
     return build_result(result.merge(observed: result[:observed] || terminal.evidence.observed_records), trace, context) if result
 

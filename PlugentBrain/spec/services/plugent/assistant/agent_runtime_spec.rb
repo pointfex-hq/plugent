@@ -471,4 +471,43 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     accepted = runtime.call(context: context, session_key: session_key, message: '2 Black XL total?', language: 'en')
     expect(accepted[:reply_text]).to include('3100.00', '120.00', '3220.00')
   end
+
+  it 'recovers a unique subtotal and material from fresh reads after premature responses' do
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'রাইস বক্স',
+                                     price_mode: 'fixed', price_bdt: 350, stock: 4, custom_fields: { 'material' => 'Paper' })
+    end
+    provider = scripted_provider(['CLARIFY: location', 'unverified cotton'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    quote = runtime.call(context: context, session_key: session_key, message: '২টা রাইস বক্স ডেলিভারিসহ কত? বাদাম আছে?')
+    expect(quote[:reply_text]).to include('700', 'অ্যালার্জি')
+    answer = runtime.call(context: context, session_key: session_key, message: 'ওটার কাপড় কী?')
+    expect(answer[:reply_text]).to include('Paper')
+    expect(provider.requests.length).to eq(2)
+  end
+
+  it 'does not infer an item or location from ambiguous requests' do
+    recovery = Plugent::Assistant::Agent::EvidenceRecovery
+    ['না XL Sylhet Dhaka e kal pabo?', 'ওটার কাপড় কী?', '২টা ডেলিভারিসহ কত?'].each do |message|
+      expect(recovery.new(message, nil).plan { raise 'unexpected tool' }).to be_nil
+    end
+  end
+
+  it 'rechecks the corrected size and fee before reporting delivery uncertainty' do
+    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Blue Shirt',
+                                     price_mode: 'fixed', price_bdt: 850, stock: 4)
+    end
+    provider = scripted_provider([item.id, :price, 'Which area?'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    runtime.call(context: context, session_key: session_key, message: 'Blue Shirt price?')
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'XL' }, stock: 3, price_bdt: 950)
+    end
+    result = runtime.call(context: context, session_key: session_key, message: 'na XL Sylhet e kal pabo?')
+    expect(result[:reply_text]).to include('950')
+    expect(result[:missing_topics]).to include('delivery_eta')
+  end
 end
