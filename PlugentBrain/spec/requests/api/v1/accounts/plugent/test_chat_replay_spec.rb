@@ -366,4 +366,28 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{id_b}") if id_b
     memory&.clear(account_id: shop.id, session_key: convo) if convo
   end
+
+  it 'captures deduplicated knowledge gaps across Bangla/Banglish, keeps dismissed closed, and logs safely (F1)', :aggregate_failures do
+    capture = Plugent::KnowledgeGapCapture
+    capture.record(account_id: shop.id, actor: owner, message: 'বাদামী রঙের দাম কত?', reason: 'agent_answer', missing_topics: [])
+    capture.record(account_id: shop.id, actor: owner, message: 'badam ache?', reason: 'clarify_policy')
+    expect(Plugent::ShopContext.with(account_id: shop.id, actor: owner) { Plugent::KnowledgeGap.where(account_id: shop.id).to_a }).to be_empty
+
+    capture.record(account_id: shop.id, actor: owner, message: '২টা রাইস বক্স? বাদাম আছে?', reason: 'agent_answer', missing_topics: ['allergens'])
+    gap = Plugent::ShopContext.with(account_id: shop.id, actor: owner) { Plugent::KnowledgeGap.find_by!(account_id: shop.id, topic: 'allergens') }
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { gap.update!(dismissed_at: Time.current) }
+    capture.record(account_id: shop.id, actor: owner, message: 'badam ache?', reason: 'agent_answer', missing_topics: ['allergens'])
+    expect(Plugent::ShopContext.with(account_id: shop.id, actor: owner) { gap.reload.dismissed_at }).to be_present
+
+    allow(Plugent::KnowledgeGap).to receive(:create_or_find_by!).and_raise(ActiveRecord::StatementInvalid, 'db down')
+    log_buf = StringIO.new
+    allow(Rails).to receive(:logger).and_return(Logger.new(log_buf))
+    expect do
+      capture.record(account_id: shop.id, actor: owner, message: 'SECRET-BUYER-TEXT warranty?', reason: 'agent_answer', missing_topics: ['warranty'])
+    end.not_to raise_error
+    expect(log_buf.string).to include('plugent_knowledge_gap_capture_failed', 'StatementInvalid')
+    expect(log_buf.string).not_to include('SECRET-BUYER-TEXT')
+  ensure
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { Plugent::KnowledgeGap.where(account_id: shop.id).delete_all }
+  end
 end

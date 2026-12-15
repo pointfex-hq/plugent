@@ -34,10 +34,13 @@ class Plugent::PreviewTurnJob < ApplicationJob
       photo: photo, conversation: conversation
     )
     final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)
-    accepted = complete_turn(store, turn_id, row, final_payload, proposal)
-    return unless accepted
+    return unless complete_turn(store, turn_id, row, final_payload, proposal)
+    return if final_payload[:outcome] == 'suppressed'
 
-    Plugent::KnowledgeGapCapture.record(account_id: account_id, actor: actor, message: row[:text], reason: final_payload[:reason_code])
+    Plugent::KnowledgeGapCapture.record(
+      account_id: account_id, actor: actor, message: row[:text],
+      reason: final_payload[:reason_code], missing_topics: final_payload[:missing_topics]
+    )
   end
 
   def complete_turn(store, turn_id, row, payload, proposal)
@@ -100,6 +103,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
 
   def format_agent_payload(result)
     deps = Array(result[:evidence_dependencies])
+    topics = Array(result[:missing_topics])
     {
       outcome: result.fetch(:outcome),
       reason_code: result.fetch(:reason_code),
@@ -107,6 +111,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
       reply_text: result[:reply_text],
       sources: Array(result[:sources]),
       evidence_dependencies: (deps if deps.any?),
+      missing_topics: (topics if topics.any?),
       handoff: result[:handoff],
       cards: [],
       trace: Plugent::Assistant::PreviewDiagnostics.trace(result[:trace])

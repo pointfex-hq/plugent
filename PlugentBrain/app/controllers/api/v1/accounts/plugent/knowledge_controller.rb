@@ -23,15 +23,31 @@ class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Pluge
   end
 
   def gaps
-    rows = with_shop { |account| ::Plugent::KnowledgeGap.open.where(account_id: account.id).order(:id).to_a }
-    render json: { data: rows.as_json(only: %i[id topic created_at]) }
+    include_dismissed = params[:include_dismissed] == 'true'
+    rows = with_shop do |account|
+      scope = ::Plugent::KnowledgeGap.where(account_id: account.id)
+      scope = scope.open unless include_dismissed
+      scope.order(:id).to_a
+    end
+    fields = include_dismissed ? %i[id topic dismissed_at created_at] : %i[id topic created_at]
+    render json: { data: rows.as_json(only: fields) }
   end
 
   def dismiss_gap
     with_shop(write: true) do |account|
-      ::Plugent::KnowledgeGap.where(account_id: account.id).find(params[:id]).update!(dismissed_at: Time.current)
+      gap = ::Plugent::KnowledgeGap.find_by(id: params[:id], account_id: account.id) || missing_resource!
+      gap.update!(dismissed_at: Time.current)
     end
     head :no_content
+  end
+
+  def reopen_gap
+    row = with_shop(write: true) do |account|
+      gap = ::Plugent::KnowledgeGap.find_by(id: params[:id], account_id: account.id) || missing_resource!
+      gap.update!(dismissed_at: nil)
+      gap
+    end
+    render json: { data: row.as_json(only: %i[id topic dismissed_at created_at]) }
   end
 
   def suggestions

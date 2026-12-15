@@ -260,4 +260,52 @@ describe('knowledge intake', () => {
       expires_at: null,
     });
   });
+
+  it('loads dismissed knowledge gaps and reopens one when requested by owner (F1)', async () => {
+    getWorkspace.mockResolvedValue({
+      data: {
+        data: [
+          { id: 1, topic: 'warranty', dismissed_at: null },
+          { id: 2, topic: 'allergens', dismissed_at: '2026-12-15T10:00:00Z' },
+        ],
+      },
+    });
+    createWorkspaceRecord.mockResolvedValue({
+      data: { data: { id: 2, topic: 'allergens', dismissed_at: null } },
+    });
+
+    const wrapper = shallowMount(KnowledgeIntake, { props: { accountId: 1 } });
+    try {
+      const loadBtn = wrapper
+        .findAllComponents({ name: 'Button' })
+        .find(b => b.props('label') === 'PLUGENT_SETUP.knowledgeGaps');
+      await loadBtn.trigger('click');
+      await flushPromises();
+
+      expect(getWorkspace).toHaveBeenCalledWith(1, 'knowledge/gaps', {
+        params: { include_dismissed: true },
+      });
+      const reopenBtn = wrapper
+        .findAllComponents({ name: 'Button' })
+        .find(b => b.props('label') === 'PLUGENT_SETUP.reopenGap');
+      expect(reopenBtn).toBeDefined();
+      await reopenBtn.trigger('click');
+      await flushPromises();
+
+      expect(createWorkspaceRecord).toHaveBeenCalledWith(
+        1,
+        'knowledge/gaps/2/reopen',
+        {}
+      );
+      expect(
+        wrapper
+          .findAllComponents({ name: 'Button' })
+          .find(b => b.props('label') === 'PLUGENT_SETUP.reopenGap')
+      ).toBeUndefined();
+    } finally {
+      wrapper.unmount();
+      getWorkspace.mockReset();
+      createWorkspaceRecord.mockReset();
+    }
+  });
 });

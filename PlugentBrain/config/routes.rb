@@ -66,6 +66,7 @@ Rails.application.routes.draw do
             get 'templates', to: 'setup#templates'
             resource :settings, only: [:show, :update], controller: 'settings'
             get 'knowledge/gaps', to: 'knowledge#gaps'
+            post 'knowledge/gaps/:id/reopen', to: 'knowledge#reopen_gap'
             delete 'knowledge/gaps/:id', to: 'knowledge#dismiss_gap'
             post 'knowledge/suggestions', to: 'knowledge#suggestions'
             resources :knowledge, only: [:index, :create, :update], controller: 'knowledge'
