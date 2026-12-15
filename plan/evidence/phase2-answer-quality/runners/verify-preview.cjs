@@ -1,6 +1,6 @@
 const { readFile } = require('node:fs/promises');
 const { basename, dirname, extname, resolve } = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const { performance } = require('node:perf_hooks');
 
@@ -155,9 +155,15 @@ async function measureHost(owners) {
     const second = await turn(owner, 'What is the price of this item again?', undefined, first.preview_session_id);
     for (const result of [first, second]) {
       const values = [...(result.reply_text ?? '').matchAll(/৳\s*([\d,]+(?:\.\d{1,2})?)/g)];
-      if (result.outcome !== 'answer' || !values.some(match => Number(match[1].replaceAll(',', '')) === Number(fixture.expectedPrice))) {
+      if (result.outcome !== 'answer' || !values.length || !values.every(match => Number(match[1].replaceAll(',', '')) === Number(fixture.expectedPrice))) {
         throw new Error('Incorrect scoped price for conversation ' + (index + 1));
       }
+    }
+    if (process.env.PLUGENT_HOST_TELEMETRY === '1') {
+      [first, second].forEach((row, round) => console.log(JSON.stringify({
+        turn: createHash('sha256').update(row.turn_id).digest('hex'),
+        conversation: index + 1, round: round + 1, elapsedMs: row.elapsedMs,
+      })));
     }
     return [first.elapsedMs, second.elapsedMs];
   }));

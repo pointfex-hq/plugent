@@ -352,5 +352,36 @@ RSpec.describe Plugent::PreviewTurnJob do
       redis&.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{tid}") if shop && owner && tid
       redis&.del("plugent:reply:rate:#{shop.id}:#{Digest::SHA256.hexdigest("preview-owner:#{owner.id}")}") if shop && owner
     end
+
+    it 'passes structured missing_topics from accepted answers to KnowledgeGapCapture without exposing them publicly (F1)', :aggregate_failures do
+      redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
+      shop = FactoryBot.create(:account, name: 'F1 Gap Shop')
+      owner = FactoryBot.create(:user, account: shop, role: :administrator)
+      job_store = Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id, redis: redis)
+      stub_clarify_item_runtime(shop, owner, job_store)
+      policy = instance_double(Plugent::Assistant::PreviewPolicy, revision: 0, eligible?: true, photo_enabled?: false)
+      allow(policy).to receive(:present) { |payload, **| payload }
+      allow(Plugent::Assistant::PreviewPolicy).to receive(:load).with(account_id: shop.id, actor: owner).and_return(policy)
+
+      partial = { outcome: 'answer', reason_code: 'agent_answer', language: 'bn',
+                  reply_text: 'ডেলিভারি ছাড়া ৳700.00।', missing_topics: ['allergens'], sources: [],
+                  memory_proposal: { expected_version: 0, user_message: 'u', assistant_message: 'a', state: { 'policy_revision' => 0 } } }
+      allow(Plugent::Assistant::AgentRuntime).to receive(:new).and_return(instance_double(Plugent::Assistant::AgentRuntime, call: partial))
+      allow(Plugent::KnowledgeGapCapture).to receive(:record)
+
+      t1 = SecureRandom.uuid
+      job_store.create(request_id: t1, preview_session_id: nil, text: '২টা রাইস বক্স? বাদাম আছে?', policy_revision: 0)
+      described_class.new.perform(shop.id, owner.id, t1)
+      expect(job_store.show(t1)).not_to have_key(:missing_topics)
+      expect(Plugent::KnowledgeGapCapture).to have_received(:record).with(
+        account_id: shop.id, actor: owner, message: '২টা রাইস বক্স? বাদাম আছে?',
+        reason: 'agent_answer', missing_topics: ['allergens']
+      )
+    ensure
+      if shop && owner
+        redis&.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{t1}")
+        redis&.del("plugent:reply:rate:#{shop.id}:#{Digest::SHA256.hexdigest("preview-owner:#{owner.id}")}")
+      end
+    end
   end
 end

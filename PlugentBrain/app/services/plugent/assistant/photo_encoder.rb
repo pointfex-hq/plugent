@@ -8,7 +8,7 @@ class Plugent::Assistant::PhotoEncoder
   class Unavailable < StandardError; end
 
   def self.configured?
-    ENV['PLUGENT_PHOTO_ENCODER_URL'].present?
+    !Plugent::Assistant::PreviewPolicy.photo_matching_disabled? && ENV['PLUGENT_PHOTO_ENCODER_URL'].present?
   end
 
   def call(bytes)

@@ -460,4 +460,56 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     result = render_raw("GROUNDED: #{claim['ref']}")
     expect(result[:evidence_dependencies]).to eq([{ 'kind' => 'delivery_policy_absent', 'item_ids' => [9] }])
   end
+
+  def render_with_question(question:, language_code:, tool:, payload:, grounded:)
+    turn_plan = described_class.new(
+      context: context, language: language_code, limits: limits, tone: 'friendly',
+      messages: [Plugent::Assistant::ProviderContract.system_message('test'),
+                 Plugent::Assistant::ProviderContract.user_message(question)]
+    )
+    claims = turn_plan.evidence.attach(tool, payload, account_id: 17, byte_limit: 4096).fetch(:claims)
+    response = Plugent::Assistant::ProviderContract::Response.new(
+      content: grounded.call(claims), tool_calls: [], finish_reason: 'stop', usage: {},
+      provider: 'groq', model: 'm', model_version: 'm', telemetry: {}
+    )
+    turn_plan.render(response, tool_calls: 1)
+  end
+
+  it 'appends explicit allergen uncertainty on Food C without false-matching brown colour (F1)', :aggregate_failures do
+    food_quote = { ok: true, data: { subtotal_bdt: '700.00', delivery_fee_bdt: nil, total_bdt: nil, needs_location: false },
+                   sources: [{ id: 9, revision: 4, kind: 'catalogue_item', fields_used: %w[name price_bdt stock] }] }
+    food_res = render_with_question(
+      question: '২টা রাইস বক্স ডেলিভারিসহ কত? বাদাম আছে?', language_code: 'bn', tool: 'calculate_quote',
+      payload: food_quote, grounded: ->(c) { "GROUNDED: #{c.sole['ref']}" }
+    )
+    expect(food_res[:reply_text]).to include('700.00', 'নিশ্চিত করতে পারছি না')
+    expect(food_res[:reply_text]).not_to include('বাদাম নেই', 'allergy-free')
+    expect(food_res[:missing_topics]).to eq(['allergens'])
+
+    brown_quote = { ok: true, data: { subtotal_bdt: '800.00', delivery_fee_bdt: nil, total_bdt: nil, needs_location: false },
+                    sources: [{ id: 9, revision: 4, kind: 'catalogue_item', fields_used: %w[name price_bdt stock] }] }
+    brown_res = render_with_question(
+      question: 'বাদামী রঙের দাম কত?', language_code: 'bn', tool: 'calculate_quote', payload: brown_quote,
+      grounded: ->(c) { "GROUNDED: #{c.sole['ref']}" }
+    )
+    expect(brown_res[:missing_topics]).to be_nil
+    expect(brown_res[:reply_text]).not_to include('অ্যালার্জি')
+  end
+
+  it 'appends explicit warranty uncertainty on Electronics B unless verified warranty exists (F1)', :aggregate_failures do
+    q = 'Under ৳2,000, available headset with warranty?'
+    eb_res = render_with_question(
+      question: q, language_code: 'en', tool: 'get_product_details', payload: details,
+      grounded: ->(c) { "GROUNDED: #{c.find { |x| x['kind'] == 'price' && !x['item_id'] }['ref']}" }
+    )
+    expect(eb_res[:missing_topics]).to eq(['warranty'])
+    expect(eb_res[:reply_text]).to include('৳80.00', 'Warranty terms')
+
+    item[:custom_fields]['warranty_months'] = 12
+    w_res = render_with_question(
+      question: q, language_code: 'en', tool: 'get_product_details', payload: details,
+      grounded: ->(c) { "GROUNDED: #{c.select { |x| x['kind'].in?(%w[price warranty_months]) && !x['item_id'] }.pluck('ref').join(', ')}" }
+    )
+    expect(w_res[:missing_topics]).to be_nil
+  end
 end

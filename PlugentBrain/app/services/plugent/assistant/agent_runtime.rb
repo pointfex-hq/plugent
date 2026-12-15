@@ -52,6 +52,7 @@ class Plugent::Assistant::AgentRuntime
       reply_text: Plugent::Assistant::Agent::SafetyPolicy.fallback_reply(language),
       sources: [],
       evidence_dependencies: nil,
+      missing_topics: nil,
       handoff: nil,
       observed: nil
     )

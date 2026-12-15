@@ -34,10 +34,13 @@ class Plugent::PreviewTurnJob < ApplicationJob
       photo: photo, conversation: conversation
     )
     final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)
-    accepted = complete_turn(store, turn_id, row, final_payload, proposal)
-    return unless accepted
+    return unless complete_turn(store, turn_id, row, final_payload, proposal)
+    return if final_payload[:outcome] == 'suppressed'
 
-    Plugent::KnowledgeGapCapture.record(account_id: account_id, actor: actor, message: row[:text], reason: final_payload[:reason_code])
+    Plugent::KnowledgeGapCapture.record(
+      account_id: account_id, actor: actor, message: row[:text],
+      reason: final_payload[:reason_code], missing_topics: final_payload[:missing_topics]
+    )
   end
 
   def complete_turn(store, turn_id, row, payload, proposal)
@@ -76,7 +79,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
 
     budget = Plugent::Assistant::ReplyBudget.new
     rate_limit = budget.rate(account_id, "preview-owner:#{actor.id}")
-    return [rate_limited_payload(rate_limit, row.fetch(:text)), nil] if rate_limit
+    return capped_turn(account_id, conversation, row, rate_limit) if rate_limit
 
     context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
     call_args = {
@@ -85,6 +88,22 @@ class Plugent::PreviewTurnJob < ApplicationJob
     }
     result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(**call_args, **dispatch_options(account_id, actor.id, row))
     [format_agent_payload(result), result[:memory_proposal]]
+  end
+
+  # Only local handoffs can bypass an exhausted preview allowance. Storage failures stay closed.
+  def capped_turn(account_id, conversation, row, reason)
+    text = row.fetch(:text)
+    fallback = [rate_limited_payload(reason, text), nil]
+    return fallback unless reason == 'customer_rate_limited'
+
+    revision = row[:policy_revision]
+    memory = Plugent::Assistant::ConversationMemory
+    snapshot = memory.new.read_snapshot(account_id: account_id, session_key: conversation, policy_revision: revision)
+    language = Plugent::Assistant::Agent::SessionContext.resolve_language(text, nil, snapshot[:state])
+    result = Plugent::Assistant::Agent::SafetyPolicy.check(message: text, language: language, limits: Plugent::Assistant::Agent::Limits.from_env)
+    return fallback unless result&.fetch(:outcome) == 'would_handoff'
+
+    [format_agent_payload(result), memory.handoff_proposal(snapshot, revision)]
   end
 
   def dispatch_options(account_id, actor_id, row)
@@ -100,6 +119,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
 
   def format_agent_payload(result)
     deps = Array(result[:evidence_dependencies])
+    topics = Array(result[:missing_topics])
     {
       outcome: result.fetch(:outcome),
       reason_code: result.fetch(:reason_code),
@@ -107,6 +127,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
       reply_text: result[:reply_text],
       sources: Array(result[:sources]),
       evidence_dependencies: (deps if deps.any?),
+      missing_topics: (topics if topics.any?),
       handoff: result[:handoff],
       cards: [],
       trace: Plugent::Assistant::PreviewDiagnostics.trace(result[:trace])

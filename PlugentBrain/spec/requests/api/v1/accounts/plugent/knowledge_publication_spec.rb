@@ -217,4 +217,32 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
     expect(response).to have_http_status(:not_found)
     expect(Plugent::KnowledgeEntry.find(saved.fetch('id'))).to be_active
   end
+
+  it 'keeps dismissed knowledge gaps closed until explicit owner reopening and rejects staff/foreign access (F1)', :aggregate_failures do
+    gaps_path = "/api/v1/accounts/#{shop.id}/plugent/knowledge/gaps"
+    gap = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::KnowledgeGap.create!(account_id: shop.id, topic: 'allergens')
+    end
+    delete "#{gaps_path}/#{gap.id}", headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:no_content)
+
+    get gaps_path, headers: owner.create_new_auth_token, as: :json
+    expect(response.parsed_body.fetch('data')).to be_empty
+
+    get gaps_path, params: { include_dismissed: 'true' }, headers: owner.create_new_auth_token, as: :json
+    expect(response.parsed_body.fetch('data')).to contain_exactly(hash_including('id' => gap.id, 'topic' => 'allergens'))
+
+    post "#{gaps_path}/#{gap.id}/reopen", headers: staff.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:forbidden)
+    post "/api/v1/accounts/#{other_shop.id}/plugent/knowledge/gaps/#{gap.id}/reopen",
+         headers: other_owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:not_found)
+
+    post "#{gaps_path}/#{gap.id}/reopen", headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.dig('data', 'dismissed_at')).to be_nil
+
+    get gaps_path, headers: owner.create_new_auth_token, as: :json
+    expect(response.parsed_body.fetch('data')).to contain_exactly(hash_including('id' => gap.id, 'topic' => 'allergens'))
+  end
 end

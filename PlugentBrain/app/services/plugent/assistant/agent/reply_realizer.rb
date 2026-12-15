@@ -21,8 +21,50 @@ module Plugent::Assistant::Agent::ReplyRealizer
     'banglish' => 'Delivery date ekhono nishchit noy.',
     'bn' => 'ডেলিভারির তারিখ এখনো নিশ্চিত নয়।'
   }.freeze
+  MISSING_UNCERTAINTIES = {
+    'allergens' => {
+      'en' => 'I can’t confirm allergen or ingredient details; please confirm with the shop.',
+      'banglish' => 'Allergen ba upadaner tothyo confirm korte parchi na; dokan-er sathe jachai korun.',
+      'bn' => 'অ্যালার্জি বা উপাদানের তথ্য নিশ্চিত করতে পারছি না। দয়া করে দোকানের সাথে যাচাই করুন।'
+    }.freeze,
+    'warranty' => {
+      'en' => 'Warranty terms aren’t confirmed by the shop.',
+      'banglish' => 'Warranty-r shorto dokan theke confirm kora hoyni.',
+      'bn' => 'ওয়ারেন্টির শর্তাবলি দোকান থেকে নিশ্চিত করা হয়নি।'
+    }.freeze,
+    'return_policy' => {
+      'en' => 'Return policy details aren’t confirmed by the shop.',
+      'banglish' => 'Return policy-r tothyo dokan theke confirm kora hoyni.',
+      'bn' => 'রিটার্ন নীতির তথ্য দোকান থেকে নিশ্চিত করা হয়নি।'
+    }.freeze
+  }.freeze
 
   module_function
+
+  def missing_topics_for(question:, facts:, include_delivery_eta: false)
+    asked = Plugent::KnowledgeGapCapture.detect_topics(question)
+    missing = asked.reject { |topic| topic_covered?(topic, facts) }
+    missing << 'delivery_eta' if include_delivery_eta && missing.exclude?('delivery_eta')
+    missing
+  end
+
+  def append_missing_uncertainties(reply, missing_topics, language)
+    extras = Array(missing_topics).filter_map { |topic| MISSING_UNCERTAINTIES.dig(topic, language) || MISSING_UNCERTAINTIES.dig(topic, 'bn') }
+    return reply if extras.empty?
+
+    ([reply] + extras).join(' ')
+  end
+
+  def topic_covered?(topic, facts)
+    return true if topic == 'warranty' && Array(facts).any? { |fact| fact.claim['kind'] == 'warranty_months' }
+
+    pattern = Plugent::KnowledgeGapCapture::TOPICS[topic]
+    return false unless pattern
+
+    Array(facts).any? { |fact| fact.claim['kind'] == 'policy' && pattern.match?(fact.text) }
+  end
+
+  private_class_method :topic_covered?
 
   def objection(question, language, tone:)
     return unless OBJECTION.match?(question)

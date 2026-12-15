@@ -6,7 +6,8 @@ class Plugent::Assistant::PreviewTurns
   UUID = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
   QUEUE_LIMIT = 60.seconds
   PRIVATE_FIELDS = %i[
-    text photo minimum_ttl claim_token digest session_key policy_revision expected_generation evidence_dependencies memory_commit_id
+    text photo minimum_ttl claim_token digest session_key policy_revision expected_generation
+    evidence_dependencies memory_commit_id missing_topics
   ].freeze
   Coordinator = Plugent::Assistant::PreviewSessionCoordinator
   Scripts = Plugent::Assistant::PreviewTurnScripts
@@ -74,7 +75,10 @@ class Plugent::Assistant::PreviewTurns
     argv << (result[:outcome] == 'would_handoff' ? result.fetch(:reason_code) : '') << Plugent::Assistant::ConversationState::CONTEXT_TTL
     argv << row[:claim_token].to_s << commit_id
     outcome = @redis.eval(Scripts::COMPLETE_AND_COMMIT, keys: memory_commit_keys(id, row, memory, session_key), argv: argv)
-    return complete(id, row, Plugent::Assistant::PreviewPolicy.stale_context(result)) if outcome == 'stale_context'
+    if outcome == 'stale_context'
+      complete(id, row, Plugent::Assistant::PreviewPolicy.stale_context(result))
+      return false
+    end
 
     outcome == 'committed'
   end

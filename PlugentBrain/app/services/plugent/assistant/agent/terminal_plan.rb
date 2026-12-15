@@ -119,10 +119,12 @@ class Plugent::Assistant::Agent::TerminalPlan
   def summary(plan)
     return unless plan.key?('refs')
 
-    render_grounded(plan) { |facts| Plugent::Assistant::Agent::ReplyRealizer.delivery_summary(facts, @language, tone: @tone) }
+    render_grounded(plan, include_delivery_eta: true) do |facts|
+      Plugent::Assistant::Agent::ReplyRealizer.delivery_summary(facts, @language, tone: @tone)
+    end
   end
 
-  def render_grounded(plan)
+  def render_grounded(plan, include_delivery_eta: false)
     return unless plan.size == 2
 
     facts = resolve_grounded_facts(plan)
@@ -132,14 +134,18 @@ class Plugent::Assistant::Agent::TerminalPlan
     return if sources.count { |s| s[:kind] == 'catalogue_item' } > MAX_GROUNDED_ITEMS
 
     reply = yield facts
-    grounded_payload(reply, sources, facts) if reply
+    grounded_payload(reply, sources, facts, include_delivery_eta: include_delivery_eta) if reply
   end
 
-  def grounded_payload(reply, sources, facts)
+  def grounded_payload(reply, sources, facts, include_delivery_eta: false)
+    realizer = Plugent::Assistant::Agent::ReplyRealizer
+    missing = realizer.missing_topics_for(question: @question, facts: facts, include_delivery_eta: include_delivery_eta)
+    full_reply = realizer.append_missing_uncertainties(reply, missing, @language)
     deps = evidence.evidence_dependencies_for(facts)
     extra = { sources: sources, observed: evidence.observed_for(facts) }
     extra[:evidence_dependencies] = deps if deps.any?
-    payload('answer', 'agent_answer', reply).merge(extra)
+    extra[:missing_topics] = missing if missing.any?
+    payload('answer', 'agent_answer', full_reply).merge(extra)
   end
 
   def refused_recommendation?(facts)

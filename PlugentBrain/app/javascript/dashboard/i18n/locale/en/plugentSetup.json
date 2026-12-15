@@ -121,6 +121,8 @@
     "back": "Previous step",
     "knowledgeGaps": "Review unanswered topics",
     "dismissGap": "Dismiss",
+    "reopenGap": "Reopen",
+    "dismissedGaps": "Dismissed topics",
     "gapTopics": {
       "warranty": "Warranty",
       "allergens": "Allergens",

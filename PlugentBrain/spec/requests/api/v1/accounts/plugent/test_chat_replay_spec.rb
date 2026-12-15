@@ -76,6 +76,48 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     store.cancel(replacement_id) if replacement_id
   end
 
+  context 'when preview rate is exhausted' do
+    def exhaust_preview_rate
+      budget = Plugent::Assistant::ReplyBudget.new
+      Plugent::Assistant::ReplyBudget::PREVIEW_TURNS_PER_MINUTE.times do
+        expect(budget.rate(shop.id, "preview-owner:#{owner.id}")).to be_nil
+      end
+      expect(Plugent::Assistant::AgentRuntime).not_to receive(:new)
+    end
+
+    def capped_turn(text, session = nil)
+      body = { request_id: session ? SecureRandom.uuid : id, text: text, preview_session_id: session }.compact
+      perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+        post path, params: body, headers: owner.create_new_auth_token, as: :json
+      end
+      expect(response).to have_http_status(:accepted)
+      store.show(body[:request_id])
+    end
+
+    it 'commits a local complaint handoff once and preserves waiting until resume', :aggregate_failures do
+      exhaust_preview_rate
+      first = capped_turn('SMK-1750 er dam koto? ager order ta chera ashche!')
+      expect(first).to include(outcome: 'would_handoff', reason_code: 'human_needed')
+      expect(poll.fetch('reply_text')).not_to include('1750')
+      session = first.fetch(:preview_session_id)
+      expect(capped_turn('Order arrived damaged', session)).to include(reason_code: 'waiting_for_human')
+      post "#{base}/test_chat/resume", params: { preview_session_id: session, handoff_turn_id: id },
+                                       headers: owner.create_new_auth_token, as: :json
+      expect(response).to have_http_status(:no_content)
+      expect(capped_turn('Price?', session)).to include(reason_code: 'customer_rate_limited', handoff: nil)
+    end
+
+    it 'keeps routine payment questions capped' do
+      exhaust_preview_rate
+      expect(capped_turn('Can I pay by card?')).to include(outcome: 'safe_fallback', reason_code: 'customer_rate_limited', handoff: nil)
+    end
+
+    it 'routes an explicit request for a human without model work' do
+      exhaust_preview_rate
+      expect(capped_turn('I want to talk to a human')).to include(outcome: 'would_handoff', reason_code: 'human_requested')
+    end
+  end
+
   it 'suppresses replies after a complaint until the owner resumes the current handoff', :aggregate_failures do
     perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
       post path, params: { request_id: id, text: 'Price? Ager order ta chera ashche.' }, headers: owner.create_new_auth_token, as: :json
@@ -185,6 +227,45 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     post path, params: params, headers: owner.create_new_auth_token, as: :json
     expect(response).to have_http_status(:forbidden)
     expect(response.body).not_to include('old-answer')
+  end
+
+  context 'with text-only acceptance enabled' do
+    around { |example| ClimateControl.modify(PLUGENT_PHOTO_MATCHING_DISABLED: 'true') { example.run } }
+
+    before { allow(Plugent::Assistant::PhotoEncoder).to receive(:configured?).and_return(true) }
+
+    def image_upload
+      Rack::Test::UploadedFile.new(Rails.root.join('spec/assets/sample.png').to_s, 'image/png')
+    end
+
+    it 'rejects preview photos before and after setup but still queues text', :aggregate_failures do
+      post path, params: params.merge(photo: image_upload), headers: owner.create_new_auth_token
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.body).to include('photo_encoder_unavailable')
+      update_settings(0, assistant_enabled: true)
+      post path, params: params.merge(photo: image_upload), headers: owner.create_new_auth_token
+      expect(response).to have_http_status(:service_unavailable)
+      expect(replay.fetch('status')).to eq('queued')
+    end
+
+    it 'suppresses cached suggestions on poll and replay', :aggregate_failures do
+      store.create(request_id: id, text: params[:text], preview_session_id: nil, policy_revision: 0)
+      complete_turn(cards: [{ id: 1 }])
+      expect(poll).to include('cards' => [], 'reply_text' => nil)
+      expect(replay).to include('cards' => [], 'reply_text' => nil)
+    end
+
+    it 'keeps catalogue uploads and deletion available without indexing', :aggregate_failures do
+      item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+        Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Shirt', status: 'visible', price_mode: 'fixed', price_bdt: 100)
+      end
+      media = "#{base}/catalogue/#{item.id}/media"
+      post media, params: { file: image_upload }, headers: owner.create_new_auth_token
+      expect(response).to have_http_status(:created)
+      expect(enqueued_jobs.pluck(:job)).not_to include(Plugent::IndexCataloguePhotoJob)
+      delete "#{media}/#{response.parsed_body.dig('data', 'id')}", headers: owner.create_new_auth_token
+      expect(response).to have_http_status(:no_content)
+    end
   end
 
   it 'refreshes a hidden photo match on both replay and poll' do
@@ -365,5 +446,29 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
   ensure
     redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{id_b}") if id_b
     memory&.clear(account_id: shop.id, session_key: convo) if convo
+  end
+
+  it 'captures deduplicated knowledge gaps across Bangla/Banglish, keeps dismissed closed, and logs safely (F1)', :aggregate_failures do
+    capture = Plugent::KnowledgeGapCapture
+    capture.record(account_id: shop.id, actor: owner, message: 'বাদামী রঙের দাম কত?', reason: 'agent_answer', missing_topics: [])
+    capture.record(account_id: shop.id, actor: owner, message: 'badam ache?', reason: 'clarify_policy')
+    expect(Plugent::ShopContext.with(account_id: shop.id, actor: owner) { Plugent::KnowledgeGap.where(account_id: shop.id).to_a }).to be_empty
+
+    capture.record(account_id: shop.id, actor: owner, message: '২টা রাইস বক্স? বাদাম আছে?', reason: 'agent_answer', missing_topics: ['allergens'])
+    gap = Plugent::ShopContext.with(account_id: shop.id, actor: owner) { Plugent::KnowledgeGap.find_by!(account_id: shop.id, topic: 'allergens') }
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { gap.update!(dismissed_at: Time.current) }
+    capture.record(account_id: shop.id, actor: owner, message: 'badam ache?', reason: 'agent_answer', missing_topics: ['allergens'])
+    expect(Plugent::ShopContext.with(account_id: shop.id, actor: owner) { gap.reload.dismissed_at }).to be_present
+
+    allow(Plugent::KnowledgeGap).to receive(:create_or_find_by!).and_raise(ActiveRecord::StatementInvalid, 'db down')
+    log_buf = StringIO.new
+    allow(Rails).to receive(:logger).and_return(Logger.new(log_buf))
+    expect do
+      capture.record(account_id: shop.id, actor: owner, message: 'SECRET-BUYER-TEXT warranty?', reason: 'agent_answer', missing_topics: ['warranty'])
+    end.not_to raise_error
+    expect(log_buf.string).to include('plugent_knowledge_gap_capture_failed', 'StatementInvalid')
+    expect(log_buf.string).not_to include('SECRET-BUYER-TEXT')
+  ensure
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { Plugent::KnowledgeGap.where(account_id: shop.id).delete_all }
   end
 end

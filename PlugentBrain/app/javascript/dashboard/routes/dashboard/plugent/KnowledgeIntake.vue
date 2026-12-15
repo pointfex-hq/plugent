@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
   createWorkspaceRecord,
   deleteWorkspaceRecord,
@@ -63,11 +63,18 @@ function gapLabel(topic) {
   }[topic];
 }
 
+const openGaps = computed(() => gaps.value.filter(gap => !gap.dismissed_at));
+const dismissedGaps = computed(() =>
+  gaps.value.filter(gap => gap.dismissed_at)
+);
+
 async function loadGaps() {
   const account = props.accountId;
   gapError.value = '';
   try {
-    const { data } = await getWorkspace(account, 'knowledge/gaps');
+    const { data } = await getWorkspace(account, 'knowledge/gaps', {
+      params: { include_dismissed: true },
+    });
     if (props.accountId === account) gaps.value = data.data;
   } catch {
     if (props.accountId === account)
@@ -79,8 +86,29 @@ async function dismissGap(id) {
   const account = props.accountId;
   try {
     await deleteWorkspaceRecord(account, `knowledge/gaps/${id}`);
+    if (props.accountId === account) {
+      const dismissedAt = new Date().toISOString();
+      gaps.value = gaps.value.map(gap =>
+        gap.id === id ? { ...gap, dismissed_at: dismissedAt } : gap
+      );
+    }
+  } catch {
     if (props.accountId === account)
-      gaps.value = gaps.value.filter(gap => gap.id !== id);
+      gapError.value = t('PLUGENT_SETUP.requestFailed');
+  }
+}
+
+async function reopenGap(id) {
+  const account = props.accountId;
+  try {
+    const { data } = await createWorkspaceRecord(
+      account,
+      `knowledge/gaps/${id}/reopen`,
+      {}
+    );
+    if (props.accountId === account) {
+      gaps.value = gaps.value.map(gap => (gap.id === id ? data.data : gap));
+    }
   } catch {
     if (props.accountId === account)
       gapError.value = t('PLUGENT_SETUP.requestFailed');
@@ -425,9 +453,9 @@ function saveReviewed(row) {
       @click="loadGaps"
     />
     <p v-if="gapError" role="alert">{{ gapError }}</p>
-    <ul v-if="gaps.length">
+    <ul v-if="openGaps.length">
       <li
-        v-for="gap in gaps"
+        v-for="gap in openGaps"
         :key="gap.id"
         class="flex items-center justify-between gap-2"
       >
@@ -440,5 +468,25 @@ function saveReviewed(row) {
         />
       </li>
     </ul>
+    <div v-if="dismissedGaps.length" class="space-y-1">
+      <p class="text-xs font-medium text-n-slate-11">
+        {{ t('PLUGENT_SETUP.dismissedGaps') }}
+      </p>
+      <ul>
+        <li
+          v-for="gap in dismissedGaps"
+          :key="gap.id"
+          class="flex items-center justify-between gap-2"
+        >
+          <span>{{ gapLabel(gap.topic) }}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            :label="t('PLUGENT_SETUP.reopenGap')"
+            @click="reopenGap(gap.id)"
+          />
+        </li>
+      </ul>
+    </div>
   </section>
 </template>
