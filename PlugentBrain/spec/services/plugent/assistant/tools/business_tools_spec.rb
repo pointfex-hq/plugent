@@ -660,4 +660,24 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
       expect(enriched.fetch(:claims, []).select { |claim| claim['item_id'] }).to be_empty
     end
   end
+
+  it 'attaches server-controlled internal_meta on calculate_quote and strips it in ToolProjection (F3)', :aggregate_failures do
+    item = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a) do
+      Plugent::CatalogueItem.find_by!(account_id: shop_a.id, sku: 'PNJ-BLK-01')
+    end
+    variant = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a) do
+      Plugent::CatalogueVariant.find_by!(account_id: shop_a.id, catalogue_item_id: item.id)
+    end
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      quote = run_tool('calculate_quote', { 'lines' => [{ 'item_id' => item.id, 'variant_id' => variant.id, 'quantity' => 1 }] }, context)
+      expect(quote.dig(:internal_meta, :items)).to contain_exactly(id: item.id, revision: item.revision, name: item.name, sku: 'PNJ-BLK-01')
+      expect(quote.dig(:internal_meta, :variants)).to contain_exactly(
+        id: variant.id, revision: variant.revision, item_id: item.id, options: Plugent::CatalogueFields.public_variant_options(variant.options)
+      )
+      projected = Plugent::Assistant::Agent::ToolProjection.for_provider('calculate_quote', quote)
+      expect(projected).not_to have_key(:internal_meta)
+      expect(projected).not_to have_key('internal_meta')
+    end
+  end
 end

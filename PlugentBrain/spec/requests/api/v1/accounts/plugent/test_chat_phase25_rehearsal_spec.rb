@@ -231,6 +231,11 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
         expect(turn).to include('outcome' => 'answer', 'reply_text' => include('1670.00', 'confirm korte parchi na'))
         expect(turn.dig('trace', 'tool_calls')).to eq(1)
         expect(turn.dig('trace', 'rounds')).to eq(2)
+        sid = Rails.application.message_verifier('plugent_test_chat').verify(turn.fetch('preview_session_id')).last
+        saved_state = Plugent::Assistant::ConversationMemory.new(redis: redis).read_snapshot(
+          account_id: shop.id, session_key: "preview:#{sid}"
+        )[:state]
+        expect(saved_state.dig('selected_variant', 'id')).to eq(variant.id)
 
         change_stock(variant, 0)
         expect(poll_quote_turn(id)).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')

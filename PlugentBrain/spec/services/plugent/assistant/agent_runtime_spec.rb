@@ -256,4 +256,182 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(result.dig(:memory_proposal, :state)).not_to have_key('candidate_items')
     expect(provider).to have_received(:complete).once
   end
+
+  def build_nila_catalogue(target_shop, target_owner)
+    Plugent::ShopContext.with(account_id: target_shop.id, actor: target_owner, write: true) do
+      Plugent::BusinessSetting.find_or_create_by!(account_id: target_shop.id).update!(
+        language: 'bn', tone: 'professional', delivery_fee_bdt: 120, instructions: 'COD available.'
+      )
+      item = Plugent::CatalogueItem.create!(
+        account_id: target_shop.id, kind: 'product', status: 'visible', name: 'Nila Cotton Shirt',
+        sku: 'NILA-01', price_mode: 'fixed', price_bdt: 1450, stock: 8, custom_fields: { 'material' => '100% Cotton' }
+      )
+      l_var = Plugent::CatalogueVariant.create!(
+        account_id: target_shop.id, catalogue_item_id: item.id,
+        options: { 'colour' => 'Black', 'size' => 'L' }, option_signature: 'black-l', price_bdt: 1450, stock: 4
+      )
+      xl_var = Plugent::CatalogueVariant.create!(
+        account_id: target_shop.id, catalogue_item_id: item.id,
+        options: { 'colour' => 'Black', 'size' => 'XL' }, option_signature: 'black-xl', price_bdt: 1550, stock: 4
+      )
+      [item, l_var, xl_var]
+    end
+  end
+
+  def queue_provider
+    provider = instance_double(Plugent::Assistant::ProviderRouter, configured?: true, supports_tools?: true, model: 'openai/gpt-oss-20b')
+    allow(provider).to receive(:complete) do |request, &reserve|
+      reserve.call(BigDecimal(300))
+      content, calls = yield(request)
+      contract::Response.new(content: content, tool_calls: Array(calls), finish_reason: Array(calls).any? ? 'tool_calls' : 'stop',
+                             usage: { input_tokens: 20, output_tokens: 10, thinking_tokens: 0 },
+                             provider: 'groq', model: 'openai/gpt-oss-20b', model_version: 'openai/gpt-oss-20b', telemetry: { http_status: 200 })
+    end
+    provider
+  end
+
+  def quote_tool_call(id, lines, location: 'Sylhet')
+    args = { 'lines' => lines, 'location' => location }
+    contract::ToolCall.new(id: id, name: 'calculate_quote', arguments: args, raw_arguments: args.to_json, malformed: false)
+  end
+
+  def details_tool_call(id, item_id)
+    args = { 'item_id' => item_id }
+    contract::ToolCall.new(id: id, name: 'get_product_details', arguments: args, raw_arguments: args.to_json, malformed: false)
+  end
+
+  it 'establishes fresh quote-only XL selection, strips internal_meta, and keeps continuity over prior L (F3)', :aggregate_failures do
+    nila, l_var, xl_var = build_nila_catalogue(shop, owner)
+    step = 0
+    provider = queue_provider do |req|
+      step += 1
+      if step == 1
+        [nil, [quote_tool_call('q1', [{ 'item_id' => nila.id, 'variant_id' => xl_var.id, 'quantity' => 1 }])]]
+      elsif step == 2
+        expect(req.messages.last.content).not_to include('internal_meta')
+        ref = JSON.parse(req.messages.last.content).fetch('claims').sole.fetch('ref')
+        ["SUMMARY: #{ref} | delivery_eta", []]
+      elsif step == 3
+        [nil, [details_tool_call('d1', nila.id)]]
+      elsif step == 4
+        expect(req.messages.first.content).to include("Selected variant: variant_id=#{xl_var.id}")
+        ref = JSON.parse(req.messages.last.content).fetch('claims').find { |c| c['kind'] == 'material' }.fetch('ref')
+        ["GROUNDED: #{ref}", []]
+      elsif step == 5
+        ["DIRECT: Yes, Nila Black XL (#{xl_var.id}) in English as requested.", []]
+      else
+        [nil, [details_tool_call('d2', l_var.catalogue_item_id)]]
+      end
+    end
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+
+    fresh = runtime.call(context: context, session_key: session_key, message: '1 Black XL NILA-01 Sylhet total?', language: 'en')
+    expect(fresh[:reply_text]).to include('1670.00', 'The delivery date is unconfirmed.')
+    saved = memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state]
+    expect(saved.dig('selected_item', 'id')).to eq(nila.id)
+    expect(saved.dig('selected_variant', 'id')).to eq(xl_var.id)
+
+    material = runtime.call(context: context, session_key: session_key, message: 'ওটার কাপড় কী?')
+    expect(material[:reply_text]).to include('100% Cotton')
+    expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state].dig('selected_variant', 'id')).to eq(xl_var.id)
+
+    switched = runtime.call(context: context, session_key: session_key, message: 'English please')
+    expect(switched).to include(outcome: 'answer', language: 'en')
+    expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state].dig('selected_variant', 'id')).to eq(xl_var.id)
+  end
+
+  it 'replaces L with quote-only XL, isolates unused quotes, clears multi-item quotes, and isolates shared SKUs (F3)', :aggregate_failures do
+    nila, l_var, xl_var = build_nila_catalogue(shop, owner)
+    second = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible',
+                                     name: 'Megh Shirt', sku: 'MEGH-02', price_mode: 'fixed', price_bdt: 900, stock: 5)
+    end
+    memory.commit_proposal(
+      account_id: shop.id, session_key: session_key, expected_version: 0,
+      proposal: { user_message: 'Black L', assistant_message: 'L ok',
+                  state: { 'selected_item' => { 'id' => nila.id, 'name' => nila.name, 'sku' => 'NILA-01' },
+                           'selected_variant' => { 'id' => l_var.id, 'item_id' => nila.id,
+                                                   'options' => { 'colour' => 'Black', 'size' => 'L' } } } }
+    )
+    step = 0
+    provider = queue_provider do |req|
+      step += 1
+      if [1].include?(step)
+        [nil, [quote_tool_call('q_l', [{ 'item_id' => nila.id, 'variant_id' => l_var.id, 'quantity' => 1 }]),
+               quote_tool_call('q_xl', [{ 'item_id' => nila.id, 'variant_id' => xl_var.id, 'quantity' => 1 }])]]
+      elsif step == 3
+        [nil, [quote_tool_call('q_m', [{ 'item_id' => nila.id, 'variant_id' => xl_var.id, 'quantity' => 1 },
+                                       { 'item_id' => second.id, 'quantity' => 1 }])]]
+      else
+        ref = JSON.parse(req.messages.last.content).fetch('claims').sole.fetch('ref')
+        ["GROUNDED: #{ref}", []]
+      end
+    end
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+
+    corrected = runtime.call(context: context, session_key: session_key, message: 'na XL Sylhet', language: 'banglish')
+    expect(corrected[:reply_text]).to include('1670.00')
+    expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state].dig('selected_variant', 'id')).to eq(xl_var.id)
+
+    multi = runtime.call(context: context, session_key: session_key, message: 'Quote both shirts', language: 'en')
+    expect(multi[:outcome]).to eq('answer')
+    expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state]).not_to have_key('selected_item')
+    expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state]).not_to have_key('selected_variant')
+  end
+
+  it 'refreshes XL price and stock on follow-up, resets on expiry, and isolates shared SKU shops (F3)', :aggregate_failures do
+    nila, _l_var, xl_var = build_nila_catalogue(shop, owner)
+    other_shop = create(:account, name: 'Other Loom')
+    other_owner = create(:user, account: other_shop, role: :administrator)
+    other_nila, = build_nila_catalogue(other_shop, other_owner)
+    memory.commit_proposal(
+      account_id: shop.id, session_key: session_key, expected_version: 0,
+      proposal: { user_message: 'XL', assistant_message: '1550',
+                  state: { 'selected_item' => { 'id' => nila.id, 'name' => nila.name, 'sku' => 'NILA-01' },
+                           'selected_variant' => { 'id' => xl_var.id, 'item_id' => nila.id,
+                                                   'options' => { 'colour' => 'Black', 'size' => 'XL' } } } }
+    )
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { xl_var.update!(price_bdt: 1650, stock: 0, revision: 2) }
+    step = 0
+    provider = queue_provider do |req|
+      step += 1
+      if step == 1
+        [nil, [details_tool_call('d1', nila.id)]]
+      elsif step == 2
+        refs = JSON.parse(req.messages.last.content).fetch('claims').select { |c| c['id'] == xl_var.id && c['item_id'] == nila.id }.pluck('ref')
+        ["GROUNDED: #{refs.join(', ')}", []]
+      elsif step == 3
+        expect(req.messages.first.content).not_to include('Selected product')
+        ['CLARIFY: item', []]
+      else
+        [nil, [quote_tool_call('q_cross', [{ 'item_id' => other_nila.id, 'quantity' => 1 }])]]
+      end
+    end
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+
+    updated = runtime.call(context: context, session_key: session_key, message: 'dam ar stock?', language: 'banglish')
+    expect(updated[:reply_text]).to include('Black XL', '1650', 'stock-e nei')
+    expect(updated[:reply_text]).not_to include('1450', '1550')
+
+    memory.clear(account_id: shop.id, session_key: session_key)
+    expired = runtime.call(context: context, session_key: session_key, message: 'dam koto?', language: 'banglish')
+    expect(expired).to include(outcome: 'clarify', reason_code: 'clarify_item')
+
+    cross = runtime.call(context: context, session_key: session_key, message: 'Quote NILA-01', language: 'en')
+    expect(cross).to include(outcome: 'safe_fallback', reason_code: 'budget_exhausted')
+  ensure
+    if other_shop
+      Plugent::ShopContext.with(account_id: other_shop.id, actor: other_owner, write: true) do
+        Plugent::CatalogueVariant.where(account_id: other_shop.id).delete_all
+        Plugent::CatalogueItem.where(account_id: other_shop.id).delete_all
+        Plugent::BusinessSetting.where(account_id: other_shop.id).delete_all
+      end
+      other_owner&.account_users&.delete_all
+      other_owner&.destroy!
+      other_shop.destroy!
+    end
+  end
 end

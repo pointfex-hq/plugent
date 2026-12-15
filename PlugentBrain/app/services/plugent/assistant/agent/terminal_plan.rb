@@ -132,7 +132,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     return if sources.count { |s| s[:kind] == 'catalogue_item' } > MAX_GROUNDED_ITEMS
 
     reply = yield facts
-    payload('answer', 'agent_answer', reply).merge(sources: sources) if reply
+    payload('answer', 'agent_answer', reply).merge(sources: sources, observed: evidence.observed_for(facts)) if reply
   end
 
   def refused_recommendation?(facts)

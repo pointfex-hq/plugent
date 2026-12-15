@@ -130,4 +130,31 @@ RSpec.describe Plugent::Assistant::Agent::SessionContext do
     expect(resolved).not_to have_key('candidate_items')
     expect(resolved.dig('selected_item', 'id')).to eq(2)
   end
+
+  it 'clears stale item or variant selection on multi-item or multi-variant results (F3)', :aggregate_failures do
+    prior = {
+      'selected_item' => { 'id' => 1, 'name' => 'Loom' },
+      'selected_variant' => { 'id' => 8, 'item_id' => 1, 'options' => { 'size' => 'L' } },
+      'quantity' => 2
+    }
+    multi_item = described_class.next_state(
+      previous: prior, message: 'Quote for both Loom and Nila',
+      result: { outcome: 'answer', sources: [{ id: 1, kind: 'catalogue_item' }, { id: 2, kind: 'catalogue_item' }] },
+      observed: { items: { 1 => { id: 1, name: 'Loom' }, 2 => { id: 2, name: 'Nila' } } }
+    )
+    expect(multi_item).not_to have_key('selected_item')
+    expect(multi_item).not_to have_key('selected_variant')
+    expect(multi_item).not_to have_key('quantity')
+
+    multi_variant = described_class.next_state(
+      previous: prior, message: 'L and XL price?',
+      result: { outcome: 'answer', sources: [{ id: 1, kind: 'catalogue_item' }, { id: 8, kind: 'variant' }, { id: 9, kind: 'variant' }] },
+      observed: { items: { 1 => { id: 1, name: 'Loom' } },
+                  variants: { 8 => { id: 8, item_id: 1, options: { 'size' => 'L' } },
+                              9 => { id: 9, item_id: 1, options: { 'size' => 'XL' } } } }
+    )
+    expect(multi_variant.dig('selected_item', 'id')).to eq(1)
+    expect(multi_variant).not_to have_key('selected_variant')
+    expect(multi_variant).not_to have_key('quantity')
+  end
 end

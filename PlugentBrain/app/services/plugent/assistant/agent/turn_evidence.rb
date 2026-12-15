@@ -22,9 +22,16 @@ class Plugent::Assistant::Agent::TurnEvidence
     @revisions = {}
     @policies = Plugent::Assistant::Agent::KnowledgeEvidence.new
     @observed = { items: {}, variants: {}, candidates: [] }
+    @fact_observed = {}
   end
 
-  def observed_records = @observed.transform_values(&:dup)
+  def observed_records
+    @observed.transform_values(&:dup)
+  end
+
+  def observed_for(facts)
+    Plugent::Assistant::Agent::QuoteReply.merge_observed(observed_records, facts, @fact_observed)
+  end
 
   def budget_unclear? = @recommender.budget_unclear?
 
@@ -56,7 +63,8 @@ class Plugent::Assistant::Agent::TurnEvidence
   def store_candidates(payload, candidates, byte_limit)
     flags = { budget_clarification_required: candidates.any? && @recommender.budget_unclear?,
               variant_clarification_required: @variant_clarification_required }
-    enriched, kept = Plugent::Assistant::Agent::EvidencePayloadBudget.fit(payload: payload, candidates: candidates,
+    clean = payload.except(:internal_meta, 'internal_meta')
+    enriched, kept = Plugent::Assistant::Agent::EvidencePayloadBudget.fit(payload: clean, candidates: candidates,
                                                                           byte_limit: byte_limit, flags: flags)
     kept.each { |fact| remember(fact) }
     enriched
@@ -190,21 +198,16 @@ class Plugent::Assistant::Agent::TurnEvidence
   def matching_source(read, rec, kind) = Array(read[:sources]).find { |s| s.values_at(:kind, :id, :revision) == [kind, rec[:id], rec[:revision]] }
 
   def fee_facts(payload)
-    data = payload.fetch(:data)
-    setting = Array(payload[:sources]).find { |s| s[:kind] == 'business_setting' }
-    return [] unless setting && data[:configured] && Plugent::Money.valid?(data[:fee_bdt]) && resolved_zone?(data)
-
-    field = { 'inside_dhaka' => 'delivery_fee_inside_dhaka_bdt', 'outside_dhaka' => 'delivery_fee_outside_dhaka_bdt' }
-            .fetch(data[:zone], 'delivery_fee_bdt')
-    [fact('fee', Templates.delivery(data[:fee_bdt], data[:zone].to_s.tr('_', ' '), @language),
-          [source(setting, 'business_setting', 'Delivery settings', field)])].compact
+    Plugent::Assistant::Agent::QuoteReply.fee_facts(payload, @language) { |kind, text, sources| fact(kind, text, sources) }
   end
-
-  def resolved_zone?(data) = data[:mode] == 'flat' ? data[:zone].nil? : %w[inside_dhaka outside_dhaka].include?(data[:zone]) && data[:mode] == 'zoned'
 
   def quote_facts(payload)
     text = Plugent::Assistant::Agent::QuoteReply.render(payload.fetch(:data), @language)
-    text ? [fact('order_quote', text, payload.fetch(:sources))].compact : []
+    entry = fact('order_quote', text, payload.fetch(:sources)) if text
+    return [] unless entry
+
+    @fact_observed[entry.claim.fetch('ref')] = Plugent::Assistant::Agent::QuoteReply.verified_meta(payload, account_id: @account_id)
+    [entry]
   end
 
   def policy_facts(payload)

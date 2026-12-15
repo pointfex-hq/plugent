@@ -6,9 +6,10 @@ module Plugent::Assistant::Agent::ToolProjection
   module_function
 
   def for_provider(name, payload)
-    return payload unless CATALOGUE_TOOLS.include?(name)
+    cleaned = payload.is_a?(Hash) ? payload.except(:internal_meta, 'internal_meta') : payload
+    return cleaned unless CATALOGUE_TOOLS.include?(name)
 
-    without_stock(payload)
+    without_stock(cleaned)
   end
 
   def without_stock(value)

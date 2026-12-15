@@ -146,40 +146,7 @@ class Plugent::Assistant::Agent::SessionContext
     return if used.empty?
 
     state['pending_clarification'] = nil
-    update_selected_item(state, prev, used, observed)
-    update_selected_variant(state, prev, message, used, observed)
-  end
-
-  def self.update_selected_item(state, prev, used, observed)
-    item_ids = used.select { |s| s[:kind] == 'catalogue_item' }.pluck(:id).uniq
-    return unless item_ids.one?
-
-    item = observed.fetch(:items, {})[item_ids.first]
-    return unless item
-
-    state['selected_item'] = sanitize_item(item)
-    state['candidate_items'] = nil
-    state['selected_variant'] = nil if prev.dig('selected_item', 'id') != item[:id]
-  end
-
-  def self.update_selected_variant(state, prev, message, used, observed)
-    variant_ids = used.select { |s| s[:kind] == 'variant' }.pluck(:id).uniq
-    if variant_ids.one?
-      variant = observed.fetch(:variants, {})[variant_ids.first]
-      state['selected_variant'] = sanitize_variant(variant) if variant
-      return
-    end
-
-    return unless variant_ids.many? || colour_or_size_changed?(prev['selected_variant'], message)
-
-    state['selected_variant'] = nil
-  end
-
-  def self.colour_or_size_changed?(prev_variant, message)
-    return false unless prev_variant
-
-    matcher = Plugent::Assistant::Agent::VariantMatcher.new(message.to_s)
-    !matcher.matches_saved_options?(prev_variant['options'])
+    Plugent::Assistant::Agent::SessionDetails.update_selection(state, prev, message, used, observed)
   end
 
   def self.sanitize_item(item)
@@ -219,7 +186,5 @@ class Plugent::Assistant::Agent::SessionContext
   private_class_method :explicit_language_switch, :extract_saved_language, :terse_follow_up?,
                        :build_prompt_lines, :selected_item_line, :selected_variant_line, :candidates_line,
                        :base_state, :apply_observed_context, :apply_clarification,
-                       :apply_grounded_selection, :update_selected_item, :update_selected_variant,
-                       :colour_or_size_changed?, :sanitize_item, :sanitize_variant, :positive_int?, :sanitize_candidates,
-                       :sanitize_language
+                       :apply_grounded_selection, :positive_int?, :sanitize_candidates, :sanitize_language
 end
