@@ -31,18 +31,25 @@ The request fixture uses two fictional shops. Shop Alpha maps `Product,Code,Mode
 
 ## Phase 2.1 Agentic Test Chat & verification
 
-Configure the LLM provider server-side (never expose keys to the browser or commit `.env`):
+Configure the LLM provider server-side (never expose keys to the browser or commit `.env` or `.env.torveai`):
 
-- **Groq (initial free-tier prototype):** `PLUGENT_LLM_PROVIDER=groq`, `GROQ_API_KEY=...`, `PLUGENT_GROQ_MODEL=openai/gpt-oss-20b` (optional `PLUGENT_GROQ_BASE_URL`).
+- **Torve AI (approved Stage F/G evaluation candidate — keep OFF during Stage B; requires written approval and budget cap):** `PLUGENT_LLM_PROVIDER=openai_compatible`, `PLUGENT_OPENAI_COMPATIBLE_MODEL=laguna-xs-2-1`, credentials loaded server-side from repository root `.env.torveai` (never print or commit), explicit `PLUGENT_APPROVED_LLM_HOSTS`, non-blank `credential_alias`, and verified explicit input/output rates. Preserve historical Groq (`openai/gpt-oss-20b`) evidence on its original revision; do not treat Torve results as satisfying Groq-specific `#15`/`#19` protocols without explicit protocol amendment.
+- **Groq (historical initial prototype):** `PLUGENT_LLM_PROVIDER=groq`, `GROQ_API_KEY=...`, `PLUGENT_GROQ_MODEL=openai/gpt-oss-20b` (optional `PLUGENT_GROQ_BASE_URL`).
 - **Gemini:** `PLUGENT_LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...`, `PLUGENT_GEMINI_MODEL=gemini-2.5-flash`. Agent tool calling is enabled for Gemini 2.5 Flash and 2.5 Flash-Lite. Flash-Lite needs an explicit rate pair.
 - **Optional local OpenAI-compatible endpoint (e.g., Ollama):** `PLUGENT_LLM_PROVIDER=openai_compatible`, `PLUGENT_OPENAI_COMPATIBLE_BASE_URL=http://127.0.0.1:11434/v1`, `PLUGENT_OPENAI_COMPATIBLE_MODEL=qwen3:8b`.
+- **Text-only Phase 2.7 mode (`Q3`):** Set `PLUGENT_PHOTO_MATCHING_DISABLED=true` in both Rails and Sidekiq and leave `PLUGENT_PHOTO_ENCODER_URL` unset. Existing photo deletion (`DELETE /catalogue/:id/images/:image_id`) and 7-day deletion obligations remain active.
 - **Optional fallback, spend cap & bounds:** `PLUGENT_LLM_FALLBACK_PROVIDER`, `PLUGENT_LLM_DAILY_MICRO_BDT` (falls back to `PLUGENT_GEMINI_DAILY_MICRO_BDT`, default `5000000`), `PLUGENT_LLM_TIMEOUT_SECONDS`, `PLUGENT_LLM_MAX_OUTPUT_TOKENS`, `PLUGENT_AGENT_CALL_TIMEOUT_SECONDS`, `PLUGENT_AGENT_MAX_ROUNDS`, `PLUGENT_AGENT_MAX_TOOL_CALLS`, `PLUGENT_AGENT_TURN_TIMEOUT_SECONDS`.
 
 The agent reserves estimated spend in Redis immediately before each provider attempt, including fallback calls. Groq free-tier tests can use the built-in rates to exercise the same spend cap. The usage endpoint reports the accumulated reservations for the Dhaka calendar day. Provider billing is separate, and attempted requests keep their reservations if the response fails.
 
 For a custom rate, set `<prefix>_RATES_MODEL` to the selected model ID and set both `<prefix>_INPUT_RATE_USD_PER_M` and `<prefix>_OUTPUT_RATE_USD_PER_M`. Use `PLUGENT_GROQ`, `PLUGENT_GEMINI`, or `PLUGENT_OPENAI_COMPATIBLE` as the prefix to configure that provider, including when it is a fallback. `PLUGENT_LLM` applies only to the primary provider. For a free local endpoint, set the two rates explicitly to `0` and bind them to the local model ID. An unlisted model requires explicit rates before the agent can contact it.
 
-For non-superuser PostgreSQL runtime setup outside Gate 1 Compose, initialize the restricted role with `PlugentBrain/docker/postgres/init-plugent-runtime.sh`, run `bundle exec rails db:migrate` as the migrator role, and apply `PlugentBrain/db/plugent/runtime_grants.sql` (`psql -v ON_ERROR_STOP=1 -v runtime_role=plugent_runtime -U plugent_migrator -d <db> -f PlugentBrain/db/plugent/runtime_grants.sql`).
+For non-superuser PostgreSQL runtime setup outside Gate 1 Compose, initialize the restricted role with `PlugentBrain/docker/postgres/init-plugent-runtime.sh`, back up the database before schema changes, run `bundle exec rails db:migrate` as the migrator role (which includes `20261215143000_add_plugent_knowledge_gaps.rb` adding `plugent.knowledge_gaps` with forced owner-only RLS), and apply **only** the grant script matching your target host role:
+
+- Standard runtime role (`plugent_runtime` or `-v runtime_role=<role>`): `psql -v ON_ERROR_STOP=1 -v runtime_role=plugent_runtime -U plugent_migrator -d <db> -f PlugentBrain/db/plugent/runtime_grants.sql`
+- Gate 1 isolated sandbox (`gate1_runtime` on `plugent_gate1`): `psql -v ON_ERROR_STOP=1 -U gate1_migrator -d plugent_gate1 -f plan/gate-1/phase1-runtime.sql`
+
+> **Migration rollback warning:** `20261215143000_add_plugent_knowledge_gaps.rb` executes `drop_table 'plugent.knowledge_gaps'` on `down`, permanently deleting captured knowledge gaps. Always take a verified pre-migration backup first, rehearse application rollback with the migrated schema retained, and never run `db:migrate:down` against a user or acceptance database unless data discard is explicitly approved.
 
 Run Phase 2.1 verification suites from `PlugentBrain`:
 

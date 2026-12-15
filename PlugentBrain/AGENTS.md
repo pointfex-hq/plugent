@@ -4,9 +4,9 @@
 
 ## Plugent task entry
 
-For 2.5–2.7 follow the [v4 engineering plan](../plan/phase-2-improvements/README.md). Keep the current preview and future live requirements distinct.
+For 2.5–2.7 follow the [v4 engineering plan](../plan/phase-2-improvements/README.md) and [Stage A owner decisions](../plan/phase-2-improvements/2.7-owner-decisions.md). Keep the current preview and future live requirements distinct.
 
-Read the [repository instructions](../AGENTS.md) and distinguish the [engineering roadmap](../plan/phase-2-remaining.md) from assigned work. Start at the assigned SHA. Read [team status](../docs/team/STATUS.md), the [architecture](../docs/team/ARCHITECTURE_OVERVIEW.md), and [next tickets](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order).
+Read the [repository instructions](../AGENTS.md) and distinguish the [engineering roadmap](../plan/phase-2-remaining.md) from assigned work. Start at the assigned SHA. Read [team status](../docs/team/STATUS.md), the [architecture](../docs/team/ARCHITECTURE_OVERVIEW.md), [open issues](../docs/team/OPEN_ISSUES.md#next-tickets-in-dependency-order), and the [Q6 historical resolution register](../plan/phase-2-improvements/2.7-stage-b-historical-resolution.md).
 
 - Rails domain code is in `app/services/plugent`, `app/models/plugent`, and `app/jobs/plugent`. The Vue workspace is in `app/javascript/dashboard/routes/dashboard/plugent`. The local encoder is in `docker/plugent-photo`.
 - From `PlugentBrain`, run `bundle exec rspec spec/services/plugent/assistant` and targeted Vue specs with `pnpm exec vitest run PATH_TO_SPEC`. For Rails smoke, the ordinary 152-case review, and browser walkthroughs, use the copyable commands in [How to run](../docs/team/HOW_TO_RUN.md).

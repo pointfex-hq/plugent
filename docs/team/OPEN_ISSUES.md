@@ -1,26 +1,23 @@
 # Open issues
 
-The [v4 plan](../../plan/phase-2-improvements/README.md) defines scope and the two trackers below record assignments. The first review is after PR A.
+The [v4 plan](../../plan/phase-2-improvements/README.md) defines Phase 2.5–2.7 scope, and the [Phase 2.7 readiness report](../../plan/phase-2-improvements/2.7-production-readiness-report.md) + [Stage A decisions](../../plan/phase-2-improvements/2.7-owner-decisions.md) record current direction. See the [Q6 Historical Resolution Register](../../plan/phase-2-improvements/2.7-stage-b-historical-resolution.md) for all open and historical obligations.
 
 [Current project status](STATUS.md) · [Proposed remaining work](../../plan/phase-2-remaining.md) · [Live GitHub issues](https://github.com/pointfex-hq/plugent/issues)
 
 ## Next tickets in dependency order
 
-Confirm current issue state before starting. Phase 2.7 ownership remains open.
+Confirm current issue state on GitHub before starting. Phase 2.5 ([#61](https://github.com/pointfex-hq/plugent/issues/61), `#62`–`#68`, PRs `#81`–`#88`) and Phase 2.6 ([#69](https://github.com/pointfex-hq/plugent/issues/69), `#70`–`#79`, PRs `#89`–`#98`) are **merged into `dev` (`7360278`) and CLOSED**.
 
-- [#61](https://github.com/pointfex-hq/plugent/issues/61) · Phase 2.5 · @scoobydoosifat · #62–#68. Review diagnostics first.
-- [#69](https://github.com/pointfex-hq/plugent/issues/69) · Phase 2.6 · @Celestial-Pramit · #70–#79. Blocked by #61. See the [delivery order](../../plan/phase-2-improvements/2.6-conversational-intelligence.md).
+| Issue | Status on GitHub | Outstanding evidence or decision |
+| --- | --- | --- |
+| [#15](https://github.com/pointfex-hq/plugent/issues/15) | OPEN | Technical owner and Member C approvals recorded. Amend protocol for Torve AI (`laguna-xs-2-1`) if used in Stage G (`Q4`) and confirm a named fluent Bangla reviewer before Step 22 |
+| [#11](https://github.com/pointfex-hq/plugent/issues/11) | OPEN | Execute and review the 12 fresh Phase 2.1 cases (`P2_1_AGENT_FRESH_EVAL.json` or unseen reviewer replacement) under the agreed protocol |
+| [#19](https://github.com/pointfex-hq/plugent/issues/19) | OPEN | Review the separate 12 Phase 2.2 conversations (`P2_2_AGENT_FRESH_EVAL.json` or unseen reviewer replacement), report language buckets and critical errors (0/12 reviewed) |
+| [#49](https://github.com/pointfex-hq/plugent/issues/49) | OPEN | Combined walkthrough, 50-login / 100-turn load, deletion and backup/restore evidence on the designated local PC (`Q2`) after Stage C freeze |
+| [#50](https://github.com/pointfex-hq/plugent/issues/50) | OPEN | Reconcile all evidence, [Q6 historical resolution register](../../plan/phase-2-improvements/2.7-stage-b-historical-resolution.md), PR `#3` (`7f18c529` ancestor of `7360278`), and explicit text-only scope exclusion (`Q3`). Owner records the final decision last |
+| [#32](https://github.com/pointfex-hq/plugent/issues/32) | OPEN | Repository workflow requirement implemented in PR `#31` (`4103675`, ancestor `ce60173` in `7360278`); verify compliance on every PR and keep open until owner closes |
 
-| Issue | Outstanding evidence or decision |
-| --- | --- |
-| [#15](https://github.com/pointfex-hq/plugent/issues/15) | Technical owner and Member C approvals recorded. Confirm live evaluation settings and a named fluent reviewer separately |
-| [#11](https://github.com/pointfex-hq/plugent/issues/11) | Execute and review the 12 fresh Phase 2.1 cases under the agreed protocol |
-| [#19](https://github.com/pointfex-hq/plugent/issues/19) | Review the separate 12 Phase 2.2 conversations, report language buckets and critical errors |
-| [#49](https://github.com/pointfex-hq/plugent/issues/49) | Bring imports, variant and knowledge fixtures into one candidate walkthrough. Verify target-host performance, deletion, recovery and rollback |
-| [#61](https://github.com/pointfex-hq/plugent/issues/61) | Phase 2.5 reliability stack (`#62`–`#68`) implemented across stacked PRs #81–#87 awaiting owner review and sequential merge into `dev`; live provider console limits and deployment-host sign-off remain separate |
-| [#50](https://github.com/pointfex-hq/plugent/issues/50) | Reconcile the evidence, including any explicit photo scope decision. Owner records the final decision last |
-
-#32 concerns repository workflow and is tracked separately. #18 closed after PR #58. Do not reopen completed implementation work solely because a separate acceptance check remains.
+Open unmerged PR: [PR #1](https://github.com/pointfex-hq/plugent/pull/1) (`dev` → `main`) — remains blocked until Phase 2.7 acceptance and explicit owner authorization. Do not close GitHub issues or reopen completed Phase 2.5/2.6 implementation work solely because separate acceptance checks remain.
 
 ## Phase 2 freeze
 

@@ -2,13 +2,13 @@
 
 > **Planning reference.** [Current team status](../docs/team/STATUS.md#start-here) · [Remaining Phase 2 plan](phase-2-remaining.md) · [Open issues](../docs/team/OPEN_ISSUES.md)
 
-**Engineering plan v4 · 14 December 2026.** This expands Phase 2 of the [four-phase roadmap](README.md#four-phases). The numbers below are planning references, not GitHub issue numbers or new release approvals. Check [current delivery](../docs/team/STATUS.md) and [open issues](../docs/team/OPEN_ISSUES.md) before taking a task.
+**Engineering plan v4 · 15 December 2026.** This expands Phase 2 of the [four-phase roadmap](README.md#four-phases). The numbers below are planning references, not GitHub issue numbers or new release approvals. Check [current delivery](../docs/team/STATUS.md) and [open issues](../docs/team/OPEN_ISSUES.md) before taking a task.
 
 The priority is useful seller replies when model capacity is limited. Keep development in Owner Test Chat using fictional data. Reuse the existing Rails tools, authorization, evidence validation, Redis commit and handoff boundaries.
 
-## 2.5 · Reliability
+## 2.5 · Reliability (merged into `dev` at `7360278`, `#61` closed)
 
-Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assignment sequence](phase-2-improvements/2.5-engine-reliability.md). The numbered rows track scope. PRs A–G (`#62`–`#68`, stacked PRs `#81`–`#87`) implement steps 01–08 for sequential owner review and merge into `dev`; live provider console limits, deployment-host acceptance (`#49`), and owner sign-off (`#50`) remain separate.
+Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assignment sequence](phase-2-improvements/2.5-engine-reliability.md). PRs A–G (`#62`–`#68`, PRs `#81`–`#88`) are merged into `dev` and closed; Stage B resolves dispatch ordering (`F9`), and Stage E/F/G verify fault races, live provider console limits, deployment-host acceptance (`#49`), and owner sign-off (`#50`).
 
 | Step | Work | Evidence for review |
 | --- | --- | --- |
@@ -21,9 +21,9 @@ Follow the [v4 improvement plan](phase-2-improvements/README.md) and [2.5 assign
 | 07 | Move spend authority to PostgreSQL using micro-BDT | Test concurrent caps, missing usage, billing boundaries and provider changes |
 | 08 | Add Super Admin profile switching, rollback and pause | Verify redaction, kill switch, safe recovery and per-shop visibility |
 
-## 2.6 · Seller conversations
+## 2.6 · Seller conversations (merged into `dev` at `7360278`, `#69` closed)
 
-Build on accepted memory and the existing recommendation evaluator. Add tools only when existing reads cannot support the required evidence.
+Build on accepted memory and the existing recommendation evaluator. PRs `#89`–`#98` (`#70`–`#79`) are merged into `dev`; Stage B resolves Q7 knowledge-gap improvements (`F1`) and Q8 defects (`F2`, `F3`, `F4`, `F8`) ahead of the Stage C freeze.
 
 | Step | Work | Evidence for review |
 | --- | --- | --- |

@@ -1,28 +1,33 @@
 # Team status
 
-The [v4 plan](../../plan/phase-2-improvements/README.md) is documented. @scoobydoosifat owns 2.5 ([#61](https://github.com/pointfex-hq/plugent/issues/61)). @Celestial-Pramit owns 2.6 ([#69](https://github.com/pointfex-hq/plugent/issues/69)). Wait for 2.5 integration and acceptance before starting 2.6.
+The [v4 plan](../../plan/phase-2-improvements/README.md) governs Phase 2.5–2.7. Phase 2.5 ([#61](https://github.com/pointfex-hq/plugent/issues/61), PRs [#81](https://github.com/pointfex-hq/plugent/pull/81)–[#88](https://github.com/pointfex-hq/plugent/pull/88)) and Phase 2.6 ([#69](https://github.com/pointfex-hq/plugent/issues/69), PRs [#89](https://github.com/pointfex-hq/plugent/pull/89)–[#98](https://github.com/pointfex-hq/plugent/pull/98)) are **merged into `dev`** and **CLOSED** on GitHub.
 
 ## Start here
 
-**14 December 2026 · Phase 2 is in Owner Test Chat. Acceptance and customer activation remain pending.** The last verified application baseline is [dev at a3ddc75](https://github.com/pointfex-hq/plugent/commit/a3ddc7562bd4e5bbc9dead70cafb4b1e78f540d1) from [PR #58](https://github.com/pointfex-hq/plugent/pull/58). Fetch current dev before branching. Use the assigned revision when reproducing a result.
+**15 December 2026 · Phase 2.7 Stage A decisions recorded; Stage B pre-freeze engineering in progress.** The verified baseline on `dev` is [`7360278`](https://github.com/pointfex-hq/plugent/commit/736027871bcd24dd143a656780debed3d944c990) (PR [#98](https://github.com/pointfex-hq/plugent/pull/98)). Owner Test Chat remains preview-only; independent acceptance, owner approval, `main` promotion and customer activation remain pending.
 
-**Reliable text replies for sellers are the priority.** Begin with [provider failure diagnosis and capacity planning](../../plan/phase-2-remaining.md). Keep the existing photo matcher optional for small development trials. Advanced visual architecture and collecting 1,500 images are outside the current work.
+**Reliable text replies for sellers are the priority.** Under [Stage A owner decisions](../../plan/phase-2-improvements/2.7-owner-decisions.md), Phase 2.7 targets **text-only Owner Test Chat acceptance** on the local PC (`Q2`–`Q3`), preserving photo code with explicit disablement and upload rejection checks. Live provider calls stay off during Stage B; any later authorized live evaluation targets Torve AI (`laguna-xs-2-1`) within written attempt/BDT caps (`Q4`).
 
-| Area | Integrated into dev | Still to prove |
+> Distinguish clearly across all records: **Implemented functionality** (merged code on `dev` or Stage B branch) · **Historical recorded evidence** (pinned to original SHAs) · **Local scripted verification** (scripted doubles, non-production) · **Independent acceptance** (Stages F–G) · **Owner approval** (`#50` / `SIGNOFF.md`) · **Customer activation** (blocked on Phase 3 durable PostgreSQL state, outbox, deduplication, takeover and commercial provider terms).
+
+| Area | Integrated into dev (`7360278`) | Still to prove / pending |
 | --- | --- | --- |
-| 1 · Foundation | Gate 1 independent boot decision recorded | Check [contract approvals](../../plan/gate-1/API-DB-SIGNOFF.md) separately |
-| 2.1 · Agent | Scoped read-only tools, bounded provider loop, Redis memory, Owner Test Chat | Fresh evaluation #11 |
-| 2.2 · Conversations | Typed seller evidence, corrected selections, verified recommendations, budget fixes through #58. #16–18 closed | #15 technical checkpoint approved by the owner and Member C. Evaluation setup remains open. #19 has 0/12 human reviews |
-| 2.3 · Seller data | Catalogue imports, variants and published knowledge through #43. #27–28 and #33–37 closed | Include these fixtures in combined verification |
-| 2.4 · Preview | Recovery, replay, cancellation and bounded diagnostics. #44–48 closed | #49 integrated environment and recovery evidence, then #50 owner decision |
-| 2.5 · Reliability | Stacked PRs A–G (`#62`–`#68`, PRs #81–#87) implemented and locally verified with scripted providers, real PostgreSQL 16 + RLS, and real Redis (awaiting sequential owner review/merge into `dev`) | Owner review/merge of PRs #81–#87; separate live paid provider console sign-off, `#49`, and `#50` remain pending |
-| 3 and 4 | Planned channels, inbox and transaction workflows | No customer sends, orders or pilot authorization follows from preview tests |
+| 1 · Foundation | Gate 1 independent boot decision recorded | Resolve [contract approvals](../../plan/gate-1/API-DB-SIGNOFF.md) in the [Q6 register](../../plan/phase-2-improvements/2.7-stage-b-historical-resolution.md) |
+| 2.1 · Agent | Scoped read-only tools, bounded provider loop, Redis memory, Owner Test Chat | Fresh independent evaluation [#11](https://github.com/pointfex-hq/plugent/issues/11) |
+| 2.2 · Conversations | Typed seller evidence, corrected selections, verified recommendations, budget fixes through #58. #16–18 closed | [#15](https://github.com/pointfex-hq/plugent/issues/15) protocol amendment for Torve AI & named fluent reviewer; [#19](https://github.com/pointfex-hq/plugent/issues/19) (0/12 human reviews) |
+| 2.3 · Seller data | Catalogue imports, variants and published knowledge through #43. #27–28 and #33–37 closed | Combined [#49](https://github.com/pointfex-hq/plugent/issues/49) target-host walkthrough, load, recovery and deletion evidence |
+| 2.4 · Preview | Recovery, replay, cancellation and bounded diagnostics. #44–48 closed | [#49](https://github.com/pointfex-hq/plugent/issues/49) integrated host rehearsal, then [#50](https://github.com/pointfex-hq/plugent/issues/50) owner decision |
+| 2.5 · Reliability | Merged into `dev` (`#61` closed; PRs [#81](https://github.com/pointfex-hq/plugent/pull/81)–[#88](https://github.com/pointfex-hq/plugent/pull/88)): `SpendLedger` (PG micro-BDT), `ProviderRateLimiter`, `AttemptReconciler`, `OfflineResponder`, `LlmRuntimeControlService` | Stage B fix F9 (dispatch authorization vs supersession), Stage E fault rehearsal, authorized live profile telemetry (Stage F) |
+| 2.6 · Conversations | Merged into `dev` (`#69` closed; PRs [#89](https://github.com/pointfex-hq/plugent/pull/89)–[#98](https://github.com/pointfex-hq/plugent/pull/98)): `CalculateQuote`, `PreviewReplacement`, `PreviewResume`, `ReplyRealizer`, `plugent.knowledge_gaps` (`20261215143000_add_plugent_knowledge_gaps.rb`) | Stage B fixes F1 (Q7), F2, F3, F4, F8 and integrated regression verification |
+| 2.7 · Pre-freeze & Acceptance | Stage A owner decisions Q1–Q8 recorded; baseline 31-group scripted diagnostic on `7360278` identified F2, F3, F4, F8, F9 + F1/D1–D4 | Stage B implementation + independent review, Stage C clean freeze, Stages D–H execution |
+| 3 and 4 | Planned channels, inbox and transaction workflows | Blocked: no customer sends, orders or pilot authorization follow from preview tests |
 
-### What passed and what failed
+### What passed and what failed (historical & baseline records)
 
-- [Latest checks](PHASE_2_QUALITY_CHECKS.md) cover 273 Ruby examples with zero failures and one optional smoke skipped, eight encoder tests and 11 clean Ruby files. The local scripted HTTP run completed 100/100 turns across 50 conversations with a 2.005 s mean first reply. The deployment host and real provider have not passed this test.
-- The first live Groq development run hit quota on 7/12 turns. A paced Banglish retry grounded a recommendation, but the material follow-up returned HTTP 400. The precise cause is unknown. A paid plan alone cannot establish reliability.
-- The development photo run found 19/24 positives and falsely accepted 7/20 negatives. Keep unverified suggestions out of purchase decisions. The [independent acceptance criteria](PHASE_2_4.md#independent-acceptance-and-freeze) still apply unless the owner records a scope change.
+- **Baseline `7360278` two-worker scripted diagnostic (15 Dec 2026):** Executed 31 diagnostic groups across 2 Sidekiq processes, PG 16.16 forced RLS, restricted role, Redis 7.4 and scripted doubles (153 unique synthetic attempts: 148 settled, 4 cancelled before dispatch, 1 unknown). Reproduced Q8 defects F2, F3, F4, F8 and F9. See [v3 readiness report](../../plan/phase-2-improvements/2.7-production-readiness-report.md#8-scripted-diagnostic-results).
+- **Historical 2.6 integration record (`14635b3`/`7360278`):** [2.6-integrated-evidence.md](../../plan/phase-2-improvements/2.6-integrated-evidence.md) recorded 362 Rails examples (0 failures, 1 opt-in smoke skipped), 40 Vitest tests, schema load/rollback/re-migration, RLS isolation on `plugent.knowledge_gaps`, and scripted Groq/Gemini quote replays. *(Historical author-reported record at that revision.)*
+- **Historical Groq HTTP 400 (`539c252`):** Initial Groq run hit quota on 7/12 turns; a paced Banglish retry grounded a recommendation, and the material follow-up returned HTTP 400 (precise cause unresolved on that revision; preserved in the [Q6 register](../../plan/phase-2-improvements/2.7-stage-b-historical-resolution.md)).
+- **Historical photo baseline (`92187e0` / `048ec4e` / `539c252`):** Public photo gate scored 79/120 positives and 84/120 false accepts (**failed**); dev tuning scored 19/24 positives and 7/20 false accepts. Phase 2.7 proceeds text-only with photo matching explicitly disabled (`Q3`), preserving visual re-entry thresholds (`≥102/120`, `≤6/120`, `0` ineligible).
 
 ### Which document governs what?
 
