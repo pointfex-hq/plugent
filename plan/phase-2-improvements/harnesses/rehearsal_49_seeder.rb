@@ -28,6 +28,7 @@ staff = []
   @acc.update!(name: "Fictional rehearsal #{amount}")
   shops << { account_id: @id, owner_id: @own.id }
   Plugent::ShopContext.with(account_id: @id, actor: @own, write: true) do
+    Plugent::SetupProfile.create!(account: @acc, template_key: 'other', step: 2)
     @simple.update!(price_bdt: amount)
     Plugent::CatalogueItem.create!(account_id: @id, kind: 'product', status: 'hidden',
                                    name: 'Private sample', sku: 'SMK-1750X', price_mode: 'fixed', price_bdt: 999, stock: 1)

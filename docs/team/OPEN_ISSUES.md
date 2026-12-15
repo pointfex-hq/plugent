@@ -1,5 +1,7 @@
 # Open issues
 
+**16 December 2026 · [Offline handoff](../../plan/phase-2-improvements/2.7-offline-handoff.md).** Branch 13469b9 passed 100/100 local scoped turns and isolated rollback. Live reliability, independent scoring, integrated review, retention evidence and owner sign-off remain open. Hold release.
+
 The [v4 plan](../../plan/phase-2-improvements/README.md) defines Phase 2.5–2.7 scope, and the [Phase 2.7 readiness report](../../plan/phase-2-improvements/2.7-production-readiness-report.md) + [Stage A decisions](../../plan/phase-2-improvements/2.7-owner-decisions.md) record current direction. See the [Q6 Historical Resolution Register](../../plan/phase-2-improvements/2.7-stage-b-historical-resolution.md) for all open and historical obligations.
 
 [Current project status](STATUS.md) · [Proposed remaining work](../../plan/phase-2-remaining.md) · [Live GitHub issues](https://github.com/pointfex-hq/plugent/issues)
