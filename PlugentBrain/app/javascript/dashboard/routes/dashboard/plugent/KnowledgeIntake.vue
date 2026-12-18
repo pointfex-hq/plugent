@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import KnowledgeScope from './KnowledgeScope.vue';
 import {
   createWorkspaceRecord,
   deleteWorkspaceRecord,
@@ -12,6 +13,7 @@ import {
   catalogueConflict,
   highlightKnowledge,
   knowledgeKinds,
+  knowledgeFields,
   proposeKnowledge,
   reviewFlags,
 } from './knowledgeIntake';
@@ -19,6 +21,8 @@ import {
 const props = defineProps({
   accountId: { type: [Number, String], required: true },
   working: Boolean,
+  fields: { type: Array, default: () => [] },
+  timezone: { type: String, default: 'Asia/Dhaka' },
 });
 const emit = defineEmits(['publish']);
 const { t } = usePlugentLocale();
@@ -178,6 +182,48 @@ const remove = index => {
   proposals.value = proposals.value.filter(row => row.index !== index);
 };
 
+function split(row) {
+  const parts = row.body
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return;
+  const index = Math.max(...proposals.value.map(item => item.index));
+  proposals.value.splice(
+    proposals.value.indexOf(row),
+    1,
+    ...parts.map((body, offset) => ({
+      ...row,
+      body,
+      index: index + offset + 1,
+      confirm_ongoing: false,
+      title: body.slice(0, 200),
+      reviewed: false,
+      decision: '',
+    }))
+  );
+}
+
+function combine(row) {
+  const next = proposals.value[proposals.value.indexOf(row) + 1];
+  if (!next) return;
+  row.original += '\n' + next.original;
+  row.body += '\n' + next.body;
+  row.private_entry ||= next.private_entry;
+  row.timed_offer ||= next.timed_offer;
+  row.review_flags = [
+    ...new Set([
+      ...(row.review_flags || []),
+      ...(next.review_flags || []),
+      'ambiguous_product',
+    ]),
+  ];
+  row.reviewed = false;
+  row.confirm_ongoing = false;
+  row.decision = '';
+  remove(next.index);
+}
+
 const draftFlags = row => reviewFlags(`${row.title}\n${row.body}`);
 
 function requiresReview(row) {
@@ -193,6 +239,7 @@ const canSave = row =>
   !props.working &&
   !suggesting.value &&
   row.decision &&
+  (row.decision !== 'publish' || row.expires_at || row.confirm_ongoing) &&
   (!requiresReview(row) || row.reviewed);
 
 function publicationEffect(row) {
@@ -200,8 +247,15 @@ function publicationEffect(row) {
     return t('PLUGENT_SETUP.knowledgeSavedPrivate');
   if (row.decision === 'inactive')
     return t('PLUGENT_SETUP.knowledgeSavedInactive');
-  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now())
-    return t('PLUGENT_SETUP.knowledgeExpired');
+  try {
+    const fields = knowledgeFields(row, props.timezone);
+    if (fields.expires_at && Date.parse(fields.expires_at) <= Date.now())
+      return t('PLUGENT_SETUP.knowledgeExpired');
+    if (fields.starts_at && Date.parse(fields.starts_at) > Date.now())
+      return t('PLUGENT_SETUP.startsAt') + ' ' + row.starts_at;
+  } catch {
+    return t('PLUGENT_SETUP.verifyDraftDate');
+  }
   return t('PLUGENT_SETUP.reviewPublishEffect');
 }
 
@@ -219,6 +273,14 @@ function saveReviewed(row) {
     aliases,
   } = row;
   const entry = {
+    confirm_ongoing: row.confirm_ongoing === true && !row.expires_at,
+    starts_at: row.starts_at,
+    conditions: row.conditions,
+    exceptions: row.exceptions,
+    variant_id: row.variant_id,
+    variant_revision: row.variant_revision,
+    topic_id: row.topic_id,
+    topic_revision: row.topic_revision,
     kind,
     title,
     body,
@@ -274,12 +336,26 @@ function saveReviewed(row) {
       @submit.prevent="saveReviewed(row)"
       @input="
         event => {
-          if (event.target.name !== 'review-acknowledged') row.reviewed = false;
+          if (event.target.name !== 'review-acknowledged') {
+            row.reviewed = false;
+            if (event.target.name !== 'ongoing') row.confirm_ongoing = false;
+          }
         }
       "
     >
       <div class="space-y-2 break-words">
         <h4 class="font-medium">{{ t('PLUGENT_SETUP.originalLine') }}</h4>
+        <button type="button" class="text-n-brand" @click="split(row)">
+          {{ t('PLUGENT_SETUP.splitLines') }}
+        </button>
+        <button
+          v-if="row !== proposals.at(-1)"
+          type="button"
+          class="ms-3 text-n-brand"
+          @click="combine(row)"
+        >
+          {{ t('PLUGENT_SETUP.combineNext') }}
+        </button>
         <p>
           <component
             :is="index % 2 ? 'mark' : 'span'"
@@ -290,6 +366,13 @@ function saveReviewed(row) {
             {{ part }}
           </component>
         </p>
+        <KnowledgeScope
+          :entry="row"
+          :fields="fields"
+          :account-id="accountId"
+          :timezone="timezone"
+          @patch="Object.assign(row, $event, { reviewed: false })"
+        />
         <p v-if="row.scope_hint">
           {{ t('PLUGENT_SETUP.suggestedScope', { scope: row.scope_hint }) }}
         </p>
@@ -363,8 +446,17 @@ function saveReviewed(row) {
           <input
             v-model="row.expires_at"
             type="datetime-local"
-            :required="row.timed_offer"
+            :required="row.timed_offer || draftFlags(row).timedOffer"
           />
+        </label>
+        <label v-if="row.decision === 'publish' && !row.expires_at">
+          <input
+            v-model="row.confirm_ongoing"
+            type="checkbox"
+            name="ongoing"
+            required
+          />
+          {{ t('PLUGENT_SETUP.ongoing') }}
         </label>
         <label>
           {{ t('PLUGENT_SETUP.knowledgeCategory') }}

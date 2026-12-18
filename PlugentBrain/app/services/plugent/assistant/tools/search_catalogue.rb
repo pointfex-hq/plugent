@@ -57,7 +57,7 @@ class Plugent::Assistant::Tools::SearchCatalogue
     return {} if items.empty?
 
     Plugent::CatalogueVariant.where(account_id: account_id, catalogue_item_id: items.map(&:id))
-                             .order(:id).select { |variant| Plugent::CatalogueFields.public_variant_options(variant.options).any? }
+                             .order(:id)
                              .group_by(&:catalogue_item_id)
   end
 
@@ -92,7 +92,7 @@ class Plugent::Assistant::Tools::SearchCatalogue
 
   def item_haystack(item, variants)
     parts = [item.name, item.sku, item.category, item.description]
-    parts.concat(Matching.flatten_values(Plugent::CatalogueFields.public_custom_fields(item.custom_fields)))
+    parts.concat(Matching.flatten_values(Plugent::CatalogueFields.public_item_fields(item)))
     parts << item.custom_fields['assistant_aliases'] if item.custom_fields.is_a?(Hash)
     variants.each { |variant| parts.concat(Plugent::CatalogueFields.public_variant_options(variant.options).values) }
     Matching.normalize(parts.compact.join(' '))
@@ -134,11 +134,13 @@ class Plugent::Assistant::Tools::SearchCatalogue
   end
 
   def serialize_item(item, variants)
+    visible = variants.count { |v| Plugent::CatalogueFields.public_variant_options(v.options).any? }
+    blocked = variants.any? && visible.zero?
     {
       id: item.id, revision: item.revision, kind: item.kind, name: item.name, sku: item.sku,
-      category: item.category, price_mode: item.price_mode, price_bdt: Matching.format_money(item.price_bdt),
-      stock: item.stock, stock_state: Matching.stock_state(item.stock),
-      variant_count: variants.size, summary: item.description.to_s.truncate(160)
+      category: item.category, price_mode: item.price_mode, price_bdt: blocked ? nil : Matching.format_money(item.price_bdt),
+      stock: blocked ? nil : item.stock, stock_state: blocked ? 'unknown' : Matching.stock_state(item.stock),
+      variant_count: blocked ? 1 : visible, summary: item.description.to_s.truncate(160)
     }
   end
 end

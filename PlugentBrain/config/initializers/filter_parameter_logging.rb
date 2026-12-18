@@ -15,7 +15,9 @@ Rails.application.config.filter_parameters += [
 ]
 
 # Uploaded photos can expose the original filename and temporary path when logged.
-Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|mapping|photo|text|preview_session_id)\z/]
+Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|mapping|photo|text|previous_text|replacement|preview_session_id)\z/]
+
+Rails.application.config.filter_parameters += [/\A(?:conditions|exceptions)\z/]
 
 # Canned response `files` are signed blob ids, which open the file without a session.
 Rails.application.config.filter_parameters += [/\Afiles\z/]
@@ -28,5 +30,5 @@ Rails.application.config.filter_parameters += [filter_regex]
 
 # ActiveRecord filters binds on Base. Cover staged CSV payloads and the SKU conflict lookup.
 ActiveSupport.on_load(:active_record) do
-  self.filter_attributes += [/\A(?:rows|accepted|normalized_sku)\z/]
+  self.filter_attributes += [/\A(?:conditions|exceptions|rows|accepted|normalized_sku)\z/]
 end

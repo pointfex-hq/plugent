@@ -43,12 +43,12 @@ else
       @shop = FactoryBot.create(:account)
       @owner = FactoryBot.create(:user, account: @shop, role: :administrator)
       @store = Plugent::Assistant::PreviewTurns.new(account_id: @shop.id, actor_id: @owner.id)
-      @key = "plugent:test_chat:#{@shop.id}:#{@owner.id}:#{@id}"
+      @key = Plugent::Assistant::PreviewKeys.new(account_id: @shop.id, actor_id: @owner.id).turn(@id)
       Plugent::PreviewTurnJob.queue_adapter = :sidekiq
     end
 
     def run
-      @store.create(request_id: @id, text: 'What is the price of cotton shirts?', preview_session_id: nil)
+      create_turn
       before_dispatch = ENV.fetch('PROBE_BEFORE_DISPATCH', nil)
       marker = before_dispatch ? "#{@queue}:ready" : @queue
       with_worker do
@@ -71,6 +71,12 @@ else
 
     private
 
+    def create_turn
+      @store.create(request_id: @id, text: 'What is the price of cotton shirts?', preview_session_id: nil) do |_, server_id|
+        @server_id = server_id
+      end
+    end
+
     def verify(reserved, calls)
       turn = @store.show(@id)
       raise 'Missing terminal failure' unless turn[:reason_code] == 'preview_worker_timeout' && turn[:status] == 'failed'
@@ -88,7 +94,7 @@ else
     end
 
     def enqueue
-      Plugent::PreviewTurnJob.set(queue: @queue).perform_later(@shop.id, @owner.id, @id)
+      Plugent::PreviewTurnJob.set(queue: @queue).perform_later(@shop.id, @owner.id, @id, @server_id)
     end
 
     def wait_until

@@ -11,10 +11,10 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
     policy = current_policy
     turn = store.create(request_id: body['request_id'], preview_session_id: body['preview_session_id'].presence,
                         text: message_text(body), photo: photo_bytes(body['photo'], policy), policy_revision: policy.revision,
-                        replacement: replacement(body))
-    id = turn.fetch(:turn_id)
-    ::Plugent::PreviewTurnJob.perform_later(params[:account_id].to_i, current_user.id, id) if turn[:status] == 'queued'
-    turn = presented_turn(store, id) if turn[:status] == 'completed'
+                        replacement: replacement(body)) do |id, server_id|
+      ::Plugent::PreviewTurnJob.perform_later(params[:account_id].to_i, current_user.id, id, server_id)
+    end
+    turn = presented_turn(store, turn.fetch(:turn_id)) if turn[:status] == 'completed'
     render json: { data: turn }, status: :accepted
   end
 
@@ -36,7 +36,7 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
 
   def usage
     response.headers['Cache-Control'] = 'private, no-store'
-    account_id = with_shop(&:id)
+    account_id = preview_account_id
     render json: { data: ::Plugent::Assistant::ReplyBudget.new.usage(account_id) }
   end
 
@@ -101,11 +101,18 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   end
 
   def current_policy
-    with_shop { |account| ::Plugent::Assistant::PreviewPolicy.for_shop(account.id) }
+    ::Plugent::Assistant::PreviewPolicy.load(account_id: params[:account_id], actor: current_user)
+  end
+
+  def preview_account_id
+    with_shop do |account|
+      ::Plugent::Assistant::PreviewIdentity.check_owner!(account, current_user.id)
+      account.id
+    end
   end
 
   def preview_store
-    account_id = with_shop(&:id)
+    account_id = preview_account_id
     ::Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: current_user.id)
   end
 end

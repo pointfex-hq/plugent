@@ -49,10 +49,11 @@ module Plugent::Assistant::Agent::PromptBuilder
   def sanitize_history(history, limits)
     Array(history).last(limits.max_history_messages).filter_map do |entry|
       role, content = extract_history_entry(entry)
-      next unless %w[user assistant].include?(role) && content.is_a?(String) && content.present?
+      # Historical assistant prose has no current evidence and may already have expired.
+      next unless role == 'user' && content.is_a?(String) && content.present?
 
       truncated = content.slice(0, limits.max_input_chars)
-      role == 'user' ? Contract.user_message(truncated) : Contract.assistant_message(content: truncated)
+      Contract.user_message(truncated)
     end
   end
 

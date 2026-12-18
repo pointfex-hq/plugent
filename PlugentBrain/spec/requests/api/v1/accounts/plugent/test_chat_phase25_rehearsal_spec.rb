@@ -159,16 +159,16 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
 
   def run_preview_turn(text:)
     turn_id = SecureRandom.uuid
-    turn_keys << "plugent:test_chat:#{shop.id}:#{owner.id}:#{turn_id}"
+    turn_keys << Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(turn_id)
     headers = owner.create_new_auth_token
     post "#{base_path}/turns", params: { request_id: turn_id, text: text }, headers: headers, as: :json
-    Plugent::PreviewTurnJob.perform_now(shop.id, owner.id, turn_id)
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob)
     get "#{base_path}/turns/#{turn_id}", headers: headers, as: :json
     response.parsed_body.fetch('data')
   end
 
   def post_quote_fragment(id, text, **params)
-    turn_keys << "plugent:test_chat:#{shop.id}:#{owner.id}:#{id}"
+    turn_keys << Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(id)
     post "#{base_path}/turns", params: params.merge(request_id: id, text: text), headers: owner.create_new_auth_token, as: :json
     expect(response).to have_http_status(:accepted)
     response.parsed_body.fetch('data')
@@ -186,7 +186,7 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
     first = post_quote_fragment(first_id, previous)
     post_quote_fragment(next_id, "na XL\nSylhet e kal pabo?", preview_session_id: first.fetch('preview_session_id'),
                                                               replacement: { turn_id: first_id, previous_text: previous })
-    [first_id, next_id].each { |id| Plugent::PreviewTurnJob.perform_now(shop.id, owner.id, id) }
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob)
     expect(poll_quote_turn(first_id)).to include('status' => 'superseded')
     [next_id, poll_quote_turn(next_id)]
   end
@@ -202,7 +202,7 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
   def change_stock(variant, stock)
     revision = Plugent::ShopContext.with(account_id: shop.id, actor: owner) { variant.reload.revision }
     patch "/api/v1/accounts/#{shop.id}/plugent/catalogue/#{variant.catalogue_item_id}/variants/#{variant.id}",
-          params: { stock: stock, revision: revision }, headers: owner.create_new_auth_token, as: :json
+          params: { stock: stock, revision: revision, publish: true }, headers: owner.create_new_auth_token, as: :json
     expect(response).to have_http_status(:ok)
   end
 

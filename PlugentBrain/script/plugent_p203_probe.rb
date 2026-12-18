@@ -155,9 +155,10 @@ def preview_session(owner, account_id)
   store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: owner.id)
   token = nil
   lambda do |text|
-    turn = store.create(request_id: SecureRandom.uuid, preview_session_id: token, text: text)
+    turn = store.create(request_id: SecureRandom.uuid, preview_session_id: token, text: text) do |request_id, server_id|
+      Plugent::PreviewTurnJob.perform_now(account_id, owner.id, request_id, server_id)
+    end
     token = turn.fetch(:preview_session_id)
-    Plugent::PreviewTurnJob.perform_now(account_id, owner.id, turn.fetch(:turn_id))
     store.show(turn.fetch(:turn_id))
   end
 end

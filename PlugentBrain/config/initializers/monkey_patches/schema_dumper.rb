@@ -30,7 +30,8 @@ module ActiveRecord
             ['plugent.import_previews', 'import_schema_v1', 'PlugentImportSchemaV1'],
             ['plugent.catalogue_images', 'catalogue_details_schema_v1', 'PlugentCatalogueDetailsSchemaV1'],
             ['plugent.llm_attempt_ledgers', 'llm_spend_schema_v1', 'PlugentLlmSpendSchemaV1'],
-            ['plugent.llm_runtime_controls', 'llm_controls_schema_v1', 'PlugentLlmControlsSchemaV1']
+            ['plugent.llm_runtime_controls', 'llm_controls_schema_v1', 'PlugentLlmControlsSchemaV1'],
+            ['plugent.knowledge_gaps', 'knowledge_gaps_schema_v1', 'PlugentKnowledgeGapsSchemaV1']
           ].each do |table, file, constant|
             emit_plugent_helper(stream, file, constant, force: true) if @connection.data_source_exists?(table)
           end
@@ -51,6 +52,23 @@ module ActiveRecord
           return unless plugent_policy_exists?('catalogue_items', 'assistant_read')
 
           emit_plugent_helper(stream, 'assistant_runtime_schema_v1', 'PlugentAssistantRuntimeSchemaV1')
+          emit_plugent_owner_extensions(stream)
+        end
+
+        def emit_plugent_owner_extensions(stream)
+          return unless @connection.data_source_exists?('plugent.shop_fields')
+
+          emit_plugent_helper(stream, 'shop_fields_schema_v1', 'PlugentShopFieldsSchemaV1',
+                              force: true)
+          return unless plugent_column?('plugent.business_settings', :flat_fee_confirmed)
+
+          emit_plugent_helper(stream, 'fee_confirmation_schema_v1', 'PlugentFeeConfirmationSchemaV1')
+          return unless plugent_column?('plugent.variant_identities', :option_order)
+
+          emit_plugent_helper(stream, 'option_order_schema_v1', 'PlugentOptionOrderSchemaV1')
+          return unless plugent_column?('plugent.knowledge_entries', :topic_revision)
+
+          emit_plugent_helper(stream, 'knowledge_scope_schema_v1', 'PlugentKnowledgeScopeSchemaV1')
         end
 
         def emit_plugent_helper(stream, file, constant, force: false)
@@ -64,22 +82,18 @@ module ActiveRecord
         end
 
         def plugent_function_exists?(name)
-          sql = <<~SQL.squish
-            SELECT 1 FROM pg_proc proc
-            JOIN pg_namespace ns ON ns.oid = proc.pronamespace
-            WHERE ns.nspname = 'plugent' AND proc.proname = #{@connection.quote(name)}
-          SQL
-          @connection.select_value(sql).present?
+          functions = Arel::Table.new(:pg_proc)
+          schemas = Arel::Table.new(:pg_namespace)
+          query = functions.project(functions[:oid]).join(schemas).on(schemas[:oid].eq(functions[:pronamespace]))
+          query.where(schemas[:nspname].eq('plugent')).where(functions[:proname].eq(name))
+          @connection.select_value(query.take(1)).present?
         end
 
         def plugent_policy_exists?(table, policy)
-          sql = <<~SQL.squish
-            SELECT 1 FROM pg_policies
-            WHERE schemaname = 'plugent'
-              AND tablename = #{@connection.quote(table)}
-              AND policyname = #{@connection.quote(policy)}
-          SQL
-          @connection.select_value(sql).present?
+          policies = Arel::Table.new(:pg_policies)
+          query = policies.project(policies[:policyname]).where(policies[:schemaname].eq('plugent'))
+          query.where(policies[:tablename].eq(table)).where(policies[:policyname].eq(policy))
+          @connection.select_value(query.take(1)).present?
         end
 
         def extensions(stream)

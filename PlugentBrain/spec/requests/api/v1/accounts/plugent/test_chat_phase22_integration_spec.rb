@@ -106,7 +106,7 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
 
   def submit_turn(account:, owner:, text:, session_token: nil)
     turn_id = SecureRandom.uuid
-    created_turn_keys << "plugent:test_chat:#{account.id}:#{owner.id}:#{turn_id}"
+    created_turn_keys << Plugent::Assistant::PreviewKeys.new(account_id: account.id, actor_id: owner.id).turn(turn_id)
     headers = owner.create_new_auth_token
     path = "/api/v1/accounts/#{account.id}/plugent/test_chat"
     enqueue_turn(path, headers, { request_id: turn_id, preview_session_id: session_token, text: text }.compact)
@@ -278,12 +278,12 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
     headers = owner_a.create_new_auth_token
     path = "/api/v1/accounts/#{shop_a.id}/plugent/test_chat"
     cancelled_id = SecureRandom.uuid
-    created_turn_keys << "plugent:test_chat:#{shop_a.id}:#{owner_a.id}:#{cancelled_id}"
+    created_turn_keys << Plugent::Assistant::PreviewKeys.new(account_id: shop_a.id, actor_id: owner_a.id).turn(cancelled_id)
     post "#{path}/turns", params: { request_id: cancelled_id, text: 'Hi' }, headers: headers, as: :json
     expect(response).to have_http_status(:accepted)
     delete "#{path}/turns/#{cancelled_id}", headers: headers, as: :json
     expect(response).to have_http_status(:no_content)
-    Plugent::PreviewTurnJob.perform_now(shop_a.id, owner_a.id, cancelled_id)
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob)
     get "#{path}/turns/#{cancelled_id}", headers: headers, as: :json
     expect(response).to have_http_status(:not_found)
 

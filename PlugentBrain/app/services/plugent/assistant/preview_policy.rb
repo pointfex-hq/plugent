@@ -10,7 +10,10 @@ class Plugent::Assistant::PreviewPolicy
   end
 
   def self.load(account_id:, actor:)
-    Plugent::ShopContext.with(account_id: account_id, actor: actor, owner: true) { |account| for_shop(account.id) }
+    Plugent::ShopContext.with(account_id: account_id, actor: actor, owner: true) do |account|
+      Plugent::Assistant::PreviewIdentity.check_owner!(account, actor.id)
+      for_shop(account.id)
+    end
   end
 
   def self.for_shop(account_id)

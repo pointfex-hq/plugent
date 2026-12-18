@@ -241,9 +241,14 @@ module Plugent::Assistant
 
     def delivery_facts(account_id)
       setting = Plugent::BusinessSetting.find_by(account_id: account_id)
-      return unless setting
+      return unless setting&.delivery_configured?
+      return if Plugent::Assistant::DeliveryPolicyEligibility.qualifying_policies?(account_id: account_id)
 
-      fees = setting.slice(:delivery_fee_bdt, :delivery_fee_inside_dhaka_bdt, :delivery_fee_outside_dhaka_bdt)
+      fees = if setting.delivery_mode == 'flat'
+               setting.slice(:delivery_fee_bdt)
+             else
+               setting.slice(:delivery_fee_inside_dhaka_bdt, :delivery_fee_outside_dhaka_bdt)
+             end
       setting.slice(:id, :revision).merge(fees.transform_values { |amount| format_money(amount) })
     end
 

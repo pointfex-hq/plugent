@@ -156,20 +156,20 @@ class Plugent::Assistant::Agent::DirectReplyBoundary
        আমাদের\s+(?:কাছে|দোকানে|শোরুমে|স্টকে|দাম|ডেলিভারি|অফার|পণ্য))(?![\p{L}\p{M}])
   }ix
 
+  # A published note can describe a policy. It cannot establish transactional facts.
+  def self.protected_claim?(text)
+    normalized = text.to_s.unicode_normalize(:nfkc).tr('০১২৩৪৫৬৭৮৯', '0-9')
+    pricing_or_promo_claim?(normalized) || availability_claim?(normalized) ||
+      (FULFILLMENT_ACTION.match?(normalized) && FULFILLMENT_CUE.match?(normalized)) ||
+      /\b(?:order|payment)\s+(?:is\s+)?(?:confirmed|received|paid|dispatched|cancelled|shipped|delivered)\b/i.match?(normalized)
+  end
+
   def self.seller_claim?(text)
     normalized = text.to_s.unicode_normalize(:nfkc).tr('’', "'")
     return true if Plugent::Assistant::Router::SKU.match?(normalized)
 
-    DEICTIC_COMMERCE.match?(normalized) ||
-      fulfillment_claim?(normalized) ||
-      availability_claim?(normalized) ||
-      policy_claim?(normalized) ||
-      pricing_or_promo_claim?(normalized) ||
-      COMMITMENT_AND_CONTACT.match?(normalized)
-  end
-
-  def self.fulfillment_claim?(text)
-    FULFILLMENT_NOUN.match?(text) || (FULFILLMENT_ACTION.match?(text) && FULFILLMENT_CUE.match?(text))
+    DEICTIC_COMMERCE.match?(normalized) || FULFILLMENT_NOUN.match?(normalized) ||
+      protected_claim?(normalized) || policy_claim?(normalized) || COMMITMENT_AND_CONTACT.match?(normalized)
   end
 
   def self.availability_claim?(text)
@@ -188,5 +188,5 @@ class Plugent::Assistant::Agent::DirectReplyBoundary
       (FREE_WORD.match?(text) && FREE_CUE.match?(text))
   end
 
-  private_class_method :fulfillment_claim?, :availability_claim?, :policy_claim?, :pricing_or_promo_claim?
+  private_class_method :availability_claim?, :policy_claim?, :pricing_or_promo_claim?
 end

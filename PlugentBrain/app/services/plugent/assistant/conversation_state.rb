@@ -67,7 +67,7 @@ class Plugent::Assistant::ConversationState
   end
 
   def self.redis_key(account_id, conversation_key)
-    "plugent:assistant:conversation:#{account_id}:#{Digest::SHA256.hexdigest(conversation_key)}"
+    Plugent::Assistant::PreviewKeys.conversation(:conversation, account_id, conversation_key)
   end
 
   private

@@ -118,7 +118,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
   def cleanup_e2e_shops!
     [[shop_a, owner_a], [shop_b, owner_b]].each do |account, owner|
       Plugent::ShopContext.with(account_id: account.id, actor: owner, write: true) do
-        [Plugent::CatalogueVariant, Plugent::CatalogueItem, Plugent::KnowledgeEntry, Plugent::BusinessSetting].each do |model|
+        [Plugent::KnowledgeEntry, Plugent::CatalogueVariant, Plugent::CatalogueItem, Plugent::BusinessSetting].each do |model|
           model.where(account_id: account.id).delete_all
         end
       end
@@ -463,6 +463,9 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
   end
 
   it 'keeps shop-wide knowledge valid while rejecting foreign, expired, and stale-revision FAQ sources under RLS', :aggregate_failures do
+    general = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'policy', title: 'Repairs', body: 'Bring a receipt.', active: true)
+    end
     expired_faq = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
       Plugent::KnowledgeEntry.create!(
         account_id: shop_a.id, kind: 'policy', title: 'Expired Promo', body: 'Expired offer.',
@@ -481,8 +484,10 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
 
       expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: seeded[:showroom].id, revision: seeded[:showroom].revision }]))
+        .to be(false) # Free delivery amounts must come from an applicable rate.
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: general.id, revision: general.revision }]))
         .to be(true)
-      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: seeded[:showroom].id, revision: seeded[:showroom].revision + 1 }]))
+      expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: general.id, revision: general.revision + 1 }]))
         .to be(false)
       expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: expired_faq.id, revision: expired_faq.revision }]))
         .to be(false)

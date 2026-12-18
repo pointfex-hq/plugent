@@ -27,9 +27,9 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     date = Time.current.in_time_zone('Asia/Dhaka').to_date
     redis.del("plugent:reply:spend:#{shop.id}:#{date}")
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::KnowledgeEntry.where(account_id: shop.id).delete_all
       Plugent::CatalogueVariant.where(account_id: shop.id).delete_all
       Plugent::CatalogueItem.where(account_id: shop.id).delete_all
-      Plugent::KnowledgeEntry.where(account_id: shop.id).delete_all
       Plugent::BusinessSetting.where(account_id: shop.id).delete_all
     end
     owner.account_users.delete_all
@@ -74,7 +74,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     provider
   end
 
-  it 'injects shop persona with untrusted delimiter and retains multi-turn history across follow-ups and corrections' do
+  it 'injects shop persona with untrusted delimiter and retains multi-turn history across follow-ups and corrections', :aggregate_failures do
     black, blue = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       ['Black Cotton Panjabi', 'Blue Linen Shirt'].map do |name|
         item = Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: name,
@@ -100,6 +100,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(system_prompt).to include('<shop_owner_instructions>', 'Always greet politely and mention COD is available.')
 
     fifth_user_history = provider.requests[8].messages.select { |msg| msg.role == 'user' }.map(&:content)
+    expect(provider.requests[8].messages.map(&:role)).not_to include('assistant')
     expect(fifth_user_history).to eq(['show me a panjabi', 'black', 'L', 'price?', 'material?'])
 
     sixth_user_history = provider.requests[10].messages.select { |msg| msg.role == 'user' }.map(&:content)

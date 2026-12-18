@@ -31,12 +31,7 @@ module Plugent::Assistant::Tools::CatalogueEligibility
   end
 
   def public_options(variants)
-    Plugent::CatalogueFields::PUBLIC_VARIANT_OPTIONS.map do |key|
-      quoted = Arel::Nodes.build_quoted(key)
-      json_value = Arel::Nodes::InfixOperation.new('->', variants[:options], quoted)
-      text_value = Arel::Nodes::InfixOperation.new('->>', variants[:options], quoted)
-      string = Arel::Nodes::NamedFunction.new('jsonb_typeof', [json_value]).eq('string')
-      string.and(Arel::Nodes::NamedFunction.new('btrim', [text_value]).not_eq(''))
-    end.reduce(:or)
+    # B04 stores only selectable options in this projection. Private tuples live under owner-only RLS.
+    variants[:options].not_eq({})
   end
 end

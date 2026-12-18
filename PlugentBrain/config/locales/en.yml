@@ -49,6 +49,8 @@ en:
         preview_expired: "This preview has expired. Upload a new file to continue."
         no_valid_rows: "Fix the file or choose a different file before importing."
         stale_revision: "This was changed in another tab. Reload and try again."
+        knowledge_conflict: "An overlapping answer already exists for this title and scope. Edit that answer or change the dates."
+        knowledge_validity: "Enter an end date for a temporary answer or promotional benefit. Only ongoing facts can be confirmed without an end date."
         record_not_found: "This record is unavailable."
         variant_limit: "This item has reached the variant limit."
         duplicate_options: "A variant already uses those options."

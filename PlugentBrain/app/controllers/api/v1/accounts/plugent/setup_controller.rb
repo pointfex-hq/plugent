@@ -32,7 +32,7 @@ class Api::V1::Accounts::Plugent::SetupController < Api::V1::Accounts::Plugent::
     {
       settings: ::Plugent::BusinessSetting.exists?(account_id: account.id),
       catalogue: ::Plugent::CatalogueItem.exists?(account_id: account.id, status: 'visible'),
-      knowledge: ::Plugent::KnowledgeEntry.exists?(account_id: account.id, active: true)
+      knowledge: ::Plugent::KnowledgeEntry.eligible_for_assistant(account.id).exists?
     }
   end
 
@@ -40,7 +40,7 @@ class Api::V1::Accounts::Plugent::SetupController < Api::V1::Accounts::Plugent::
     progress = readiness(account)
     {
       template_key: profile.template_key, step: profile.step, revision: profile.persisted? ? profile.revision : 0,
-      completed: profile.completed && progress.values.all?, readiness: progress
+      completed: profile.completed, readiness: progress
     }
   end
 
@@ -48,25 +48,18 @@ class Api::V1::Accounts::Plugent::SetupController < Api::V1::Accounts::Plugent::
     template = body.fetch('template_key', profile.template_key)
     step = body.fetch('step', profile.step)
     completed = body.fetch('completed', false)
-    validate_step!(profile, step, completed, account)
+    validate_step!(profile, step, completed)
     revision = profile.persisted? ? profile.revision + 1 : 1
     profile.update!(template_key: template, step: step, completed: completed, revision: revision)
     ::Plugent::ShopContext.mark_data_started!(account)
   end
 
-  def validate_step!(profile, step, completed, account)
+  def validate_step!(profile, step, completed)
     invalid!('step') unless valid_step?(step, profile.step)
     invalid!('completed') unless [true, false].include?(completed) && (!completed || step == 4)
-    validate_readiness!(account, step) if step > 2
   end
 
   def valid_step?(step, previous)
     step.is_a?(Integer) && (1..4).cover?(step) && step <= previous + 1
-  end
-
-  def validate_readiness!(account, step)
-    progress = readiness(account)
-    invalid!('settings') unless progress[:settings]
-    invalid!('catalogue', 'knowledge') if step == 4 && !(progress[:catalogue] && progress[:knowledge])
   end
 end

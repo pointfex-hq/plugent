@@ -1,7 +1,14 @@
 <script setup>
 import { onBeforeUnmount, ref, watch } from 'vue';
+import ShopFields from './ShopFields.vue';
 import KnowledgeIntake from './KnowledgeIntake.vue';
-import { knowledgeFields, knowledgeKinds } from './knowledgeIntake';
+import {
+  knowledgeFields,
+  knowledgeKinds,
+  shopTime,
+  reviewFlags,
+} from './knowledgeIntake';
+import KnowledgeScope from './KnowledgeScope.vue';
 import { usePlugentLocale } from './usePlugentLocale';
 import { workspaceFieldClass } from './workspaceStyles';
 import Button from 'dashboard/components-next/button/Button.vue';
@@ -16,6 +23,8 @@ const { t } = usePlugentLocale();
 const { accountId, accountScopedRoute } = useAccount();
 const profile = ref(null);
 const settings = ref(null);
+const shopFields = ref([]);
+const savedZone = ref('Asia/Dhaka');
 const templates = ref([]);
 const entries = ref([]);
 const nextKnowledgeCursor = ref(null);
@@ -41,6 +50,7 @@ let generation = 0;
 
 const fieldClass = workspaceFieldClass;
 const publicationLabels = {
+  scheduled: 'PLUGENT_SETUP.scheduled',
   published: 'PLUGENT_SETUP.knowledgePublished',
   private: 'PLUGENT_SETUP.knowledgeSavedPrivate',
   inactive: 'PLUGENT_SETUP.knowledgeSavedInactive',
@@ -77,6 +87,7 @@ async function load() {
   errorMessage.value = '';
   profile.value = null;
   settings.value = null;
+  shopFields.value = [];
   templates.value = [];
   entries.value = [];
   nextKnowledgeCursor.value = null;
@@ -91,8 +102,9 @@ async function load() {
     if (request !== generation) return;
     profile.value = setup.data.data;
     templates.value = available.data.data;
-    templateKey.value = profile.value.template_key || '';
+    templateKey.value = profile.value.template_key || 'blank';
     settings.value = preferences.data.data;
+    savedZone.value = settings.value.shop_timezone || 'Asia/Dhaka';
     entries.value = knowledge.data.data;
     nextKnowledgeCursor.value = knowledge.data.meta.next_cursor;
   } catch (error) {
@@ -131,7 +143,8 @@ const goTo = (step, completed = false) =>
     if (!isCurrent()) return;
     profile.value = data.data;
     if (!settings.value.revision) {
-      settings.value.tone = selectedTemplate(profile.value.template_key).tone;
+      settings.value.tone =
+        selectedTemplate(profile.value.template_key)?.tone || 'professional';
     }
   });
 
@@ -159,16 +172,20 @@ const saveSettings = () =>
     } = settings.value;
     const { data } = await updateWorkspace(shop, 'settings', {
       ...attributes,
+      delivery_fee_bdt: attributes.delivery_fee_bdt || null,
       delivery_fee_inside_dhaka_bdt: inside || null,
       delivery_fee_outside_dhaka_bdt: outside || null,
     });
-    if (isCurrent()) settings.value = data.data;
+    if (isCurrent()) {
+      settings.value = data.data;
+      savedZone.value = data.data.shop_timezone;
+    }
   });
 
 const persistEntry = (record, onSaved) =>
   save(async (shop, isCurrent) => {
     const { id, ...attributes } = record;
-    const fields = knowledgeFields(attributes);
+    const fields = knowledgeFields(attributes, savedZone.value);
     const { data } = id
       ? await updateWorkspace(shop, `knowledge/${id}`, fields)
       : await createWorkspaceRecord(shop, 'knowledge', fields);
@@ -184,14 +201,11 @@ const saveEntry = () =>
     entry.value = emptyEntry();
   });
 const editEntry = item => {
-  const expires = item.expires_at && new Date(item.expires_at);
-  const local =
-    expires &&
-    new Date(expires.getTime() - expires.getTimezoneOffset() * 60000);
   entry.value = {
     ...item,
     aliases: (item.aliases || []).join(', '),
-    expires_at: local ? local.toISOString().slice(0, 16) : '',
+    starts_at: shopTime(item.starts_at, savedZone.value),
+    expires_at: shopTime(item.expires_at, savedZone.value),
   };
 };
 
@@ -250,10 +264,17 @@ onBeforeUnmount(() => {
           <h2 class="text-base font-semibold text-n-slate-12">
             {{ t('PLUGENT_SETUP.template') }}
           </h2>
+          <RouterLink
+            :to="accountScopedRoute('plugent_catalogue_import')"
+            class="text-n-brand underline"
+          >
+            {{ t('PLUGENT_SETUP.startCsv') }}
+          </RouterLink>
           <form class="space-y-4" @submit.prevent="goTo(2)">
             <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.businessType') }}
               <select v-model="templateKey" :class="fieldClass" required>
+                <option value="blank">{{ t('PLUGENT_SETUP.blank') }}</option>
                 <option value="" disabled>
                   {{ t('PLUGENT_SETUP.selectTemplate') }}
                 </option>
@@ -316,20 +337,52 @@ onBeforeUnmount(() => {
                 </option>
               </select>
             </label>
+            <label
+              >{{ t('PLUGENT_SETUP.shopTimezone')
+              }}<input
+                v-model="settings.shop_timezone"
+                :class="fieldClass"
+                required
+            /></label>
+            <label
+              >{{ t('PLUGENT_SETUP.fulfillment') }}
+              <select v-model="settings.fulfillment_method" :class="fieldClass">
+                <option
+                  v-for="method in ['delivery', 'pickup']"
+                  :key="method"
+                  :value="method"
+                >
+                  {{ t('PLUGENT_SETUP.' + method) }}
+                </option>
+              </select>
+            </label>
+            <label
+              >{{ t('PLUGENT_SETUP.deliveryMode') }}
+              <select v-model="settings.delivery_mode" :class="fieldClass">
+                <option
+                  v-for="mode in ['unconfigured', 'flat', 'zoned']"
+                  :key="mode"
+                  :value="mode"
+                >
+                  {{ t('PLUGENT_SETUP.' + mode) }}
+                </option>
+              </select>
+            </label>
             <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.deliveryFee') }}
               <input
                 v-model="settings.delivery_fee_bdt"
+                :disabled="settings.delivery_mode !== 'flat'"
                 :class="fieldClass"
                 inputmode="decimal"
                 pattern="[0-9]{1,10}([.][0-9]{1,2})?"
-                required
               />
             </label>
             <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.deliveryFeeInsideDhaka') }}
               <input
                 v-model="settings.delivery_fee_inside_dhaka_bdt"
+                :disabled="settings.delivery_mode !== 'zoned'"
                 :class="fieldClass"
                 inputmode="decimal"
                 pattern="[0-9]{1,10}([.][0-9]{1,2})?"
@@ -340,6 +393,7 @@ onBeforeUnmount(() => {
               {{ t('PLUGENT_SETUP.deliveryFeeOutsideDhaka') }}
               <input
                 v-model="settings.delivery_fee_outside_dhaka_bdt"
+                :disabled="settings.delivery_mode !== 'zoned'"
                 :class="fieldClass"
                 inputmode="decimal"
                 pattern="[0-9]{1,10}([.][0-9]{1,2})?"
@@ -371,10 +425,8 @@ onBeforeUnmount(() => {
               <input
                 type="checkbox"
                 class="h-4 w-4 shrink-0 accent-n-brand"
-                :checked="
-                  settings.assistant_channel_overrides.test_chat
-                    ?.photo_matching !== false
-                "
+                disabled
+                :checked="false"
                 @change="setPreviewPhotoMatching"
               />
               {{ t('PLUGENT_SETUP.previewPhotoMatching') }}
@@ -419,7 +471,7 @@ onBeforeUnmount(() => {
           <Button
             class="min-h-11"
             type="button"
-            :disabled="working || !settings.revision"
+            :disabled="working"
             :label="t('PLUGENT_SETUP.continue')"
             @click="goTo(3)"
           />
@@ -435,13 +487,29 @@ onBeforeUnmount(() => {
           >
             {{ t('PLUGENT_SETUP.openCatalogue') }}
           </RouterLink>
+          <ShopFields
+            :key="'fields-' + accountId"
+            :account-id="accountId"
+            @updated="shopFields = $event"
+          />
           <KnowledgeIntake
+            :fields="shopFields"
+            :timezone="savedZone"
             :key="accountId"
             :account-id="accountId"
             :working="working"
             @publish="persistEntry"
           />
-          <form class="grid gap-4" @submit.prevent="saveEntry">
+          <form
+            class="grid gap-4"
+            @submit.prevent="saveEntry"
+            @input="
+              event => {
+                if (event.target.name !== 'ongoing')
+                  entry.confirm_ongoing = false;
+              }
+            "
+          >
             <label class="grid gap-2 text-sm font-medium text-n-slate-11">
               {{ t('PLUGENT_SETUP.entryKind') }}
               <select v-model="entry.kind" :class="fieldClass">
@@ -503,14 +571,35 @@ onBeforeUnmount(() => {
               />
               {{ t('PLUGENT_SETUP.timedOffer') }}</label
             >
+            <KnowledgeScope
+              :entry="entry"
+              :account-id="accountId"
+              :fields="shopFields"
+              :timezone="savedZone"
+              @patch="Object.assign(entry, $event)"
+            />
             <label>
               {{ t('PLUGENT_SETUP.offerEnd') }}
               <input
                 v-model="entry.expires_at"
                 type="datetime-local"
-                :required="entry.timed_offer"
+                :required="
+                  entry.timed_offer ||
+                  reviewFlags(entry.title + ' ' + entry.body).timedOffer
+                "
                 :class="fieldClass"
               />
+            </label>
+            <label
+              v-if="entry.active && !entry.private_entry && !entry.expires_at"
+            >
+              <input
+                v-model="entry.confirm_ongoing"
+                type="checkbox"
+                name="ongoing"
+                required
+              />
+              {{ t('PLUGENT_SETUP.ongoing') }}
             </label>
             <label>
               {{ t('PLUGENT_SETUP.knowledgeCategory') }}
@@ -604,6 +693,28 @@ onBeforeUnmount(() => {
             {{ t('PLUGENT_SETUP.review') }}
           </h2>
           <p>{{ t('PLUGENT_SETUP.future') }}</p>
+          <ul v-if="profile.readiness">
+            <li>
+              {{ t('PLUGENT_SETUP.checkCatalogue') }} ·
+              {{
+                t(
+                  profile.readiness.catalogue
+                    ? 'PLUGENT_SETUP.readyYes'
+                    : 'PLUGENT_SETUP.readyNo'
+                )
+              }}
+            </li>
+            <li>
+              {{ t('PLUGENT_SETUP.checkKnowledge') }} ·
+              {{
+                t(
+                  profile.readiness.knowledge
+                    ? 'PLUGENT_SETUP.readyYes'
+                    : 'PLUGENT_SETUP.readyNo'
+                )
+              }}
+            </li>
+          </ul>
           <p v-if="profile.completed" role="status">
             {{ t('PLUGENT_SETUP.completed') }}
           </p>

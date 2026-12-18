@@ -32,6 +32,41 @@ module Plugent::KnowledgeText
     (?:আগামী\s*)?(?:শুক্রবার|শনিবার|রবিবার|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার) | ঈদের\s*(?:আগে|পরে)
   }ix
 
+  # Flag deadlines for explicit owner entry. Never infer an instant from prose.
+  DEADLINE = %r{
+    (?<!\d)(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})(?!\d) |
+    \b(?:until|through|expires?|ending|ends?|today\s+only|this\s+week(?:end)?|valid\s+(?:to|till)|till)\b(?!\s+\d{1,2}(?::\d{2}|\s*[ap]m)\b) |
+    (?<!\d:\d\d\s)পর্যন্ত|মেয়াদ|মেয়াদ|শুধু\s*আজ|শেষ\s*তারিখ
+  }ix
+
+  DURATION = /
+    \b(?:next|for|only)\s+(?:the\s+next\s+)?(?:\d+|[[:alpha:]]+)\s*[- ]?
+    (?:minutes?|hours?|hrs?|days?|weeks?|months?|years?)\b |
+    \b(?:\d+|[[:alpha:]]+)[ -](?:minutes?|hours?|days?|weeks?|months?)\s+only\b |
+    (?:আগামী|পরবর্তী)\s*(?:\d+|[[:alpha:]\p{M}]+)\s*(?:মিনিট|ঘণ্টা|ঘন্টা|দিন|সপ্তাহ|মাস)
+  /ix
+
+  # Relative schedules cannot safely be stored as permanent answers. Treat
+  # promotional benefits as bounded even if their duration is left implicit.
+  MONTHS = Regexp.union((Date::MONTHNAMES + Date::ABBR_MONTHNAMES).compact.map(&:downcase) +
+                       %w[জানুয়ারি ফেব্রুয়ারি মার্চ এপ্রিল মে জুন জুলাই আগস্ট সেপ্টেম্বর অক্টোবর নভেম্বর ডিসেম্বর])
+  MONTH_DATE = /(?<![[:alpha:]])(?:#{MONTHS}\.?\s+\d{1,4}|\d{1,2}(?:st|nd|rd|th)?\s+#{MONTHS})(?![[:alpha:]\d])/
+  TEMPORARY = /
+    \b(?:today|tomorrow|tonight|midnight|yesterday|weekend\s+only|limited|temporary|temporarily|while\s+supplies\s+last)\b |
+    \b(?:this|next|coming|last)\s+(?:week(?:end)?|month|year|season|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b |
+    আজ(?:কে|ই|কের)?(?:\s|[।,.!]|$)|আগামীকাল|পরশু|সাময়িক|সাময়িক|সীমিত|(?:এই|আগামী|আসছে)\s*(?:সপ্তাহ|মাস|বছর|ঈদ)
+  /ix
+  BENEFIT = /
+    (?<![-\w])(?:free(?![-\s]+of\b)|complimentary|giveaway|bonus|cashback|voucher|coupon|waiver|bogo|special\s+price)\b |
+    \b(?:buy|spend|order)\b.{0,80}\b(?:get|receive|save)\b |
+    বিনামূল্যে|ফ্রি|বোনাস|ক্যাশব্যাক|উপহার|কুপন|ভাউচার
+  /ix
+
+  def self.timed?(text)
+    normalized = text.unicode_normalize(:nfkc).delete("\u200B\uFEFF").tr('০১২৩৪৫৬৭৮৯', '0-9').squish.downcase
+    [OFFER, DEADLINE, DURATION, TEMPORARY, BENEFIT, MONTH_DATE].any? { |pattern| pattern.match?(normalized) }
+  end
+
   def self.items(text)
     text.split(BREAK).flat_map do |section|
       section = section.strip.sub(MARKER, '').strip

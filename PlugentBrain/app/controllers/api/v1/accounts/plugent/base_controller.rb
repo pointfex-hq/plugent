@@ -45,7 +45,9 @@ class Api::V1::Accounts::Plugent::BaseController < Api::BaseController
   end
 
   def serialize_variant(variant)
-    variant.slice(:id, :options, :stock, :revision).merge('price_bdt' => variant.price_bdt && ::Plugent::Money.format(variant.price_bdt))
+    owner = current_user.account_users.exists?(account_id: variant.account_id, role: :administrator)
+    options = owner ? variant.owner_options : variant.options
+    variant.slice(:id, :stock, :revision).merge('options' => options, 'price_bdt' => variant.price_bdt && ::Plugent::Money.format(variant.price_bdt))
   end
 
   def missing_resource!

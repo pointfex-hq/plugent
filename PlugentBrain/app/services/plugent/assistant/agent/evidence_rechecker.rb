@@ -84,6 +84,8 @@ class Plugent::Assistant::Agent::EvidenceRechecker
 
   def valid_knowledge?(account_id, entries)
     rows = Plugent::KnowledgeEntry.eligible_for_assistant(account_id).where(id: entries.pluck(:id)).index_by(&:id)
+    return false if rows.values.any? { |row| Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?([row.title, row.body].join(' ')) }
+
     revisions_match?(rows, entries)
   end
 

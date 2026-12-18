@@ -21,7 +21,7 @@ end
       when 'cancel'
         api(:delete, "test_chat/turns/#{id}", {}, 204)
       when 'duplicate'
-        Plugent::PreviewTurnJob.set(queue: :diag2).perform_later(@id, @own.id, id)
+        Plugent::PreviewTurnJob.set(queue: :diag2).perform_later(@id, @own.id, id, @server_ids.fetch(id))
         waitkey("done#{id}")
         R.del("done#{id}")
       end

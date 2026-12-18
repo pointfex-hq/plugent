@@ -19,10 +19,10 @@ module Plugent::Assistant::PreviewTurnScripts
       end
     end
   LUA
-  INSERT_WITH_LOCK = Plugent::Assistant::PreviewTurnAdmission::SCRIPT
   READ = "#{LOAD_TURN}return raw".freeze
   CLAIM = LOAD_TURN + <<~LUA
     if not turn or turn.status ~= 'queued' then return false end
+    if turn.server_turn_id ~= ARGV[2] or redis.call('GET', KEYS[2]) ~= turn.turn_id then return false end
     turn.status, turn.text, turn.photo, turn.claim_token = 'running', nil, nil, ARGV[1]
     turn.minimum_ttl = math.max(0, redis.call('PTTL', KEYS[1]) - #{RUN_LIMIT.in_milliseconds})
     redis.call('SET', KEYS[1], cjson.encode(turn), 'KEEPTTL')
@@ -30,12 +30,14 @@ module Plugent::Assistant::PreviewTurnScripts
   LUA
   COMPLETE = LOAD_TURN + <<~LUA
     if not turn or turn.status ~= 'running' or turn.claim_token ~= ARGV[2] then return false end
+    if redis.call('GET', KEYS[2]) ~= turn.turn_id then return false end
     local res = redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
-    if KEYS[2] and KEYS[2] ~= '' and redis.call('GET', KEYS[2]) == turn.turn_id then redis.call('DEL', KEYS[2]) end
+    redis.call('DEL', KEYS[2])
     return res
   LUA
   COMPLETE_AND_COMMIT = LOAD_TURN + <<~LUA
     if not turn or turn.status ~= 'running' or turn.claim_token ~= ARGV[10] then return 'rejected' end
+    if redis.call('GET', KEYS[5]) ~= turn.turn_id then return 'rejected' end
     if redis.call('HGET', KEYS[4], 'reason') then return 'stale_context' end
     local cur, prev_policy, ctx_raw = 0, nil, redis.call('GET', KEYS[3])
     if ctx_raw then
@@ -60,11 +62,12 @@ module Plugent::Assistant::PreviewTurnScripts
     end
     redis.call('SET', KEYS[3], cjson.encode({ version = cur + 1, commit_id = ARGV[11], state = next_state }), 'EX', tonumber(ARGV[7]))
     redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
-    if KEYS[5] and KEYS[5] ~= '' and redis.call('GET', KEYS[5]) == turn.turn_id then redis.call('DEL', KEYS[5]) end
+    redis.call('DEL', KEYS[5])
     return 'committed'
   LUA
   CANCEL = <<~LUA
     local raw = redis.call('GET', KEYS[1])
+    redis.call('SET', KEYS[2], '1', 'EX', ARGV[1])
     redis.call('SET', KEYS[1], '{"status":"cancelled"}', 'EX', ARGV[1])
     return raw or false
   LUA

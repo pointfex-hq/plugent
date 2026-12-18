@@ -43,6 +43,7 @@ def turn(mode, text, hold: nil, prior: nil, missing: false)
   R.set("cfg#{id}", { mode: mode, hold: hold, food: @simple.id, item: @item.id, xl: @xl.id, missing: missing }.to_json)
   Plugent::PreviewTurnJob.queue_as(prior ? :diag2 : :diag1)
   t=api(:post, 'test_chat/turns', body)
+  (@server_ids ||= {})[id] = @store.send(:read, id).fetch(:server_turn_id)
   @session=t['preview_session_id']
   waitkey("#{hold ? 'ready' : 'done'}#{id}")
   show(id, mode) unless hold
@@ -114,7 +115,7 @@ if ARGV.first=='crash'
   id=turn('crash', 'Nila XL price?', hold: phase)[:request_id]
   counts=A::AttemptReconciler.new.reconcile(account_ids: [@id], stale_after_seconds: 0)
   R.expire(@store.send(:key, id), 1500)
-  Plugent::PreviewTurnJob.set(queue: :diag2).perform_later(@id, @own.id, id)
+  Plugent::PreviewTurnJob.set(queue: :diag2).perform_later(@id, @own.id, id, @server_ids.fetch(id))
   waitkey("done#{id}")
   attempts=ledger(id)
   turn=@store.show(id)
@@ -198,7 +199,9 @@ unless ARGV.include?('--extra-only')
       R.rpush("release#{id}", 'go')
     end
     waitkey("done#{id}")
-    puts "late history keys #{R.keys("plugent:assistant:memory:#{@id}:*").length}"
+    sid = Rails.application.message_verifier('plugent_test_chat').verify(@session).last
+    history_key = A::ConversationMemory.new.history_key(@id, "preview:#{sid}")
+    raise 'Late history after cancellation' if R.exists?(history_key)
   }
   attempt('quantity-location') {
     seed

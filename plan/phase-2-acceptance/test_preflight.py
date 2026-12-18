@@ -15,7 +15,7 @@ class PreflightTests(unittest.TestCase):
         service = {"revision": "candidate", "image": "image", "runtime_role": "gate1_runtime", "tmpfs": True, "profile": "a"*64, "fixtures": "b"*64, "disabled": True, "database": "test"}
         self.receipt = {
             "role": "gate1_runtime", "dirty": False, "db_name": "test", "profile": "a"*64, "fixtures": "b"*64, "git_sha": "candidate", "rails": service, "sidekiq": copy.deepcopy(service),
-            "database": {"vector_version": "0.8", "forced_rls": True, "tables": list(preflight.TABLES), "grants": True, "isolated": True, "superuser": False,
+            "database": {"knowledge_scope": True, "fee_confirmation": True, "vector_version": "0.8", "forced_rls": True, "tables": list(preflight.TABLES), "grants": True, "isolated": True, "superuser": False,
                          "bypass_rls": False, "create_role": False, "create_db": False},
             "photo_persistence": {"save": "", "appendonly": "no"}, "photo_tmpfs": True,
             "model_sha256": preflight.MODEL_SHA, "model_read_only": True,
@@ -70,7 +70,7 @@ class PreflightTests(unittest.TestCase):
         for section, field, value in [
             ("rails", "disabled", False), ("sidekiq", "disabled", False),
             ("database", "tables", ["catalogue_items"]), ("database", "grants", False),
-            ("database", "isolated", False), ("database", "forced_rls", False),
+            ("database", "knowledge_scope", False), ("database", "isolated", False), ("database", "fee_confirmation", False), ("database", "forced_rls", False),
             ("database", "superuser", True), ("database", "bypass_rls", True),
             ("sidekiq", "image", "other"), ("rails", "runtime_role", "other"),
             ("rails", "profile", "0" * 64), ("sidekiq", "fixtures", "0" * 64),
@@ -101,6 +101,11 @@ class PreflightTests(unittest.TestCase):
 
     def test_missing_gaps(self):
         self.receipt["database"]["tables"].remove("knowledge_gaps")
+        with self.assertRaises(ValueError):
+            preflight.validate(self.receipt)
+
+    def test_missing_shop_fields(self):
+        self.receipt["database"]["tables"].remove("shop_fields")
         with self.assertRaises(ValueError):
             preflight.validate(self.receipt)
 

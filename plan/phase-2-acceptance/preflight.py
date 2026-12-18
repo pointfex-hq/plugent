@@ -13,7 +13,7 @@ import sys
 MODEL_SHA = "e8518f8b64e5abdd0bdb44e336a4e1367f48803c5a60462baea32dc0d18a2fd7"
 
 
-TABLES = sorted("""catalogue_items catalogue_images catalogue_variants import_previews
+TABLES = sorted("""catalogue_items catalogue_images catalogue_variants variant_identities item_field_values shop_fields import_previews
 business_settings setup_profiles knowledge_entries knowledge_gaps llm_attempt_ledgers
 llm_budget_windows llm_platform_budgets llm_runtime_controls llm_control_audits""".split())
 
@@ -75,6 +75,10 @@ def validate(receipt):
     database = receipt["database"]
     if sorted(database["tables"] or []) != TABLES or database["grants"] is not True or database["isolated"] is not True:
         raise ValueError("Invalid inventory, runtime grants or isolation")
+    if database.get('fee_confirmation') is not True:
+        raise ValueError('Missing explicit fee confirmation')
+    if database.get('knowledge_scope') is not True:
+        raise ValueError('Missing knowledge validity, scope or reviewed rates')
     if not database["vector_version"] or database["forced_rls"] is not True:
         raise ValueError("pgvector and forced Plugent RLS are required")
     if any(database[field] is not False for field in ("superuser", "bypass_rls", "create_role", "create_db")):
@@ -146,6 +150,13 @@ def main():
           AND CASE WHEN relname IN ('catalogue_images','import_previews') THEN true
             ELSE has_sequence_privilege('{role}','plugent.'||relname||'_id_seq','USAGE') END)
           FROM inventory),
+      'fee_confirmation', EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='plugent'
+                                 AND table_name='business_settings' AND column_name='flat_fee_confirmed' AND is_nullable='NO'),
+      'knowledge_scope', (SELECT count(*) = 11 FROM information_schema.columns WHERE table_schema='plugent'
+                          AND ((table_name='knowledge_entries' AND column_name IN
+                           ('starts_at','topic_id','topic_revision','variant_id','variant_revision','conditions','exceptions','lost_variant'))
+                          OR (table_name='business_settings' AND column_name IN
+                           ('delivery_mode','fulfillment_method','shop_timezone') AND is_nullable='NO'))),
       'vector_version', (SELECT extversion FROM pg_extension WHERE extname = 'vector'),
       'forced_rls', (SELECT bool_and(relrowsecurity AND relforcerowsecurity)
                     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

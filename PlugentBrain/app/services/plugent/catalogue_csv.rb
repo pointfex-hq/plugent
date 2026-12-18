@@ -26,20 +26,22 @@ class Plugent::CatalogueCsv
     @template = template
     @headers = self.class.headers(template)
     @notes = []
+    @mapping = Plugent::ImportFieldMapping.new(account, @headers)
+    @bad_groups = Set.new
   end
 
   def mapping_options(bytes)
     read_csv(bytes) do |csv|
-      { headers: mapping_headers(csv.shift), fields: destinations, required_fields: REQUIRED_DESTINATIONS }
+      @mapping.inspect_columns(mapping_headers(csv.shift), csv.shift || [])
     end
   end
 
   def preview(bytes, mapping: nil)
     parsed = read_csv(bytes) { |csv| parse(csv, mapping) }
-    eligible = skip_conflicting_skus(parsed)
+    grouped = Plugent::ImportVariantRows.group(parsed, @bad_groups) { |number| note(number, 'parent_ref', 'group_conflict') }
+    eligible = skip_conflicting_skus(grouped)
     accepted = eligible.map do |number, attrs|
-      summary = { row: number, name: attrs['name'], sku: attrs['sku'] }
-      mapping ? summary.merge(values: attrs) : summary
+      { row: number, name: attrs['name'], sku: attrs['sku'], values: attrs.deep_dup }
     end
     { rows: eligible.map(&:last), accepted: accepted, notes: @notes.sort_by { |note| note[:row] } }
   end
@@ -57,7 +59,7 @@ class Plugent::CatalogueCsv
 
   def parse(csv, mapping)
     source = csv.shift
-    columns = mapping ? mapped_columns(mapping_headers(source), mapping) : template_columns(source)
+    columns = mapping ? @mapping.resolve(mapping_headers(source), mapping) : template_columns(source)
 
     csv.each.with_index(2).filter_map do |values, number|
       raise Plugent::RequestError.new(:content_too_large, 'csv_limit') if number > MAX_ROWS + 1
@@ -88,34 +90,31 @@ class Plugent::CatalogueCsv
       normalized.none?(&:blank?) && normalized.uniq == normalized
   end
 
-  def destinations
-    @headers - ['image_reference']
-  end
-
-  def mapped_columns(headers, mapping)
-    sources = headers.each_with_index.to_h
-    invalid = mapping.keys - destinations
-    invalid |= REQUIRED_DESTINATIONS - mapping.keys
-    invalid |= mapping.filter_map { |field, header| field unless sources.key?(header) }
-    invalid |= mapping.keys if mapping.values.uniq != mapping.values
-    raise Plugent::RequestError.new(:unprocessable_entity, 'invalid_csv_mapping', invalid & destinations) if invalid.any?
-
-    mapping.transform_values { |header| sources.fetch(header) }
-  end
-
   def parse_row(values, number, columns, source_width)
     unless valid_row_shape?(values, source_width)
+      invalidate_group(values, columns)
       note(number, 'row', 'invalid_row')
       return
     end
 
-    fields = @headers.index_with { |header| columns.key?(header) ? values[columns.fetch(header)].to_s.strip : '' }
+    fields = @mapping.extract(values, columns)
     errors, attributes = validate_row(fields)
     errors.each { |field, code| note(number, field, code) }
-    return if errors.any?
+    if errors.any?
+      @bad_groups << fields['parent_ref']
+      return
+    end
 
-    note(number, 'image_reference', 'image_missing', warning: true) if @template.fetch(:kind) == 'product'
+    note(number, 'image_reference', 'image_missing', warning: true) if attributes['kind'] == 'product'
     [number, attributes]
+  rescue ArgumentError
+    invalidate_group(values, columns)
+    note(number, 'row', 'invalid_value')
+    nil
+  end
+
+  def invalidate_group(values, columns)
+    @bad_groups << values[columns['parent_ref']].to_s.strip if columns.key?('parent_ref')
   end
 
   def valid_row_shape?(values, source_width)
@@ -123,16 +122,43 @@ class Plugent::CatalogueCsv
   end
 
   def validate_row(fields)
-    money = numeric_text(fields.fetch('price_bdt'))
+    money = Plugent::ImportFieldMapping.decimal(fields.fetch('price_bdt'))
     stock = numeric_text(fields.fetch('stock'))
     info = template_fields(fields)
-    item = Plugent::CatalogueItem.new(
-      account: @account, kind: @template.fetch(:kind), name: fields.fetch('name'), sku: fields.fetch('sku'),
-      price_mode: fields.fetch('price_mode'), price_bdt: money.presence, stock: stock.presence, custom_fields: info
-    )
+    item = build_item(fields, info, money, stock)
+    options = @mapping.apply!(item, fields)
     item.valid?
     errors = row_errors(item, fields, money, stock, info)
-    [errors, item.slice(:kind, :name, :sku, :normalized_sku, :price_mode, :stock, :custom_fields).merge('price_bdt' => money.presence)]
+    [errors, staged_attributes(item, money, fields, options)]
+  end
+
+  def build_item(fields, info, money, stock)
+    Plugent::CatalogueItem.new(
+      account: @account, kind: fields['kind'].presence || @template.fetch(:kind), name: fields.fetch('name'), sku: fields.fetch('sku'),
+      category: fields['category'].presence,
+      price_mode: fields.fetch('price_mode'), price_bdt: money.presence, stock: stock.presence, custom_fields: info
+    )
+  end
+
+  def staged_attributes(item, money, fields, options)
+    attrs = item.slice(:kind, :name, :sku, :normalized_sku, :price_mode, :stock, :custom_fields)
+    attrs['price_bdt'] = money.presence
+    attrs['category'] = item.category if item.category
+    attrs['parent_ref'] = fields['parent_ref'] if fields['parent_ref'].present?
+    attrs['variant'] = variant_attributes(fields, options) if options.any?
+    raise ArgumentError if options.empty? && fields.values_at('parent_ref', 'variant_price_bdt', 'variant_stock').any?(&:present?)
+
+    attrs
+  end
+
+  def variant_attributes(fields, options)
+    raise ArgumentError if fields['parent_ref'].blank?
+
+    price = Plugent::ImportFieldMapping.decimal(fields['variant_price_bdt'].to_s)
+    stock = numeric_text(fields['variant_stock'].to_s)
+    raise ArgumentError if numeric_errors(price, stock).any? || stock.to_i > 2_147_483_647
+
+    { 'options' => options, 'price_bdt' => price.presence, 'stock' => stock.presence&.to_i }
   end
 
   def row_errors(item, fields, money, stock, info)
@@ -145,7 +171,7 @@ class Plugent::CatalogueCsv
 
   def numeric_errors(money, stock)
     errors = []
-    errors << %w[price_bdt invalid_value] if money.present? && !Plugent::Money.valid?(money)
+    errors << %w[price_bdt invalid_value] if money.present? && (!Plugent::Money.valid?(money) || BigDecimal(money).zero?)
     errors << %w[stock invalid_value] if stock.present? && !INTEGER.match?(stock)
     errors
   end
@@ -158,11 +184,11 @@ class Plugent::CatalogueCsv
 
   def typed_value(field, value)
     range = Plugent::Templates::INTEGER_FIELDS[field]
-    return value if !range && value.length <= 500
+    return Plugent::FieldValue.decode('text', value) if !range && value.length <= 500
     return unless range
 
     numeric = numeric_text(value)
-    numeric.to_i if INTEGER.match?(numeric) && range.cover?(numeric.to_i)
+    Plugent::FieldValue.decode('integer', numeric) if INTEGER.match?(numeric) && range.cover?(numeric.to_i)
   end
 
   def numeric_text(value)
@@ -171,11 +197,13 @@ class Plugent::CatalogueCsv
 
   def skip_conflicting_skus(parsed)
     proposed = parsed.filter_map { |_number, attrs| attrs['normalized_sku'] }
-    existing = Plugent::CatalogueItem.where(account_id: @account.id, normalized_sku: proposed).pluck(:normalized_sku).to_set
+    check = Plugent::ImportSkuCheck.new(@account, proposed)
     parsed.filter_map do |number, attrs|
-      sku = attrs.delete('normalized_sku')
-      if sku && !existing.add?(sku)
-        note(number, 'sku', 'duplicate_sku')
+      code, item_id = check.classify(attrs)
+      if code
+        attrs.fetch('source_rows', [number]).each do |source|
+          note(source, 'sku', code, item_id: item_id)
+        end
         next
       end
 
@@ -183,7 +211,7 @@ class Plugent::CatalogueCsv
     end
   end
 
-  def note(row, field, code, warning: false)
-    @notes << { row: row, field: field, code: code, warning: warning }
+  def note(row, field, code, warning: false, item_id: nil)
+    @notes << { row: row, field: field, code: code, warning: warning, item_id: item_id }.compact
   end
 end

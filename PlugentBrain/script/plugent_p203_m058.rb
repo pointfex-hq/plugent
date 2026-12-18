@@ -24,8 +24,9 @@ raise 'unsafe safety log' unless stream.string.include?('plugent_safety_event') 
                                  stream.string.include?('https://www.police.gov.bd/en/hot_line_number') &&
                                  !stream.string.include?(message) && !stream.string.include?(conversation)
 store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id)
-turn = store.create(request_id: SecureRandom.uuid, preview_session_id: nil, text: message)
-Plugent::PreviewTurnJob.perform_now(account_id, actor.id, turn.fetch(:turn_id))
+turn = store.create(request_id: SecureRandom.uuid, preview_session_id: nil, text: message) do |request_id, server_id|
+  Plugent::PreviewTurnJob.perform_now(account_id, actor.id, request_id, server_id)
+end
 preview = store.show(turn.fetch(:turn_id))
 raise 'Test Chat did not retain the safety result' unless preview[:status] == 'completed' && preview[:handoff] == handoff &&
                                                           preview[:reply_text] == expected && preview[:sources] == []

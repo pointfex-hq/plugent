@@ -190,18 +190,24 @@ end
 enabled = Plugent::Assistant::PreviewPolicy.load(account_id: 1, actor: owners.first)
 raise 'Preview candidate did not enable for rollback smoke' unless enabled.model_enabled?
 
-queued = store.create(request_id: SecureRandom.uuid, preview_session_id: nil, text: 'P2-DHK-TAN price?', policy_revision: enabled.revision)
+queued_server_id = nil
+queued = store.create(request_id: SecureRandom.uuid, preview_session_id: nil, text: 'P2-DHK-TAN price?',
+                      policy_revision: enabled.revision) do |_, server_id|
+  queued_server_id = server_id
+end
 Plugent::ShopContext.with(account_id: 1, actor: owners.first, write: true, owner: true) do
   settings.update!(model_written_replies: false, revision: settings.revision + 1)
 end
-Plugent::PreviewTurnJob.perform_now(1, owners.first.id, queued.fetch(:turn_id))
+Plugent::PreviewTurnJob.perform_now(1, owners.first.id, queued.fetch(:turn_id), queued_server_id)
 raise 'Rollback exposed a queued candidate reply' unless store.show(queued.fetch(:turn_id))[:reason_code] == 'assistant_disabled'
 
 policy = Plugent::Assistant::PreviewPolicy.load(account_id: 1, actor: owners.first)
 raise 'Candidate remained enabled after rollback' if policy.model_enabled?
 
-turn = store.create(request_id: SecureRandom.uuid, preview_session_id: nil, text: 'P2-DHK-TAN price?', policy_revision: policy.revision)
-Plugent::PreviewTurnJob.perform_now(1, owners.first.id, turn.fetch(:turn_id))
+turn = store.create(request_id: SecureRandom.uuid, preview_session_id: nil, text: 'P2-DHK-TAN price?',
+                    policy_revision: policy.revision) do |request_id, server_id|
+  Plugent::PreviewTurnJob.perform_now(1, owners.first.id, request_id, server_id)
+end
 normal = store.show(turn.fetch(:turn_id))
 raise 'Local preview rollback failed' unless normal[:outcome] == 'answer' && normal[:reply_text].include?('৳635')
 

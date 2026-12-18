@@ -12,6 +12,7 @@ const { isAdmin } = useAdmin();
 const { t, te, locale } = usePlugentLocale();
 
 const emptyForm = () => ({
+  confirm_zero: false,
   kind: 'product',
   name: '',
   sku: '',
@@ -60,11 +61,19 @@ async function save() {
   const shop = accountId.value;
   const requestGeneration = generation;
   const { kind, name, sku, price_mode, price_bdt, stock } = form.value;
+  if (
+    price_mode === 'fixed' &&
+    Number(price_bdt) === 0 &&
+    !form.value.confirm_zero
+  )
+    return;
   saving.value = true;
   saveError.value = '';
   saved.value = false;
   try {
     await addCatalogueItem(shop, {
+      status: 'hidden',
+      confirm_zero: form.value.confirm_zero,
       kind,
       name: name.trim(),
       sku: sku.trim() || null,
@@ -202,6 +211,22 @@ const fieldClass = workspaceFieldClass;
             />
           </label>
         </div>
+        <p>{{ t('PLUGENT_DETAILS.newDraft') }}</p>
+        <label
+          v-if="
+            form.price_mode === 'fixed' &&
+            form.price_bdt &&
+            Number(form.price_bdt) === 0
+          "
+        >
+          <input
+            v-model="form.confirm_zero"
+            name="confirm_zero"
+            type="checkbox"
+            required
+          />
+          {{ t('PLUGENT_DETAILS.confirmZero') }}
+        </label>
         <Button
           class="min-h-11"
           type="submit"

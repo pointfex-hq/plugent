@@ -2,7 +2,12 @@
 
 # PostgreSQL policy DDL shared by versioned migrations and fresh schema loads.
 module PlugentOwnerTablesV1
+  OWNER_TABLES = %w[setup_profiles business_settings knowledge_entries knowledge_gaps variant_identities shop_fields item_field_values].freeze
+
   def self.secure(connection, table, actor_column: nil)
+    valid = actor_column.nil? && OWNER_TABLES.include?(table)
+    raise ArgumentError unless valid || (table == 'import_previews' && actor_column == 'initiator_id')
+
     qualified = "plugent.#{table}"
     tenant = "account_id = NULLIF(current_setting('plugent.account_id', true), '')::bigint"
     actor = "NULLIF(current_setting('plugent.actor_id', true), '')::bigint"

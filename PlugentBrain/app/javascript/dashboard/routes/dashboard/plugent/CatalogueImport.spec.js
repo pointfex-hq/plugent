@@ -70,6 +70,7 @@ function renderImport() {
             '<button :type="type" :disabled="disabled">{{ label }}</button>',
         },
         RouterLink: true,
+        ShopFields: true,
       },
     },
   });
@@ -118,15 +119,9 @@ describe('Catalogue CSV mapping', () => {
     expect(
       button(wrapper, 'PLUGENT_IMPORT.previewMapped').element.disabled
     ).toBe(true);
-    await wrapper
-      .get('select[aria-label="PLUGENT_IMPORT.fields.name"]')
-      .setValue('Product');
-    await wrapper
-      .get('select[aria-label="PLUGENT_IMPORT.fields.price_mode"]')
-      .setValue('Mode');
-    await wrapper
-      .get('select[aria-label="PLUGENT_IMPORT.fields.price_bdt"]')
-      .setValue('Amount');
+    await wrapper.get('select[aria-label="Product"]').setValue('name');
+    await wrapper.get('select[aria-label="Mode"]').setValue('price_mode');
+    await wrapper.get('select[aria-label="Amount"]').setValue('price_bdt');
     await wrapper
       .get('form[aria-labelledby="catalogue-import-mapping"]')
       .trigger('submit');
@@ -152,6 +147,22 @@ describe('Catalogue CSV mapping', () => {
       { preview_id: staged.preview_id, confirmed: true },
     ]);
     expect(wrapper.text()).toContain('PLUGENT_IMPORT.imported');
+    wrapper.unmount();
+  });
+
+  it('keeps manual decisions when the field editor finishes loading', async () => {
+    mocks.create.mockResolvedValueOnce({
+      data: { data: structuredClone(fields) },
+    });
+    const wrapper = renderImport();
+    await chooseFile(wrapper);
+    await mapColumns(wrapper);
+    await wrapper.get('select[aria-label="Product"]').setValue('name');
+    wrapper.getComponent({ name: 'ShopFields' }).vm.$emit('updated', []);
+    await flushPromises();
+    expect(wrapper.get('select[aria-label="Product"]').element.value).toBe(
+      'name'
+    );
     wrapper.unmount();
   });
 

@@ -31,7 +31,11 @@ class Plugent::Templates
   INTEGER_FIELDS = { 'duration_minutes' => 1..1_440, 'ram_gb' => 1..10_000,
                      'warranty_months' => 0..240, 'volume_ml' => 1..1_000_000 }.freeze
 
+  BLANK = { version: 1, kind: 'product', tone: 'professional', fields: [].freeze, sample_reply: '' }.freeze
+
   def self.fetch(key)
+    return BLANK if key == 'blank'
+
     DEFINITIONS.fetch(key)
   end
 

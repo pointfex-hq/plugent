@@ -63,6 +63,7 @@ Rails.application.routes.draw do
             get 'test_chat/turns/:id', to: 'test_chat#show'
             delete 'test_chat/turns/:id', to: 'test_chat#destroy'
             resource :setup, only: [:show, :update], controller: 'setup'
+            resources :shop_fields, only: [:index, :create, :update]
             get 'templates', to: 'setup#templates'
             resource :settings, only: [:show, :update], controller: 'settings'
             get 'knowledge/gaps', to: 'knowledge#gaps'

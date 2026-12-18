@@ -27,6 +27,7 @@ import {
   catalogueConflict,
   highlightKnowledge,
   knowledgeFields,
+  shopTime,
   proposeKnowledge,
   reviewFlags,
 } from './knowledgeIntake';
@@ -51,12 +52,33 @@ describe('knowledge intake', () => {
   });
 
   it('flags private details and claims that must be checked against the catalogue', () => {
+    expect(reviewFlags('Bonus until Friday').timedOffer).toBe(true);
+    expect(reviewFlags('শেষ ০২/০১/২০২৭').timedOffer).toBe(true);
+    expect(reviewFlags('Open until 18:00').timedOffer).toBe(false);
     const [note] = proposeKnowledge('Contact: owner@example.invalid');
     expect(note.private_entry).toBe(true);
     expect(reviewFlags('Stock is 3')).toMatchObject({
       catalogueClaim: true,
       likelyPrivate: false,
     });
+  });
+
+  it('combines local drafts for review and splits edited lines without publishing', async () => {
+    const wrapper = shallowMount(KnowledgeIntake, { props: { accountId: 1 } });
+    await wrapper
+      .get('textarea')
+      .setValue('Open weekends\nNo repairs on Sunday');
+    await wrapper.findAll('form')[0].trigger('submit');
+    await flushPromises();
+    await wrapper.findAll('form')[1].findAll('button')[1].trigger('click');
+    expect(wrapper.findAll('form')).toHaveLength(2);
+    expect(wrapper.findAll('textarea')[1].element.value).toContain(
+      'No repairs on Sunday'
+    );
+    await wrapper.findAll('form')[1].get('button').trigger('click');
+    expect(wrapper.findAll('form')).toHaveLength(3);
+    expect(wrapper.emitted('publish')).toBeUndefined();
+    wrapper.unmount();
   });
 
   it('flags conflicting claims against live records for the selected product', () => {
@@ -79,6 +101,7 @@ describe('knowledge intake', () => {
     await wrapper
       .get('select[aria-label="PLUGENT_SETUP.reviewDecision"]')
       .setValue('publish');
+    await wrapper.get('input[name="ongoing"]').setValue(true);
     await wrapper.findAll('form')[1].trigger('submit');
     const [payload, afterSave] = wrapper.emitted('publish')[0];
     expect(payload).toMatchObject({
@@ -163,12 +186,15 @@ describe('knowledge intake', () => {
     await wrapper
       .get('select[aria-label="PLUGENT_SETUP.reviewDecision"]')
       .setValue('publish');
+    await wrapper.get('input[name="ongoing"]').setValue(true);
     await wrapper.findAll('form')[1].trigger('submit');
     expect(wrapper.emitted('publish')).toBeUndefined();
     const checkbox = wrapper.get('input[name="review-acknowledged"]');
     await checkbox.setValue(true);
     await wrapper.findAll('textarea')[1].setValue('Price is 350');
     expect(checkbox.element.checked).toBe(false);
+    expect(wrapper.get('input[name="ongoing"]').element.checked).toBe(false);
+    await wrapper.get('input[name="ongoing"]').setValue(true);
     await checkbox.setValue(true);
     await wrapper.findAll('form')[1].trigger('submit');
     expect(wrapper.emitted('publish')[0][0]).toMatchObject({
@@ -243,6 +269,16 @@ describe('knowledge intake', () => {
       wrapper.unmount();
       getWorkspace.mockReset();
     }
+  });
+
+  it('round trips an explicit shop-local schedule without browser timezone drift', () => {
+    const zone = 'Asia/Dhaka';
+    const fields = knowledgeFields(
+      { starts_at: '2026-12-20T09:00', expires_at: '2026-12-20T17:30' },
+      zone
+    );
+    expect(fields.starts_at).toBe('2026-12-20T03:00:00.000Z');
+    expect(shopTime(fields.expires_at, zone)).toBe('2026-12-20T17:30');
   });
 
   it('normalizes optional publishing fields without a provider', () => {

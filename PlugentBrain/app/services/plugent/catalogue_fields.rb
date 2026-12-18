@@ -13,8 +13,21 @@ module Plugent::CatalogueFields
     fields.slice(*PUBLIC_CUSTOM_FIELDS).select { |_key, value| valid_custom_value?(value) && value.present? }
   end
 
+  def self.public_item_fields(item)
+    fields = public_custom_fields(item.custom_fields)
+    dynamic = item.custom_fields.keys.grep(/\Af_[a-f0-9]{32}\z/)
+    return fields if dynamic.empty?
+
+    Plugent::ShopField.where(account_id: item.account_id, storage_key: dynamic, publication: 'published').find_each do |field|
+      next unless Plugent::ShopFieldRegistry.applies?(field, item)
+
+      fields[field.storage_key] = field.decode(item.custom_fields[field.storage_key])
+    end
+    fields
+  end
+
   def self.public_variant_options(options)
-    options.slice(*PUBLIC_VARIANT_OPTIONS).select { |_key, value| value.is_a?(String) && value.present? }
+    options.slice(*PUBLIC_VARIANT_OPTIONS, *options.keys.grep(/\Af_[a-f0-9]{32}\z/)).select { |_key, value| value.is_a?(String) && value.present? }
   end
 
   def self.validate!(body, text_fields: [])
@@ -41,6 +54,9 @@ module Plugent::CatalogueFields
   end
 
   def self.valid_custom_field?(key, value)
+    return true if value.nil? && /\A[a-z][a-z0-9_]{0,39}\z/.match?(key)
+    return true if /\Af_[a-f0-9]{32}\z/.match?(key)
+
     /\A[a-z][a-z0-9_]{0,39}\z/.match?(key) && valid_custom_value?(value) &&
       (key != 'assistant_aliases' || valid_aliases?(value))
   end

@@ -19,13 +19,116 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
   let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence) }
 
   after do
-    redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{id}")
+    redis.del(store.send(:key, id))
     Plugent::ShopContext.with(account_id: shop.id, actor: other, write: true) do
       Plugent::CatalogueItem.where(account_id: shop.id).delete_all
       Plugent::BusinessSetting.where(account_id: shop.id).delete_all
     end
     shop.account_users.delete_all
     [owner, other, shop].each(&:destroy!)
+  end
+
+  it 'does not queue a second worker for the same pending request and keeps the server UUID out of the body' do
+    2.times { post path, params: params, headers: owner.create_new_auth_token, as: :json }
+    jobs = enqueued_jobs.select { |entry| entry[:job] == Plugent::PreviewTurnJob }
+    expect(jobs.size).to eq(1)
+    expect(jobs.first[:args].last).not_to eq(id)
+    expect(response.body).not_to include(jobs.first[:args].last)
+  end
+
+  it 'leaves a queued message unread if the owner is removed before the worker starts' do
+    post path, params: params, headers: owner.create_new_auth_token, as: :json
+    owner.account_users.where(account: shop).delete_all
+    expect(Plugent::Assistant::AgentRuntime).not_to receive(:new)
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob)
+    expect(store.show(id)).to include(status: 'queued')
+    get "#{path}/#{id}", headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:not_found)
+  end
+
+  it 'does not expose queued data, polling or replay during deletion' do
+    post path, params: params, headers: owner.create_new_auth_token, as: :json
+    shop.update!(custom_attributes: { 'marked_for_deletion_at' => Time.current.iso8601 })
+    get "#{path}/#{id}", headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:conflict)
+    post path, params: params, headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:conflict)
+  ensure
+    shop.update!(custom_attributes: {})
+  end
+
+  it 'answers sensitive-only messages locally and never records a seller knowledge gap' do
+    expect(Plugent::Assistant::AgentRuntime).not_to receive(:new)
+    expect(Plugent::KnowledgeGapCapture).not_to receive(:record)
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+      post path, params: params.merge(text: 'My OTP is 583491'), headers: owner.create_new_auth_token, as: :json
+    end
+    expect(poll).to include('outcome' => 'clarify', 'reason_code' => 'preview_private_input')
+    expect(response.body).not_to include('583491')
+  end
+
+  it 'keeps payment proof out of the queue and creates only a local preview handoff' do
+    expect(Plugent::Assistant::AgentRuntime).not_to receive(:new)
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+      post path, params: params.merge(text: 'Paid via bKash, trx id FICTIONALZZ'), headers: owner.create_new_auth_token, as: :json
+    end
+    expect(poll).to include('outcome' => 'would_handoff', 'reason_code' => 'payment_proof')
+    expect(response.body).not_to include('FICTIONALZZ')
+    expect(redis.get(store.send(:key, id))).not_to include('FICTIONALZZ')
+  end
+
+  it 'rechecks a demoted administrator on a second dispatch and discards the pending reply' do
+    runtime = instance_double(Plugent::Assistant::AgentRuntime)
+    allow(Plugent::Assistant::AgentRuntime).to receive(:new).and_return(runtime)
+    expect(runtime).to receive(:call) do |**args|
+      expect(args.fetch(:turn_id)).not_to eq(id)
+      guard = args.fetch(:dispatch_guard)
+      expect(guard.call).to be(true)
+      owner.account_users.find_by!(account: shop).update!(role: :agent)
+      expect(guard.call).to be(false)
+      { outcome: 'answer', reason_code: 'agent_answer', language: 'en', reply_text: 'Must never appear' }
+    end
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+      post path, params: params, headers: owner.create_new_auth_token, as: :json
+    end
+    expect(store.show(id)).to include(status: 'failed', reason_code: 'owner_required')
+    expect(redis.get(store.send(:key, id))).not_to include('Must never appear')
+    get "#{path}/#{id}", headers: owner.create_new_auth_token, as: :json
+    expect(response).to have_http_status(:forbidden)
+  end
+
+  it 'discards a response if the signing key changes between the last dispatch and completion' do
+    runtime = instance_double(Plugent::Assistant::AgentRuntime)
+    allow(Plugent::Assistant::AgentRuntime).to receive(:new).and_return(runtime)
+    expect(runtime).to receive(:call) do |**args|
+      expect(args.fetch(:dispatch_guard).call).to be(true)
+      allow(Rails.application).to receive(:message_verifier).and_call_original
+      rotated = ActiveSupport::MessageVerifier.new(SecureRandom.hex(32))
+      allow(Rails.application).to receive(:message_verifier).with('plugent_test_chat').and_return(rotated)
+      { outcome: 'answer', reason_code: 'agent_answer', language: 'en', reply_text: 'Withdrawn reply' }
+    end
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+      post path, params: params, headers: owner.create_new_auth_token, as: :json
+    end
+    expect(redis.get(store.send(:key, id))).not_to include('Withdrawn reply')
+  end
+
+  it 'retains only untrusted public choices in the agent message and committed history' do
+    runtime = instance_double(Plugent::Assistant::AgentRuntime)
+    allow(Plugent::Assistant::AgentRuntime).to receive(:new).and_return(runtime)
+    expect(Plugent::KnowledgeGapCapture).not_to receive(:record)
+    expect(runtime).to receive(:call) do |**args|
+      expect(args.fetch(:message)).to eq('XL Banani [omitted]')
+      { outcome: 'answer', reason_code: 'agent_answer', language: 'en', reply_text: 'XL',
+        memory_proposal: { expected_version: 0, user_message: args.fetch(:message), assistant_message: 'XL', state: { policy_revision: 0 } } }
+    end
+    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
+      post path, params: params.merge(text: 'XL Banani 01700-000-000'), headers: owner.create_new_auth_token, as: :json
+    end
+    expect(poll).to include('status' => 'completed')
+    conversation = "preview:#{store.send(:read, id).fetch(:session_key)}"
+    history = Plugent::Assistant::ConversationMemory.new.read(account_id: shop.id, session_key: conversation, policy_revision: 0)
+    expect(history.pluck(:content)).to eq(['XL Banani [omitted]', 'XL'])
   end
 
   def complete_turn(cards: [])
@@ -269,6 +372,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
   end
 
   it 'refreshes a hidden photo match on both replay and poll' do
+    allow(Plugent::Assistant::PreviewPolicy).to receive(:photo_matching_disabled?).and_return(false)
     item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Hidden', status: 'hidden', price_mode: 'fixed', price_bdt: 100)
     end
@@ -338,6 +442,24 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     expect(created[:turn_id]).to eq(id)
   end
 
+  it 'rechecks knowledge at exact expiry including completed replay and rejects commercial overrides' do
+    entry = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::KnowledgeEntry.create!(account: shop, title: 'Visit', kind: 'hours', body: 'Ring twice.', active: true, expires_at: 2.minutes.from_now)
+    end
+    store.create(request_id: id, text: params[:text], preview_session_id: nil, policy_revision: 0)
+    source = { id: entry.id, kind: 'faq', revision: entry.revision, fields_used: ['body'] }
+    store.complete(id, store.claim(id), { outcome: 'answer', reply_text: entry.body, sources: [source], language: 'en' })
+    expect(poll['reply_text']).to eq('Ring twice.')
+    travel_to entry.expires_at, with_usec: true do
+      expect(poll).to include('outcome' => 'suppressed', 'reply_text' => nil)
+      expect(post_replay_with_body(path, params)).to include('outcome' => 'suppressed', 'reply_text' => nil)
+    end
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { entry.update!(body: 'Price: 10 BDT. In stock.') }
+    expect(poll['outcome']).to eq('suppressed')
+  ensure
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { entry&.destroy! }
+  end
+
   it 'suppresses GET and POST replay of a cached quote or legacy fee when a qualifying delivery policy is published (F2)', :aggregate_failures do
     item, setting = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       s = Plugent::BusinessSetting.create!(account_id: shop.id, language: 'en', tone: 'friendly', delivery_fee_bdt: 120)
@@ -378,14 +500,15 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     expect(poll).to include('outcome' => 'suppressed', 'reply_text' => nil)
     expect(fresh_quote_for(item.id)[:data]).to include(subtotal_bdt: '3100.00', delivery_fee_bdt: '150.00', total_bdt: '3250.00')
   ensure
-    redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{legacy_id}") if legacy_id
+    redis.del(store.send(:key, legacy_id)) if legacy_id
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { Plugent::KnowledgeEntry.where(account_id: shop.id).delete_all }
   end
 
   def seed_legacy_quote_turn(session_key, revision, sources)
     legacy_id = SecureRandom.uuid
-    redis.set("plugent:test_chat:#{shop.id}:#{owner.id}:#{legacy_id}",
-              JSON.generate(turn_id: legacy_id, status: 'completed', outcome: 'answer', reason_code: 'agent_answer',
+    token = Rails.application.message_verifier('plugent_test_chat').generate([shop.id, owner.id, session_key], expires_in: 60)
+    redis.set(store.send(:key, legacy_id),
+              JSON.generate(turn_id: legacy_id, preview_session_id: token, status: 'completed', outcome: 'answer', reason_code: 'agent_answer',
                             language: 'en', session_key: session_key, policy_revision: revision,
                             reply_text: 'Subtotal ৳3100.00. Delivery ৳120.00. Total ৳3220.00.', sources: sources), ex: 60)
     legacy_id
@@ -444,7 +567,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     expect(Digest::SHA256.hexdigest(after_snap[:history].to_json)).to eq(expected_digest)
     expect(after_snap[:state].dig('selected_item', 'name')).to eq('XL Shirt')
   ensure
-    redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{id_b}") if id_b
+    redis.del(store.send(:key, id_b)) if id_b
     memory&.clear(account_id: shop.id, session_key: convo) if convo
   end
 
