@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import ShopFields from './ShopFields.vue';
 import { usePlugentLocale } from './usePlugentLocale';
 import { workspaceFieldClass, workspaceFileClass } from './workspaceStyles';
 import { useRouter } from 'vue-router';
@@ -19,20 +20,69 @@ const error = ref('');
 const busy = ref(false);
 let generation = 0;
 const importPath = 'catalogue/import';
-const mappingReady = computed(() =>
-  mappingOptions.value?.required_fields.every(field => columns.value[field])
-);
-const fieldLabel = field => t(`PLUGENT_IMPORT.fields.${field}`);
-const headerAssigned = (header, field) =>
-  Object.entries(columns.value).some(
-    ([destination, source]) => destination !== field && source === header
+const mappingReady = computed(() => {
+  const meta = mappingOptions.value;
+  if (!meta) return false;
+  const choices = Object.values(columns.value);
+  return (
+    meta.headers.every((_, index) => columns.value[index]) &&
+    new Set(choices).size === choices.length &&
+    meta.required_fields.every(field => choices.includes(field))
   );
-
+});
+const fieldLabel = field => {
+  const definitions =
+    mappingOptions.value?.definitions || preview.value?.definitions || {};
+  const definition = definitions[field];
+  if (!definition) return t('PLUGENT_IMPORT.fields.' + field);
+  return [
+    definition.label,
+    definition.unit,
+    t('PLUGENT_SETUP.' + definition.publication),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+};
+function refreshFields(rows) {
+  if (!mappingOptions.value) return;
+  const meta = mappingOptions.value;
+  const active = rows.filter(
+    row => row.publication !== 'retired' && row.definition.kind !== 'topic'
+  );
+  const builtins = meta.fields.filter(key => !meta.definitions?.[key]);
+  meta.definitions = Object.fromEntries(
+    active.map(row => [
+      row.storage_key,
+      { ...row.definition, publication: row.publication },
+    ])
+  );
+  meta.fields = [...new Set([...builtins, ...Object.keys(meta.definitions)])];
+  columns.value = Object.fromEntries(
+    Object.entries(columns.value).filter(
+      ([index, choice]) =>
+        choice === 'skip_' + index || meta.fields.includes(choice)
+    )
+  );
+}
 function reviewedValues({ custom_fields: customFields, ...item }) {
   return { ...item, ...customFields };
 }
 
 function reviewedValue(field, value) {
+  if (field === 'source_rows') return value.join(', ');
+  if (Array.isArray(value))
+    return value
+      .map(
+        row =>
+          Object.entries(row.options)
+            .map(([key, option]) => fieldLabel(key) + ' ' + option)
+            .join(' / ') +
+          ' · ' +
+          (row.price_bdt ?? t('PLUGENT_DETAILS.inherit')) +
+          ' · ' +
+          (row.stock ?? t('PLUGENT_DETAILS.unknown'))
+      )
+      .join('; ');
   if (value == null) return t('PLUGENT_IMPORT.emptyValue');
   if (field === 'kind' || field === 'price_mode')
     return t(`PLUGENT_CATALOGUE.${value}`);
@@ -112,9 +162,7 @@ const inspectHeaders = () =>
     );
     if (!current()) return;
     mappingOptions.value = data.data;
-    columns.value = Object.fromEntries(
-      data.data.fields.map(field => [field, ''])
-    );
+    columns.value = {};
     preview.value = null;
     result.value = null;
     await router.replace({ query: { ...route.query, preview: undefined } });
@@ -142,7 +190,10 @@ const upload = (mapping = null) =>
 function previewMapped() {
   if (!mappingReady.value) return;
   const mapping = Object.fromEntries(
-    Object.entries(columns.value).filter(([, header]) => header)
+    mappingOptions.value.headers.map((header, index) => [
+      columns.value[index],
+      header,
+    ])
   );
   upload(mapping);
 }
@@ -258,26 +309,41 @@ onBeforeUnmount(() => {
           </p>
           <div class="grid gap-3 md:grid-cols-2">
             <label
-              v-for="field in mappingOptions.fields"
-              :key="field"
+              v-for="(header, index) in mappingOptions.headers"
+              :key="index"
               class="grid gap-1 text-sm"
             >
-              <span>{{ fieldLabel(field) }}</span>
+              <strong>{{ header }}</strong>
+              <span class="break-words">{{
+                mappingOptions.samples?.[index]
+              }}</span>
+              <span v-if="mappingOptions.suggestions?.[header]"
+                >{{ t('PLUGENT_IMPORT.suggested') }}
+                {{ fieldLabel(mappingOptions.suggestions[header]) }}</span
+              >
               <select
-                v-model="columns[field]"
+                v-model="columns[index]"
                 :class="workspaceFieldClass"
-                :aria-label="fieldLabel(field)"
-                :required="mappingOptions.required_fields.includes(field)"
+                :aria-label="header"
+                required
                 :disabled="busy"
               >
-                <option value="">{{ t('PLUGENT_IMPORT.emptyMapping') }}</option>
+                <option :value="undefined" disabled>
+                  {{ t('PLUGENT_IMPORT.emptyMapping') }}
+                </option>
+                <option :value="'skip_' + index">
+                  {{ t('PLUGENT_IMPORT.skip') }}
+                </option>
                 <option
-                  v-for="header in mappingOptions.headers"
-                  :key="header"
-                  :value="header"
-                  :disabled="headerAssigned(header, field)"
+                  v-for="field in mappingOptions.fields"
+                  :key="field"
+                  :value="field"
+                  :disabled="
+                    columns[index] !== field &&
+                    Object.values(columns).includes(field)
+                  "
                 >
-                  {{ header }}
+                  {{ fieldLabel(field) }}
                 </option>
               </select>
             </label>
@@ -289,6 +355,16 @@ onBeforeUnmount(() => {
             :label="t('PLUGENT_IMPORT.previewMapped')"
           />
         </form>
+        <details v-if="mappingOptions">
+          <summary class="cursor-pointer text-n-brand">
+            {{ t('PLUGENT_SETUP.shopFields') }}
+          </summary>
+          <ShopFields
+            :key="accountId"
+            :account-id="accountId"
+            @updated="refreshFields"
+          />
+        </details>
         <p v-if="busy" role="status">{{ t('PLUGENT_IMPORT.working') }}</p>
         <p v-if="error" role="alert" class="text-sm text-n-ruby-11">
           {{ error }}
@@ -337,6 +413,16 @@ onBeforeUnmount(() => {
           <li v-for="(note, index) in preview.notes" :key="index">
             {{ t('PLUGENT_IMPORT.row', { row: note.row, field: note.field }) }}
             {{ t(`PLUGENT_IMPORT.notes.${note.code}`) }}
+            <RouterLink
+              v-if="note.item_id"
+              class="text-n-brand underline"
+              :to="
+                accountScopedRoute('plugent_catalogue_details', {
+                  itemId: note.item_id,
+                })
+              "
+              >{{ t('PLUGENT_IMPORT.reviewItem') }}</RouterLink
+            >
           </li>
         </ul>
         <Button

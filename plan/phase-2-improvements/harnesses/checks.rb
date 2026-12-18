@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 def ledger(id)
+  server_id = @server_ids.fetch(id)
   A::SpendLedger.new.send(:with_assistant_ledger_tx, @id) do
-    Plugent::LlmAttemptLedger.where(account_id: @id, turn_id: id).order(:attempt_no).pluck(:attempt_no, :state)
+    Plugent::LlmAttemptLedger.where(account_id: @id, turn_id: server_id).order(:attempt_no).pluck(:attempt_no, :state)
   end
 end
 

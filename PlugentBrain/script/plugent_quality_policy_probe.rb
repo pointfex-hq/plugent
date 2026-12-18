@@ -28,22 +28,29 @@ check.call('Owner enablement is versioned and independent by shop',
            revision > original.fetch('revision') && policy.call(1, owner).model_enabled? && !policy.call(2, other).model_enabled?)
 
 store = Plugent::Assistant::PreviewTurns.new(account_id: 1, actor_id: owner.id)
-make_turn = ->(version) { store.create(request_id: SecureRandom.uuid, preview_session_id: nil, text: 'P2-DHK-TAN price?', policy_revision: version) }
-queued = make_turn.call(revision)
+make_turn = lambda do |version|
+  job_id = nil
+  response = store.create(request_id: SecureRandom.uuid, preview_session_id: nil,
+                          text: 'P2-DHK-TAN price?', policy_revision: version) do |_, server_id|
+    job_id = server_id
+  end
+  [response, job_id]
+end
+queued, job_id = make_turn.call(revision)
 http.patch(path, params: { revision: revision, assistant_enabled: false, model_written_replies: false }, headers: headers, as: :json)
 revision = JSON.parse(http.response.body).fetch('data').fetch('revision')
-Plugent::PreviewTurnJob.perform_now(1, owner.id, queued.fetch(:turn_id))
+Plugent::PreviewTurnJob.perform_now(1, owner.id, queued.fetch(:turn_id), job_id)
 check.call('Queued reply is suppressed after disable', store.show(queued.fetch(:turn_id))[:reason_code] == 'assistant_disabled')
 http.patch(path, params: { revision: revision, assistant_enabled: true }, headers: headers, as: :json)
 revision = JSON.parse(http.response.body).fetch('data').fetch('revision')
-queued = make_turn.call(revision)
+queued, job_id = make_turn.call(revision)
 token = Rails.application.message_verifier('plugent_test_chat').verify(queued.fetch(:preview_session_id))
 Plugent::Assistant::ConversationState.new.apply(1, "preview:#{token.last}", 'staff_takeover')
-Plugent::PreviewTurnJob.perform_now(1, owner.id, queued.fetch(:turn_id))
+Plugent::PreviewTurnJob.perform_now(1, owner.id, queued.fetch(:turn_id), job_id)
 check.call('Queued reply is suppressed after staff takeover', store.show(queued.fetch(:turn_id))[:reason_code] == 'waiting_for_human')
 
-queued = make_turn.call(revision)
-Plugent::PreviewTurnJob.perform_now(1, owner.id, queued.fetch(:turn_id))
+queued, job_id = make_turn.call(revision)
+Plugent::PreviewTurnJob.perform_now(1, owner.id, queued.fetch(:turn_id), job_id)
 check.call('Queued reply completes on the local path while eligible', store.show(queued.fetch(:turn_id))[:outcome] == 'answer')
 token = Rails.application.message_verifier('plugent_test_chat').verify(queued.fetch(:preview_session_id))
 Plugent::Assistant::ConversationState.new.apply(1, "preview:#{token.last}", 'staff_takeover')

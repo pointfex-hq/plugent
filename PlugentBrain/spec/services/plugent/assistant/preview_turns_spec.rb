@@ -20,7 +20,7 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
       memory.clear(account_id: 90, session_key: claimed_session)
       redis.del(Plugent::Assistant::ConversationState.redis_key(90, claimed_session))
     end
-    redis.del("plugent:test_chat:90:91:#{id}")
+    redis.del(store.send(:key, id))
   end
 
   it 'pins the admission generation privately across queueing and replay' do
@@ -51,7 +51,7 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
     expect(matcher.matches_saved_options?({ 'size' => 'XL', 'color' => 'black' })).to be(true)
     expect(other_worker.complete(replacement_id, newest, { outcome: 'answer', reply_text: 'Current XL reply' })).to be_truthy
   ensure
-    redis.del("plugent:test_chat:90:91:#{replacement_id}") if replacement_id
+    redis.del(store.send(:key, replacement_id)) if replacement_id
   end
 
   it 'rejects a stale replacement or changed draft while keeping the active claim', :aggregate_failures do
@@ -102,7 +102,7 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
   end
 
   describe 'interruption recovery' do
-    let(:key) { "plugent:test_chat:90:91:#{id}" }
+    let(:key) { store.send(:key, id) }
 
     it 'keeps polling errors retryable without revealing Redis details' do
       row
@@ -188,7 +188,7 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
       expect(store.create(request_id: third_id, text: 'Third question', preview_session_id: session_token, policy_revision: 3))
         .to include(turn_id: third_id, status: 'queued')
       store.cancel(third_id)
-      redis.del("plugent:test_chat:90:91:#{second_id}", "plugent:test_chat:90:91:#{third_id}")
+      redis.del(store.send(:key, second_id), store.send(:key, third_id))
     end
 
     it 'tracks memory_commit_id privately, commits it atomically, and rotates it on owner resume (F4)', :aggregate_failures do

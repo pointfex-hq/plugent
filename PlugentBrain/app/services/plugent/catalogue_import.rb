@@ -11,7 +11,7 @@ class Plugent::CatalogueImport
 
   def template
     key = Plugent::SetupProfile.find_by(account_id: @account.id)&.template_key
-    raise Plugent::RequestError.new(:conflict, 'select_template') unless key
+    key ||= 'blank'
 
     [key, Plugent::Templates.fetch(key)]
   end
@@ -25,8 +25,13 @@ class Plugent::CatalogueImport
     key, definition = template
     parsed = Plugent::CatalogueCsv.new(@account, definition).preview(bytes, mapping: mapping)
     trim_expired_payloads
+    digest = Digest::SHA256.hexdigest(bytes)
+    rows = parsed.fetch(:rows)
+    revision = Digest::SHA256.hexdigest(mapping.to_json)
+    rows.first['_binding'] = { 'mapping' => revision, 'digest' => binding_digest(digest, revision, rows, parsed.fetch(:accepted)) } if rows.any?
+    supersede_pending
     entry = previews.create!(
-      template_key: key, template_version: definition.fetch(:version), file_digest: Digest::SHA256.hexdigest(bytes),
+      template_key: key, template_version: definition.fetch(:version), file_digest: digest,
       rows: parsed.fetch(:rows), accepted: parsed.fetch(:accepted), notes: parsed.fetch(:notes), expires_at: PREVIEW_WINDOW.from_now
     )
     Plugent::ShopContext.mark_data_started!(@account)
@@ -38,6 +43,7 @@ class Plugent::CatalogueImport
     return { result: replay(entry) } if entry.result
     raise Plugent::RequestError.new(:gone, 'preview_expired') if entry.expires_at <= Time.current
 
+    verified_rows(entry) if entry.rows.any?
     summary(entry)
   end
 
@@ -58,7 +64,11 @@ class Plugent::CatalogueImport
   end
 
   def summary(entry)
-    { preview_id: entry.id, valid_count: entry.rows.size, accepted: entry.accepted, notes: entry.notes, expires_at: entry.expires_at }
+    definitions = Plugent::ShopField.where(account_id: @account.id).to_h do |field|
+      [field.storage_key, field.definition.slice('label', 'unit', 'kind').merge('publication' => field.publication)]
+    end
+    { preview_id: entry.id, valid_count: entry.rows.size, accepted: entry.accepted, notes: entry.notes,
+      definitions: definitions, expires_at: entry.expires_at, customer_view: [], status: 'hidden' }
   end
 
   def previews
@@ -89,9 +99,46 @@ class Plugent::CatalogueImport
     raise Plugent::RequestError.new(:unprocessable_entity, 'no_valid_rows') if entry.rows.empty?
   end
 
+  def binding_digest(digest, mapping, rows, accepted)
+    fields = Plugent::ShopField.where(account_id: @account.id).order(:id).pluck(:id, :revision)
+    data = [3, @account.id, @actor.id, digest, mapping, fields, rows, accepted]
+    Digest::SHA256.hexdigest(canonical(data).to_json)
+  end
+
+  def canonical(value)
+    case value
+    when Hash then value.sort.to_h.transform_values { |entry| canonical(entry) }
+    when Array then value.map { |entry| canonical(entry) }
+    else value
+    end
+  end
+
+  # The shop write lock serializes preview and confirm. An edited upload has a new digest.
+  def supersede_pending
+    previews.where(result: nil, payload_trimmed_at: nil).where(Plugent::ImportPreview.arel_table[:expires_at].gt(Time.current)).find_each do |prior|
+      prior.update!(expires_at: Time.current, rows: [], notes: [], accepted: [], payload_trimmed_at: Time.current)
+    end
+  end
+
+  def verified_rows(entry)
+    rows = entry.rows.deep_dup
+    binding = rows.first.delete('_binding')
+    return rows if binding && binding['digest'] == binding_digest(entry.file_digest, binding['mapping'], rows, entry.accepted)
+
+    raise Plugent::RequestError.new(:conflict, 'import_conflict')
+  end
+
+  def write_row!(attributes)
+    attributes.delete('source_rows')
+    variants = attributes.delete('variants') || []
+    item = Plugent::CatalogueItem.create!(attributes.merge('account' => @account, 'status' => 'hidden'))
+    variants.each { |row| Plugent::CatalogueVariant.create!(row.merge('account' => @account, 'catalogue_item' => item)) }
+    item
+  end
+
   def write_items!(entry)
     items = silence_item_write_logs do
-      entry.rows.map { |attrs| Plugent::CatalogueItem.create!(attrs.merge('account' => @account)) }
+      verified_rows(entry).map { |attrs| write_row!(attrs) }
     end
     result = { 'preview_id' => entry.id, 'created_count' => items.size, 'item_ids' => items.map(&:id) }
     entry.update!(result: result, rows: [], accepted: [], notes: [], replay_until: REPLAY_WINDOW.from_now)

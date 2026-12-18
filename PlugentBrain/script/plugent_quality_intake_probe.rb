@@ -24,8 +24,9 @@ end
 
 store = Plugent::Assistant::PreviewTurns.new(account_id: 1, actor_id: owner.id)
 request = SecureRandom.uuid
-turn = store.create(request_id: request, preview_session_id: nil, text: "#{question}?")
-Plugent::PreviewTurnJob.perform_now(1, owner.id, turn.fetch(:turn_id))
+turn = store.create(request_id: request, preview_session_id: nil, text: "#{question}?") do |request_id, server_id|
+  Plugent::PreviewTurnJob.perform_now(1, owner.id, request_id, server_id)
+end
 reply = store.show(turn.fetch(:turn_id))
 check.call('Body-only match appears in the preview without excluded rows', reply[:outcome] == 'answer' &&
            reply[:reply_text].include?(question) && reply[:sources].size == 1)

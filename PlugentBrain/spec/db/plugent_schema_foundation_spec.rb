@@ -31,6 +31,8 @@ RSpec.describe 'Plugent database foundation (P2.1-01)', type: :model do
       unless connection.column_exists?('plugent.business_settings', :delivery_fee_outside_dhaka_bdt)
         connection.add_column('plugent.business_settings', :delivery_fee_outside_dhaka_bdt, :decimal, precision: 12, scale: 2)
       end
+      # Re-adding the columns changes SELECT * result order for prepared queries.
+      Plugent::BusinessSetting.reset_column_information
     end
   end
 
@@ -45,12 +47,19 @@ RSpec.describe 'Plugent database foundation (P2.1-01)', type: :model do
         'PlugentSetupSchemaV1.install(connection, force: :cascade)',
         'PlugentImportSchemaV1.install(connection, force: :cascade)',
         'PlugentCatalogueDetailsSchemaV1.install(connection, force: :cascade)',
+        'PlugentLlmSpendSchemaV1.install(connection, force: :cascade)',
+        'PlugentLlmControlsSchemaV1.install(connection, force: :cascade)',
+        'PlugentKnowledgeGapsSchemaV1.install(connection, force: :cascade)',
         'PlugentImportRetentionV1.install(connection)',
         'PlugentCataloguePhotoSchemaV1.install(connection)',
         'PlugentKnowledgePublicationSchemaV1.install(connection)',
         'PlugentAssistantPreferencesSchemaV1.install(connection)',
         'PlugentKnowledgeAliasesSchemaV1.install(connection)',
-        'PlugentAssistantRuntimeSchemaV1.install(connection)'
+        'PlugentAssistantRuntimeSchemaV1.install(connection)',
+        'PlugentShopFieldsSchemaV1.install(connection, force: :cascade)',
+        'PlugentFeeConfirmationSchemaV1.install(connection)',
+        'PlugentOptionOrderSchemaV1.install(connection)',
+        'PlugentKnowledgeScopeSchemaV1.install(connection)'
       ]
 
       positions = expected_helpers.map { |helper| dumped.index(helper) }
@@ -60,7 +69,7 @@ RSpec.describe 'Plugent database foundation (P2.1-01)', type: :model do
   end
 
   describe 'plan/gate-1/phase1-runtime.sql photo embedding grants' do
-    let(:role_name) { 'plugent_p21_grant_test_role' }
+    let(:role_name) { "plugent_p21_grant_test_role_#{Process.pid}" }
     let(:runtime_sql_path) { Rails.root.join('../plan/gate-1/phase1-runtime.sql') }
 
     after do

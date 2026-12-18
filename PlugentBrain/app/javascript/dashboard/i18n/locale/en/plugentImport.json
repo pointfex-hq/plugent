@@ -1,27 +1,29 @@
 {
   "PLUGENT_IMPORT": {
     "title": "Import catalogue CSV",
-    "help": "Use your saved business template or map the columns of a seller CSV. Bangla text and Bengali digits are supported. Add images from the item after importing.",
+    "help": "UTF-8 CSV up to 1 MiB, 500 rows, 100 columns and 2,048 bytes per cell. A new preview replaces your pending preview for this shop, including in other tabs.",
     "download": "Download my CSV template",
     "file": "CSV file",
     "preview": "Preview template file",
     "working": "Working…",
     "failed": "The import request failed. Try again.",
-    "ready": "{count} valid rows ready to import",
-    "previewHelp": "Review these rows. Items are saved only when you confirm.",
+    "ready": "{count} valid items ready to import",
+    "previewHelp": "All imports are hidden drafts. Buyers see nothing until you review and publish the items.",
     "row": "Row {row}, {field}.",
-    "confirm": "Confirm import of {count} rows",
-    "imported": "Imported {count} rows.",
+    "confirm": "Confirm import of {count} items",
+    "imported": "Imported {count} items.",
     "notes": {
       "invalid_row": "The row does not match the template.",
       "invalid_value": "Check the value in this field.",
       "image_not_supported": "Remove the image reference. Upload private images from the item after importing.",
       "image_missing": "No image attached. This row can still be imported.",
-      "duplicate_sku": "This SKU is already in use."
+      "duplicate_sku": "This SKU is already in use.",
+      "unchanged": "This SKU already has the same values. Nothing will change.",
+      "group_conflict": "Duplicate options or inconsistent group data. No rows in this group will be saved."
     },
     "map": "Map columns",
     "mappingTitle": "Match your CSV columns to catalogue fields",
-    "mappingHelp": "Item name and pricing are required. Choose one source column per field. Fields you leave unmapped are empty.",
+    "mappingHelp": "Choose a destination or Skip for every column. Map a shared group ID only for rows belonging to one item.",
     "emptyMapping": "Choose a column",
     "previewMapped": "Preview mapped rows",
     "acceptedRow": "Row {row}",
@@ -43,7 +45,16 @@
       "volume_ml": "Volume (mL)",
       "material": "Material",
       "unit": "Unit",
-      "duration_minutes": "Duration (minutes)"
-    }
+      "duration_minutes": "Duration (minutes)",
+      "category": "Category",
+      "source_rows": "Source rows",
+      "parent_ref": "Confirmed variant group ID",
+      "variant_price_bdt": "Option price (BDT)",
+      "variant_stock": "Option stock",
+      "variants": "Options"
+    },
+    "skip": "Skip this column",
+    "suggested": "Suggested",
+    "reviewItem": "Review existing item"
   }
 }

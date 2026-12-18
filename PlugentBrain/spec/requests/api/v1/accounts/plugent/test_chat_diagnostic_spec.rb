@@ -99,7 +99,7 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
 
   def post_and_run(text:, session_token: nil)
     id = SecureRandom.uuid
-    turn_keys << "plugent:test_chat:#{shop.id}:#{owner.id}:#{id}"
+    turn_keys << Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(id)
     headers = owner.create_new_auth_token
     enqueue_and_perform(id, headers, { request_id: id, preview_session_id: session_token, text: text }.compact)
     fetch_turn(id, headers)
@@ -139,7 +139,8 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
     expect(turn2).to include('outcome' => 'answer', 'reason_code' => 'agent_answer')
     expect(turn2.fetch('reply_text')).to include('100% Cotton')
     expect(captured.size).to eq(3)
-    expect(captured[2].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user assistant user])
+    expect(captured[2].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user user])
+    expect(captured[2].dig(:body, 'messages').to_json).not_to include(turn1.fetch('reply_text'))
     expect(captured[1].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user assistant tool])
     expect(turn2.dig('trace', 'attempts')).to eq(1)
   end
@@ -151,7 +152,7 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
 
     turn1 = post_and_run(text: 'SYN-101 er dam koto?')
     id2 = SecureRandom.uuid
-    turn_keys << "plugent:test_chat:#{shop.id}:#{owner.id}:#{id2}"
+    turn_keys << Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(id2)
     headers = owner.create_new_auth_token
 
     clear_enqueued_jobs
@@ -181,7 +182,8 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
     headers = owner.create_new_auth_token
     id_a = SecureRandom.uuid
     id_b = SecureRandom.uuid
-    turn_keys.push("plugent:test_chat:#{shop.id}:#{owner.id}:#{id_a}", "plugent:test_chat:#{shop.id}:#{owner.id}:#{id_b}")
+    turn_keys.push(Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(id_a),
+                   Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(id_b))
 
     clear_enqueued_jobs
     post "#{base_path}/turns", params: { request_id: id_a, preview_session_id: token, text: 'কাপড় কী?' }, headers: headers, as: :json

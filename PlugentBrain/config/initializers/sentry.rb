@@ -1,5 +1,16 @@
+# Sentry can capture an unfiltered request body independently of Rails parameter filtering.
+module PlugentPreviewEventFilter
+  def self.call(event, _hint)
+    return if event.request&.url.to_s.match?(%r{/plugent/test_chat(?:[/?]|\z)})
+
+    event
+  end
+end
+
 if ENV['SENTRY_DSN'].present?
   Sentry.init do |config|
+    config.before_send = PlugentPreviewEventFilter.method(:call)
+    config.before_send_transaction = PlugentPreviewEventFilter.method(:call)
     config.dsn = ENV['SENTRY_DSN']
     config.enabled_environments = %w[staging production]
 

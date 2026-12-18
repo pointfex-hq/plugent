@@ -23,7 +23,7 @@ def barrier(label)
 end
 
 module TrackJob
-  def perform(a, b, id)
+  def perform(account_id, actor_id, id, server_id)
     Thread.current[:tid]=id
     Thread.current[:cfg]=JSON.parse(R.get("cfg#{id}"))
     Thread.current[:held]=false

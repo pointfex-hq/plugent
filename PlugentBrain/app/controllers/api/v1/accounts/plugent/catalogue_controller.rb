@@ -28,7 +28,10 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::V1::Accounts::Pluge
   def create
     attributes = item_attributes
     item = with_shop(write: true) do |account|
-      created = ::Plugent::CatalogueItem.create!(attributes.merge('account' => account))
+      attributes['status'] ||= 'hidden'
+      created = ::Plugent::CatalogueItem.new(account: account, category: attributes['category'])
+      created.reviewed_keys = ::Plugent::CatalogueEdit.new(created, attributes).prepare!
+      created.update!(attributes)
       ::Plugent::ShopContext.mark_data_started!(account)
       serialize_item(created)
     end
@@ -36,11 +39,13 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::V1::Accounts::Pluge
   end
 
   def update
-    body = request_body('revision', *::Plugent::CatalogueFields::ITEM)
+    body = request_body('revision', *::Plugent::CatalogueFields::ITEM, *::Plugent::CatalogueEdit::CONTROLS)
     attributes = checked_attributes(body.except('revision'))
     data = with_shop(write: true) do |account|
       item = catalogue_item!(account, params[:id])
       check_revision!(body['revision'], item)
+      item.category = attributes['category'] if attributes.key?('category')
+      item.reviewed_keys = ::Plugent::CatalogueEdit.new(item, attributes).prepare!
       item.update!(attributes.merge(revision: item.revision + 1))
       serialize_item(item)
     end
@@ -74,7 +79,7 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::V1::Accounts::Pluge
   end
 
   def item_attributes
-    checked_attributes(request_body(*::Plugent::CatalogueFields::ITEM))
+    checked_attributes(request_body(*::Plugent::CatalogueFields::ITEM, *::Plugent::CatalogueEdit::CONTROLS))
   end
 
   def checked_attributes(attributes)
@@ -85,7 +90,9 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::V1::Accounts::Pluge
   end
 
   def serialize_item(item)
-    item.slice(:id, :kind, :name, :sku, :price_mode, :stock, :status, :revision, :description, :category, :custom_fields).merge(
+    owner = current_user.account_users.exists?(account_id: item.account_id, role: :administrator)
+    item.slice(:id, :kind, :name, :sku, :price_mode, :stock, :status, :revision, :description, :category).merge(
+      'custom_fields' => owner ? item.owner_fields : item.custom_fields,
       'price_bdt' => item.price_bdt && ::Plugent::Money.format(item.price_bdt)
     )
   end

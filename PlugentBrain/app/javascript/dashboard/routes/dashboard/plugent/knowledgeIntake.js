@@ -1,8 +1,12 @@
+import { formatInTimeZone, zonedTimeToUtc } from 'date-fns-tz';
+
 const privatePattern =
   /[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?880|0)1[3-9][\s\d-]{8,}|(?:trx|transaction)\s*(?:id|number)|password|private|supplier|wholesale|cost price|margin|সরবরাহকারী|পাইকারি|ব্যক্তিগত|পাসওয়ার্ড/i;
 const cataloguePattern =
   /৳|\b(?:price|stock|availability|bdt|tk|dam|daam)\b|দাম|মূল্য|স্টক|মজুদ/i;
 const offerPattern = /\boffer\b|\bdiscount\b|\bsale ends\b|অফার|ছাড়|ছাড়/i;
+const deadlinePattern =
+  /\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\b(?:until|through|expires?|ending|ends?|today\s+only|this\s+week(?:end)?|valid\s+(?:to|till)|till)\b(?!\s+\d{1,2}(?::\d{2}|\s*[ap]m)\b)|(?<!\d:\d\d\s)পর্যন্ত|মেয়াদ|মেয়াদ|শুধু\s*আজ|শেষ\s*তারিখ/i;
 const numericPattern =
   /([0-9০-৯]+(?:[-/.,][0-9০-৯]+)*|(?:আগামী\s*)?(?:শুক্রবার|শনিবার|রবিবার|সোমবার|মঙ্গলবার|বুধবার|বৃহস্পতিবার)|\b(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|একশ|দুইশ|তিনশ|চারশ|পাঁচশ|সাতশ|হাজার)/iu;
 
@@ -16,7 +20,13 @@ export function reviewFlags(text) {
       text.replace(/[০-৯]/g, digit => '০১২৩৪৫৬৭৮৯'.indexOf(digit))
     ),
     catalogueClaim: cataloguePattern.test(text),
-    timedOffer: offerPattern.test(text),
+    timedOffer:
+      offerPattern.test(text) ||
+      deadlinePattern.test(
+        text
+          .normalize('NFKC')
+          .replace(/[০-৯]/g, digit => '০১২৩৪৫৬৭৮৯'.indexOf(digit))
+      ),
   };
 }
 
@@ -45,9 +55,24 @@ export function proposeKnowledge(text) {
     });
 }
 
-export function knowledgeFields(entry) {
+export function shopTime(value, zone) {
+  return value
+    ? formatInTimeZone(new Date(value), zone, "yyyy-MM-dd'T'HH:mm")
+    : '';
+}
+
+function instant(value, zone) {
+  if (!value) return null;
+  const utc = zonedTimeToUtc(value, zone).toISOString();
+  if (shopTime(utc, zone) !== value.slice(0, 16))
+    throw new Error('Invalid local time');
+  return utc;
+}
+
+export function knowledgeFields(entry, zone = 'Asia/Dhaka') {
   const payload = { ...entry };
   delete payload.publication_status;
+  delete payload.lost_variant;
   delete payload.assistant_eligible;
   const aliases =
     typeof entry.aliases === 'string'
@@ -59,9 +84,10 @@ export function knowledgeFields(entry) {
   return {
     ...payload,
     ...(aliases === undefined ? {} : { aliases }),
-    expires_at: entry.expires_at
-      ? new Date(entry.expires_at).toISOString()
-      : null,
+    ...('starts_at' in entry
+      ? { starts_at: instant(entry.starts_at, zone) }
+      : {}),
+    expires_at: instant(entry.expires_at, zone),
     category: entry.category?.trim() || null,
     catalogue_item_id: Number(entry.catalogue_item_id) || null,
   };

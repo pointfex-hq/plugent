@@ -19,10 +19,12 @@ class Plugent::KnowledgeEntry < ApplicationRecord
   validates :category, absence: true, if: :catalogue_item_id?
   validate :catalogue_item_belongs_to_shop, if: :catalogue_item_id?
   validate :bounded_aliases
+  validate { Plugent::KnowledgeScope.validate(self) }
+  validates :conditions, :exceptions, length: { maximum: 1000 }
 
   # The legacy active flag is the publication state. Existing active entries remain published.
   scope :published_for_reply, lambda {
-    where(active: true, private_entry: false).where(arel_table[:expires_at].eq(nil).or(arel_table[:expires_at].gt(Time.current)))
+    Plugent::KnowledgeScope.current(all)
   }
 
   def self.eligible_for_assistant(account_id)
@@ -34,6 +36,7 @@ class Plugent::KnowledgeEntry < ApplicationRecord
   def publication_status
     return 'private' if private_entry?
     return 'inactive' unless active?
+    return 'scheduled' if starts_at && starts_at > Time.current
     return 'expired' if expires_at && expires_at <= Time.current
 
     'published'

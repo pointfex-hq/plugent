@@ -49,7 +49,10 @@ class Plugent::Assistant::Tools::GetProductDetails
 
   def build_response(item, eligible_variants, variant_query:)
     matched = select_variants(eligible_variants, variant_query)
-    response = base_response(item, eligible_variants.size, matched.size, variant_query: variant_query)
+    total = eligible_variants.size
+    total = 1 if total.zero? && Plugent::CatalogueVariant.exists?(account_id: item.account_id, catalogue_item_id: item.id)
+    response = base_response(item, total, matched.size, variant_query: variant_query)
+    response[:data][:item].merge!(price_bdt: nil, stock: nil, stock_state: 'unknown') if total.positive? && eligible_variants.empty?
     packed = pack_variants(response, matched.first(VARIANT_LIMIT), item)
     response[:data][:item][:variants] = packed
     response[:data][:item][:variants_truncated] = packed.size < matched.size
@@ -66,7 +69,7 @@ class Plugent::Assistant::Tools::GetProductDetails
     serialized = {
       id: item.id, revision: item.revision, kind: item.kind, name: item.name, sku: item.sku,
       category: item.category, description: item.description.to_s.truncate(1200),
-      custom_fields: Plugent::CatalogueFields.public_custom_fields(item.custom_fields),
+      custom_fields: Plugent::CatalogueFields.public_item_fields(item),
       price_mode: item.price_mode, price_bdt: Matching.format_money(item.price_bdt),
       stock: item.stock, stock_state: Matching.stock_state(item.stock),
       total_variants: total_variants, variants_truncated: false, variants: []
@@ -112,7 +115,7 @@ class Plugent::Assistant::Tools::GetProductDetails
     effective_price = variant.price_bdt.nil? ? item.price_bdt : variant.price_bdt
     {
       id: variant.id, catalogue_item_id: variant.catalogue_item_id, revision: variant.revision, options: options,
-      price_bdt: Matching.format_money(variant.price_bdt),
+      custom_fields: variant.published_fields, price_bdt: Matching.format_money(variant.price_bdt),
       effective_price_bdt: Matching.format_money(effective_price),
       stock: variant.stock, stock_state: Matching.stock_state(variant.stock)
     }

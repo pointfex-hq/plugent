@@ -39,10 +39,11 @@ class Plugent::Assistant::LlmControlStore
   end
 
   def active_redis_turn_count(redis: default_redis)
-    count = 0
+    # During cutover old workers must drain. Never read their payloads.
+    count = redis.scan_each(match: Plugent::Assistant::PreviewKeys::LEGACY_ACTIVE_PATTERN, count: 100).count
     cursor = '0'
     loop do
-      cursor, keys = redis.scan(cursor, match: 'plugent:test_chat:active:*', count: 100)
+      cursor, keys = redis.scan(cursor, match: Plugent::Assistant::PreviewKeys::ACTIVE_PATTERN, count: 100)
       keys.each { |active_key| count += 1 if live_active_turn?(redis, active_key) }
       break if cursor == '0'
     end
@@ -52,11 +53,12 @@ class Plugent::Assistant::LlmControlStore
   end
 
   def live_active_turn?(redis, active_key)
-    parts = active_key.split(':')
     turn_id = redis.get(active_key)
-    return false unless parts.size >= 5 && turn_id.present?
+    return false unless turn_id
 
-    turn_key = "plugent:test_chat:#{parts[3]}:#{parts[4]}:#{turn_id}"
+    turn_key = Plugent::Assistant::PreviewKeys.turn_for_active(active_key, turn_id)
+    return true unless turn_key
+
     raw = redis.eval(Plugent::Assistant::PreviewTurnScripts::READ, keys: [turn_key])
     parsed = raw && JSON.parse(raw)
     parsed.is_a?(Hash) && %w[queued running].include?(parsed['status'])

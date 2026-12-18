@@ -3,12 +3,16 @@
 class Plugent::PreviewTurnJob < ApplicationJob
   queue_as :default
 
-  def perform(account_id, actor_id, turn_id)
+  def perform(account_id, actor_id, turn_id, server_turn_id)
+    return if server_turn_id.blank?
+
+    actor = User.uncached { User.find(actor_id) }
+    policy = Plugent::Assistant::PreviewPolicy.load(account_id: account_id, actor: actor)
     store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor_id)
-    row = store.claim(turn_id)
+    row = store.claim(turn_id, server_turn_id: server_turn_id)
     return unless row
 
-    process_claimed_turn(store, account_id, actor_id, turn_id, row)
+    process_claimed_turn(store, account_id, actor, policy, row)
   rescue ActiveRecord::RecordNotFound, Plugent::ShopContext::MissingMembership,
          Plugent::ShopContext::WriteDenied, Plugent::ShopContext::DeletionPending
     store.complete(turn_id, row, { reason_code: 'owner_required' }, status: 'failed') if row
@@ -21,11 +25,10 @@ class Plugent::PreviewTurnJob < ApplicationJob
 
   private
 
-  def process_claimed_turn(store, account_id, actor_id, turn_id, row)
-    actor = User.find(actor_id)
+  def process_claimed_turn(store, account_id, actor, policy, row)
+    turn_id = row.fetch(:turn_id)
     conversation = "preview:#{row.fetch(:session_key)}"
     photo = store.take_photo(row)
-    policy = Plugent::Assistant::PreviewPolicy.load(account_id: account_id, actor: actor)
     expected_revision = row[:policy_revision] || policy.revision
     return store.complete(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED) unless policy_allows?(policy, expected_revision, row)
 
@@ -35,7 +38,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
     )
     final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)
     return unless complete_turn(store, turn_id, row, final_payload, proposal)
-    return if final_payload[:outcome] == 'suppressed'
+    return if row[:minimized] || final_payload[:outcome] == 'suppressed'
 
     Plugent::KnowledgeGapCapture.record(
       account_id: account_id, actor: actor, message: row[:text],
@@ -44,6 +47,8 @@ class Plugent::PreviewTurnJob < ApplicationJob
   end
 
   def complete_turn(store, turn_id, row, payload, proposal)
+    return false if row[:claim_token] && !store.current_claim?(turn_id, row[:claim_token])
+
     if proposal && payload[:outcome] != 'suppressed'
       store.complete_with_memory(
         turn_id, row, payload,
@@ -79,31 +84,32 @@ class Plugent::PreviewTurnJob < ApplicationJob
 
     budget = Plugent::Assistant::ReplyBudget.new
     rate_limit = budget.rate(account_id, "preview-owner:#{actor.id}")
-    return capped_turn(account_id, conversation, row, rate_limit) if rate_limit
+    # Only a validated local handoff bypasses the customer cap. A budget outage stays closed.
+    local = row[:local_reply]
+    bypass = rate_limit == 'customer_rate_limited' && local&.fetch(:outcome) == 'would_handoff'
+    return [rate_limited_payload(rate_limit, row.fetch(:text)), nil] if rate_limit && !bypass
+    return local_turn(account_id, conversation, row, format_agent_payload(local)) if local
 
-    context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
-    call_args = {
-      context: context, session_key: conversation, message: row.fetch(:text),
-      persist: false, policy_revision: row[:policy_revision], turn_id: row[:turn_id]
-    }
-    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(**call_args, **dispatch_options(account_id, actor.id, row))
-    [format_agent_payload(result), result[:memory_proposal]]
+    run_model(account_id, actor, row, conversation, budget)
   end
 
-  # Only local handoffs can bypass an exhausted preview allowance. Storage failures stay closed.
-  def capped_turn(account_id, conversation, row, reason)
-    text = row.fetch(:text)
-    fallback = [rate_limited_payload(reason, text), nil]
-    return fallback unless reason == 'customer_rate_limited'
+  def local_turn(account_id, conversation, row, result)
+    return [result, nil] unless result[:outcome] == 'would_handoff'
 
     revision = row[:policy_revision]
     memory = Plugent::Assistant::ConversationMemory
     snapshot = memory.new.read_snapshot(account_id: account_id, session_key: conversation, policy_revision: revision)
-    language = Plugent::Assistant::Agent::SessionContext.resolve_language(text, nil, snapshot[:state])
-    result = Plugent::Assistant::Agent::SafetyPolicy.check(message: text, language: language, limits: Plugent::Assistant::Agent::Limits.from_env)
-    return fallback unless result&.fetch(:outcome) == 'would_handoff'
+    [result, memory.handoff_proposal(snapshot, revision)]
+  end
 
-    [format_agent_payload(result), memory.handoff_proposal(snapshot, revision)]
+  def run_model(account_id, actor, row, conversation, budget)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
+    call_args = {
+      context: context, session_key: conversation, message: row.fetch(:text),
+      persist: false, policy_revision: row[:policy_revision], turn_id: row.fetch(:server_turn_id)
+    }
+    result = Plugent::Assistant::AgentRuntime.new(budget: budget).call(**call_args, **dispatch_options(account_id, actor.id, row))
+    [format_agent_payload(result), result[:memory_proposal]]
   end
 
   def dispatch_options(account_id, actor_id, row)
@@ -114,7 +120,9 @@ class Plugent::PreviewTurnJob < ApplicationJob
     lock_key = Plugent::Assistant::PreviewSessionCoordinator.lock_key(
       account_id: account_id, actor_id: actor_id, session_key: row.fetch(:session_key)
     )
-    options.merge(session_lock_key: lock_key, dispatch_guard: -> { store.current_claim?(row[:turn_id], row[:claim_token]) })
+    identity = Plugent::Assistant::PreviewIdentity.new(account_id: account_id, actor_id: actor_id)
+    guard = -> { identity.authorized? && store.current_claim?(row[:turn_id], row[:claim_token]) }
+    options.merge(session_lock_key: lock_key, dispatch_guard: guard)
   end
 
   def format_agent_payload(result)

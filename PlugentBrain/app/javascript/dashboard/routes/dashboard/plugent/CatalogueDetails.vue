@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import ShopFields from './ShopFields.vue';
 import { useRouter } from 'vue-router';
 import { usePlugentLocale } from './usePlugentLocale';
 import { workspaceFieldClass, workspaceFileClass } from './workspaceStyles';
@@ -22,6 +23,62 @@ const path = computed(() => `catalogue/${itemId.value}`);
 const item = ref(null);
 const draft = ref(null);
 const custom = ref([]);
+const definitions = ref([]);
+const itemZero = ref(false);
+const optionZero = ref(false);
+const approved = ref(false);
+const variantApproved = ref(false);
+const zeroPrice = value => value !== '' && value != null && Number(value) === 0;
+const definitionFor = key =>
+  definitions.value.find(field => field.storage_key === key);
+const labelFor = key => definitionFor(key)?.definition.label || key;
+function eligible(kind) {
+  return definitions.value.filter(field => {
+    const d = field.definition;
+    if (field.publication === 'retired' || d.kind !== kind) return false;
+    if (d.scope === 'category') return d.category === draft.value.category;
+    if (d.scope === 'item') return d.item_id === item.value.id;
+    return d.scope === 'shop';
+  });
+}
+function fieldRevisions(fields) {
+  return Object.fromEntries(
+    Object.keys(fields)
+      .filter(definitionFor)
+      .map(key => [key, definitionFor(key).revision])
+  );
+}
+function changes() {
+  const current = Object.fromEntries(
+    custom.value.map(row => [row.key, row.value])
+  );
+  const previous = item.value.custom_fields;
+  const keys = new Set([...Object.keys(current), ...Object.keys(previous)]);
+  return Object.fromEntries(
+    [...keys]
+      .filter(key => current[key] !== previous[key])
+      .map(key => [key, current[key] ?? null])
+  );
+}
+const diff = computed(() => {
+  if (!item.value || !draft.value) return [];
+  const previous = item.value;
+  const standard = Object.entries(draft.value).filter(
+    ([key, value]) => String(previous[key] ?? '') !== String(value ?? '')
+  );
+  return [...standard, ...Object.entries(changes())].map(([key, value]) => ({
+    label: labelFor(key),
+    before: previous.custom_fields[key] ?? previous[key] ?? '—',
+    after: value ?? '—',
+  }));
+});
+watch(
+  [draft, custom],
+  () => {
+    approved.value = false;
+  },
+  { deep: true }
+);
 const pictures = ref([]);
 const stagedFile = ref(null);
 const error = ref('');
@@ -32,6 +89,13 @@ const willArchive = ref(false);
 const newOption = () => ({ key: '', value: '' });
 const newVariant = () => ({ options: [newOption()], price_bdt: '', stock: '' });
 const variant = ref(newVariant());
+watch(
+  variant,
+  () => {
+    variantApproved.value = false;
+  },
+  { deep: true }
+);
 const urls = new Set();
 let generation = 0;
 
@@ -51,7 +115,7 @@ function reportError(failure) {
 function pairs(data) {
   return Object.entries(data).map(([key, value]) => ({
     key,
-    value: String(value),
+    value,
   }));
 }
 
@@ -71,6 +135,9 @@ async function load(shop, itemPath, request) {
     const { data } = await getWorkspace(shop, itemPath);
     if (request !== generation) return;
     item.value = data.data;
+    itemZero.value = false;
+    optionZero.value = false;
+    variantApproved.value = false;
     const {
       revision,
       name,
@@ -125,6 +192,7 @@ async function load(shop, itemPath, request) {
 
 function reset() {
   generation += 1;
+  definitions.value = [];
   item.value = null;
   draft.value = null;
   variant.value = newVariant();
@@ -161,8 +229,15 @@ async function run(action, reload = true) {
 }
 
 function saveItem() {
-  const fields = toFields(custom.value);
-  if (!fields) return;
+  if (!toFields(custom.value)) return;
+  const fields = changes();
+  if (draft.value.status === 'visible' && !approved.value) return;
+  if (
+    draft.value.price_mode === 'fixed' &&
+    zeroPrice(draft.value.price_bdt) &&
+    !itemZero.value
+  )
+    return;
   const { stock, price_mode, price_bdt, ...rest } = draft.value;
   run((shop, itemPath) =>
     updateWorkspace(shop, itemPath, {
@@ -171,16 +246,36 @@ function saveItem() {
       price_bdt: price_mode === 'quote' ? null : price_bdt,
       stock: stock === '' ? null : Number(stock),
       custom_fields: fields,
+      field_revisions: fieldRevisions(fields),
+      confirm_zero: itemZero.value,
+      publish: approved.value,
     })
   );
 }
 
+const beforeVariant = computed(() =>
+  item.value?.variants.find(row => row.id === variant.value.id)
+);
+function variantSummary(row) {
+  if (!row) return '—';
+  const options = Array.isArray(row.options) ? row.options : pairs(row.options);
+  return [
+    ...options.map(entry => labelFor(entry.key) + ' ' + entry.value),
+    row.price_bdt || t('PLUGENT_DETAILS.inherit'),
+    row.stock ?? t('PLUGENT_DETAILS.unknown'),
+  ].join(' / ');
+}
 function saveVariant() {
+  if (item.value.status === 'visible' && !variantApproved.value) return;
+  if (zeroPrice(variant.value.price_bdt) && !optionZero.value) return;
   const { id, options, price_bdt, stock, revision } = variant.value;
   const fields = toFields(options);
   if (!fields) return;
   const attributes = {
     options: fields,
+    field_revisions: fieldRevisions(fields),
+    confirm_zero: optionZero.value,
+    publish: variantApproved.value,
     price_bdt: price_bdt || null,
     stock: stock === '' ? null : Number(stock),
   };
@@ -265,6 +360,16 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="message" role="status">{{ message }}</p>
 
+      <details v-if="draft && isAdmin">
+        <summary class="cursor-pointer text-n-brand">
+          {{ t('PLUGENT_SETUP.shopFields') }}
+        </summary>
+        <ShopFields
+          :key="accountId"
+          :account-id="accountId"
+          @updated="definitions = $event"
+        />
+      </details>
       <form
         v-if="draft"
         class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
@@ -341,6 +446,7 @@ onBeforeUnmount(() => {
               rows="3"
             />
           </label>
+          <p>{{ t('PLUGENT_DETAILS.fieldLimit') }}</p>
           <div
             v-for="(row, index) in custom"
             :key="index"
@@ -348,16 +454,56 @@ onBeforeUnmount(() => {
           >
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.fieldName') }}
-              <input
-                v-model="row.key"
-                :class="inputClass"
-                pattern="[a-z][a-z0-9_]{0,39}"
-                required
-              />
+              <select v-model="row.key" :class="inputClass" required>
+                <option
+                  v-if="
+                    row.key &&
+                    !eligible('attribute').some(f => f.storage_key === row.key)
+                  "
+                  :value="row.key"
+                >
+                  {{ labelFor(row.key) }}
+                </option>
+                <option
+                  v-for="field in eligible('attribute')"
+                  :key="field.id"
+                  :value="field.storage_key"
+                >
+                  {{ field.definition.label }} {{ field.definition.unit }} ·
+                  {{ t('PLUGENT_SETUP.' + field.publication) }}
+                </option>
+              </select>
             </label>
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.fieldValue') }}
-              <input v-model="row.value" :class="inputClass" maxlength="500" />
+              <select
+                v-if="definitionFor(row.key)?.definition.type === 'boolean'"
+                v-model="row.value"
+                :class="inputClass"
+              >
+                <option value="">—</option>
+                <option :value="true">{{ t('PLUGENT_DETAILS.yes') }}</option>
+                <option :value="false">{{ t('PLUGENT_DETAILS.no') }}</option>
+              </select>
+              <select
+                v-else-if="definitionFor(row.key)?.definition.type === 'choice'"
+                v-model="row.value"
+                :class="inputClass"
+              >
+                <option value="">—</option>
+                <option
+                  v-for="choice in definitionFor(row.key).definition.choices"
+                  :key="choice"
+                >
+                  {{ choice }}
+                </option>
+              </select>
+              <input
+                v-else
+                v-model="row.value"
+                :class="inputClass"
+                maxlength="500"
+              />
             </label>
             <Button
               v-if="isAdmin"
@@ -367,6 +513,24 @@ onBeforeUnmount(() => {
               :label="t('PLUGENT_DETAILS.removeField')"
               @click="custom.splice(index, 1)"
             />
+          </div>
+          <label
+            v-if="draft.price_mode === 'fixed' && zeroPrice(draft.price_bdt)"
+          >
+            <input v-model="itemZero" type="checkbox" required />
+            {{ t('PLUGENT_DETAILS.confirmZero') }}
+          </label>
+          <div
+            v-if="isAdmin && draft.status === 'visible'"
+            class="space-y-2 sm:col-span-2"
+          >
+            <p v-for="(change, index) in diff" :key="index">
+              {{ t('PLUGENT_DETAILS.change', change) }}
+            </p>
+            <label
+              ><input v-model="approved" type="checkbox" required />
+              {{ t('PLUGENT_DETAILS.approve') }}</label
+            >
           </div>
         </fieldset>
         <div v-if="isAdmin" class="flex flex-wrap gap-2">
@@ -429,7 +593,29 @@ onBeforeUnmount(() => {
             />
           </li>
         </ul>
-        <form v-if="isAdmin" class="space-y-3" @submit.prevent="saveVariant">
+        <p>{{ t('PLUGENT_DETAILS.variantLimit') }}</p>
+        <form
+          v-if="isAdmin && (variant.id || item.variants.length < 50)"
+          class="space-y-3"
+          @submit.prevent="saveVariant"
+        >
+          <label v-if="zeroPrice(variant.price_bdt)"
+            ><input v-model="optionZero" type="checkbox" required />
+            {{ t('PLUGENT_DETAILS.confirmZero') }}</label
+          >
+          <p v-if="item.status === 'visible'">
+            {{
+              t('PLUGENT_DETAILS.change', {
+                label: t('PLUGENT_DETAILS.variants'),
+                before: variantSummary(beforeVariant),
+                after: variantSummary(variant),
+              })
+            }}
+          </p>
+          <label v-if="item.status === 'visible'"
+            ><input v-model="variantApproved" type="checkbox" required />
+            {{ t('PLUGENT_DETAILS.approve') }}</label
+          >
           <div
             v-for="(option, index) in variant.options"
             :key="index"
@@ -437,12 +623,25 @@ onBeforeUnmount(() => {
           >
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.option') }}
-              <input
-                v-model="option.key"
-                :class="inputClass"
-                pattern="[a-z][a-z0-9_]{0,39}"
-                required
-              />
+              <select v-model="option.key" :class="inputClass" required>
+                <option
+                  v-if="
+                    option.key &&
+                    !eligible('axis').some(f => f.storage_key === option.key)
+                  "
+                  :value="option.key"
+                >
+                  {{ labelFor(option.key) }}
+                </option>
+                <option
+                  v-for="field in eligible('axis')"
+                  :key="field.id"
+                  :value="field.storage_key"
+                >
+                  {{ field.definition.label }} {{ field.definition.unit }} ·
+                  {{ t('PLUGENT_SETUP.' + field.publication) }}
+                </option>
+              </select>
             </label>
             <label class="grid gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.optionValue') }}

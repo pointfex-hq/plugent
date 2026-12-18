@@ -30,7 +30,7 @@ RSpec.describe Plugent::PreviewTurnJob do
   end
 
   it 'routes text turns through AgentRuntime with sanitized execution trace and does not call GroundedReply' do
-    row = { turn_id: turn_id, session_key: session_key, text: 'Show cotton panjabi', policy_revision: 3 }
+    row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Show cotton panjabi', policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: nil)
     expect(Plugent::Assistant::GroundedReply).not_to receive(:new)
     proposal = { expected_version: 0, user_message: 'Show cotton panjabi', assistant_message: 'We have Black Cotton Panjabi for ৳1850.',
@@ -51,7 +51,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       }
     )
 
-    described_class.new.perform(account_id, actor.id, turn_id)
+    described_class.new.perform(account_id, actor.id, turn_id, turn_id)
 
     expect(store).to have_received(:complete_with_memory).with(
       turn_id,
@@ -73,14 +73,14 @@ RSpec.describe Plugent::PreviewTurnJob do
   end
 
   it 'does not apply a handoff when the final policy check suppresses it' do
-    row = { turn_id: turn_id, session_key: session_key, text: 'Staff please', policy_revision: 3 }
+    row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Staff please', policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: nil)
     allow(runtime).to receive(:call).and_return(
       outcome: 'would_handoff', reason_code: 'human', language: 'en', memory_proposal: { expected_version: 0, state: {} }
     )
     allow(policy).to receive(:present).and_return(Plugent::Assistant::PreviewPolicy::SUPPRESSED)
 
-    described_class.new.perform(account_id, actor.id, turn_id)
+    described_class.new.perform(account_id, actor.id, turn_id, turn_id)
 
     expect(state).not_to have_received(:apply)
     expect(store).not_to have_received(:complete_with_memory)
@@ -88,18 +88,18 @@ RSpec.describe Plugent::PreviewTurnJob do
   end
 
   it 'suppresses turns when the assistant setting is disabled' do
-    row = { turn_id: turn_id, session_key: session_key, text: 'Hello', policy_revision: 3 }
+    row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Hello', policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: nil)
     allow(policy).to receive(:eligible?).with(3).and_return(false)
 
-    described_class.new.perform(account_id, actor.id, turn_id)
+    described_class.new.perform(account_id, actor.id, turn_id, turn_id)
 
     expect(runtime).not_to have_received(:call) if RSpec::Mocks.space.proxy_for(runtime).method_double_if_exists_for_message(:call)
     expect(store).to have_received(:complete).with(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED)
   end
 
   it 'keeps photo matching independent via PhotoMatches for photo turns' do
-    row = { turn_id: turn_id, session_key: session_key, text: '', photo: true, policy_revision: 3 }
+    row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: '', photo: true, policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: { text: 'Find this', bytes: 'binary-img' })
     grounded = instance_double(Plugent::Assistant::GroundedReply)
     photo_matches = instance_double(Plugent::Assistant::PhotoMatches)
@@ -113,7 +113,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       photo_res.merge(language: 'en', handoff: nil)
     end
 
-    described_class.new.perform(account_id, actor.id, turn_id)
+    described_class.new.perform(account_id, actor.id, turn_id, turn_id)
 
     expect(store).to have_received(:complete).with(
       turn_id, row, hash_including(outcome: 'answer', reason_code: 'photo_candidates', cards: [{ id: 1 }], trace: nil)
@@ -121,17 +121,17 @@ RSpec.describe Plugent::PreviewTurnJob do
   end
 
   it 'fails safely without exposing secrets or stack traces on unexpected errors' do
-    row = { turn_id: turn_id, session_key: session_key, text: 'Price?', policy_revision: 3 }
+    row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Price?', policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: nil)
     allow(runtime).to receive(:call).and_raise(RuntimeError, 'secret_groq_key_leak')
 
-    described_class.new.perform(account_id, actor.id, turn_id)
+    described_class.new.perform(account_id, actor.id, turn_id, turn_id)
 
     expect(store).to have_received(:complete).with(turn_id, row, { reason_code: 'preview_unavailable' }, status: 'failed')
   end
 
   it 'discards proposed history when policy suppresses the turn before completion' do
-    row = { turn_id: turn_id, session_key: session_key, text: 'Price?', policy_revision: 3 }
+    row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Price?', policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: nil)
     proposal = { expected_version: 0, user_message: 'Price?', assistant_message: '৳1900', state: { 'language' => 'en' } }
     allow(runtime).to receive(:call).and_return(
@@ -140,7 +140,7 @@ RSpec.describe Plugent::PreviewTurnJob do
     )
     allow(policy).to receive(:present).and_return(Plugent::Assistant::PreviewPolicy::SUPPRESSED)
 
-    described_class.new.perform(account_id, actor.id, turn_id)
+    described_class.new.perform(account_id, actor.id, turn_id, turn_id)
 
     expect(store).not_to have_received(:complete_with_memory)
     expect(store).to have_received(:complete).with(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED)
@@ -153,7 +153,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
       real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
       real_store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id, redis: redis)
-      sid = SecureRandom.uuid
+      sid = Plugent::Assistant::PreviewKeys.new(account_id: account_id, actor_id: actor.id).new_session
       token = Rails.application.message_verifier('plugent_test_chat').generate([account_id, actor.id, sid], expires_in: 60)
       t1, t2, t3 = Array.new(3) { SecureRandom.uuid }
 
@@ -188,14 +188,14 @@ RSpec.describe Plugent::PreviewTurnJob do
       expect(real_store.show(t3)).to include(outcome: 'suppressed', reason_code: 'stale_context')
     ensure
       real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
-      [t1, t2, t3].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
+      [t1, t2, t3].compact.each { |id| redis&.del(Plugent::Assistant::PreviewKeys.new(account_id: account_id, actor_id: actor.id).turn(id)) }
     end
 
     it 'never restores revision 1 messages after consecutive accepted turns under policy revision 2', :aggregate_failures do
       redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
       real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
       real_store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id, redis: redis)
-      sid = SecureRandom.uuid
+      sid = Plugent::Assistant::PreviewKeys.new(account_id: account_id, actor_id: actor.id).new_session
       token = Rails.application.message_verifier('plugent_test_chat').generate([account_id, actor.id, sid], expires_in: 60)
       t1, t2, t3 = Array.new(3) { SecureRandom.uuid }
 
@@ -217,14 +217,14 @@ RSpec.describe Plugent::PreviewTurnJob do
       expect(real_memory.read(account_id: account_id, session_key: "preview:#{sid}").pluck(:content)).not_to include('rev1 msg', 'rev1 ans')
     ensure
       real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
-      [t1, t2, t3].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
+      [t1, t2, t3].compact.each { |id| redis&.del(Plugent::Assistant::PreviewKeys.new(account_id: account_id, actor_id: actor.id).turn(id)) }
     end
 
     it 'transitions legacy untagged Redis sessions cleanly and enforces account/session isolation and rejected-turn safety', :aggregate_failures do
       redis = Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence)
       real_memory = Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 60, max_messages: 6)
       real_store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor.id, redis: redis)
-      sid = SecureRandom.uuid
+      sid = Plugent::Assistant::PreviewKeys.new(account_id: account_id, actor_id: actor.id).new_session
       other_sid = SecureRandom.uuid
       token = Rails.application.message_verifier('plugent_test_chat').generate([account_id, actor.id, sid], expires_in: 60)
       t1, t2 = Array.new(2) { SecureRandom.uuid }
@@ -253,7 +253,7 @@ RSpec.describe Plugent::PreviewTurnJob do
     ensure
       real_memory&.clear(account_id: account_id, session_key: "preview:#{sid}")
       real_memory&.clear(account_id: account_id, session_key: "preview:#{other_sid}")
-      [t1, t2].compact.each { |id| redis&.del("plugent:test_chat:#{account_id}:#{actor.id}:#{id}") }
+      [t1, t2].compact.each { |id| redis&.del(Plugent::Assistant::PreviewKeys.new(account_id: account_id, actor_id: actor.id).turn(id)) }
     end
 
     def clarify_item_provider
@@ -271,7 +271,8 @@ RSpec.describe Plugent::PreviewTurnJob do
 
     def stub_preview_context_and_persona(shop, owner)
       real_context = Plugent::AssistantContext.send(
-        :new, account_id: shop.id, shop_name: shop.name, channel: 'test_chat', actor_type: :owner_preview
+        :new, account_id: shop.id, shop_name: shop.name, channel: 'test_chat', actor_type: :owner_preview,
+              identity: Plugent::Assistant::PreviewIdentity.new(account_id: shop.id, actor_id: owner.id)
       )
       allow(User).to receive(:find).with(owner.id).and_return(owner)
       allow(Plugent::AssistantContext).to receive(:for_owner_preview).with(account_id: shop.id, actor: owner).and_return(real_context)
@@ -295,7 +296,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       job_store = Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id, redis: redis)
       stub_clarify_item_runtime(shop, owner, job_store)
 
-      sid = SecureRandom.uuid
+      sid = Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).new_session
       token = Rails.application.message_verifier('plugent_test_chat').generate([shop.id, owner.id, sid], expires_in: 120)
       real_memory.commit_proposal(
         account_id: shop.id, session_key: "preview:#{sid}", expected_version: 0,
@@ -311,10 +312,10 @@ RSpec.describe Plugent::PreviewTurnJob do
         )
         tid = SecureRandom.uuid
         job_store.create(request_id: tid, preview_session_id: token, text: 'ওটার কাপড় কী?', policy_revision: policy_rev)
-        described_class.new.perform(shop.id, owner.id, tid)
+        described_class.new.perform(shop.id, owner.id, tid, job_store.send(:read, tid).fetch(:server_turn_id))
         expect(job_store.show(tid)).to include(status: 'completed', outcome: 'clarify', reason_code: 'clarify_item', sources: [])
         expect(job_store.show(tid)[:reply_text]).to include('কোন পণ্য')
-        redis.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{tid}")
+        redis.del(Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(tid))
       end
       expect(Plugent::Assistant::ConversationState.new(redis: redis).waiting_reason(shop.id, "preview:#{sid}")).to be_nil
       expect(real_memory.read(account_id: shop.id, session_key: "preview:#{sid}", policy_revision: 1)).to be_empty
@@ -346,10 +347,10 @@ RSpec.describe Plugent::PreviewTurnJob do
         { outcome: 'clarify', reason_code: 'clarify_item', language: 'en', reply_text: 'Which product?', sources: [] }
       end
 
-      described_class.new.perform(shop.id, owner.id, tid)
+      described_class.new.perform(shop.id, owner.id, tid, job_store.send(:read, tid).fetch(:server_turn_id))
       expect(seen_args[:session_lock_key]).to eq(expected_key)
     ensure
-      redis&.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{tid}") if shop && owner && tid
+      redis&.del(Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(tid)) if shop && owner && tid
       redis&.del("plugent:reply:rate:#{shop.id}:#{Digest::SHA256.hexdigest("preview-owner:#{owner.id}")}") if shop && owner
     end
 
@@ -371,7 +372,7 @@ RSpec.describe Plugent::PreviewTurnJob do
 
       t1 = SecureRandom.uuid
       job_store.create(request_id: t1, preview_session_id: nil, text: '২টা রাইস বক্স? বাদাম আছে?', policy_revision: 0)
-      described_class.new.perform(shop.id, owner.id, t1)
+      described_class.new.perform(shop.id, owner.id, t1, job_store.send(:read, t1).fetch(:server_turn_id))
       expect(job_store.show(t1)).not_to have_key(:missing_topics)
       expect(Plugent::KnowledgeGapCapture).to have_received(:record).with(
         account_id: shop.id, actor: owner, message: '২টা রাইস বক্স? বাদাম আছে?',
@@ -379,7 +380,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       )
     ensure
       if shop && owner
-        redis&.del("plugent:test_chat:#{shop.id}:#{owner.id}:#{t1}")
+        redis&.del(Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(t1))
         redis&.del("plugent:reply:rate:#{shop.id}:#{Digest::SHA256.hexdigest("preview-owner:#{owner.id}")}")
       end
     end

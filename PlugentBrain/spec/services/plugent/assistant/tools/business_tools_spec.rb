@@ -138,7 +138,7 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
   def cleanup_seeded_records!
     [[shop_a, owner_a], [shop_b, owner_b]].each do |account, owner|
       Plugent::ShopContext.with(account_id: account.id, actor: owner, write: true) do
-        [Plugent::CatalogueVariant, Plugent::CatalogueItem, Plugent::KnowledgeEntry, Plugent::BusinessSetting].each do |model|
+        [Plugent::KnowledgeEntry, Plugent::CatalogueVariant, Plugent::CatalogueItem, Plugent::BusinessSetting].each do |model|
           model.where(account_id: account.id).delete_all
         end
       end
@@ -483,13 +483,19 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     end
   end
 
-  it 're-reads delivery after a location change and falls back to flat pricing with a missing zone fee', :aggregate_failures do
+  it 're-reads delivery after a location change and keeps a missing zone unknown until flat mode is restored', :aggregate_failures do
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
     expect(run_tool('get_delivery_fee', { 'location' => 'Uttara' }, context)[:data]).to include(fee_bdt: '60.00')
     expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, context)[:data]).to include(fee_bdt: '130.00')
 
     Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
       Plugent::BusinessSetting.find_by!(account_id: shop_a.id).update!(delivery_fee_bdt: 80, delivery_fee_outside_dhaka_bdt: nil)
+    end
+
+    expect(run_tool('get_delivery_fee', {}, context)[:data]).to include(configured: false)
+    expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, context)[:data]).to include(configured: false)
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::BusinessSetting.find_by!(account_id: shop_a.id).update!(delivery_fee_inside_dhaka_bdt: nil)
     end
 
     expect(run_tool('get_delivery_fee', {}, context)[:data]).to include(mode: 'flat', fee_bdt: '80.00', needs_location: false)

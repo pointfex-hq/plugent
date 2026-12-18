@@ -38,7 +38,7 @@ class Plugent::Assistant::Tools::GetDeliveryFee
 
   # Called inside the quote's scoped read-only transaction.
   def read_setting(setting, location)
-    return { ok: true, data: { configured: false, mode: 'unconfigured', needs_location: false }, sources: [] } unless setting
+    return { ok: true, data: { configured: false, mode: 'unconfigured', needs_location: false }, sources: [] } unless setting&.delivery_configured?
 
     build_delivery_result(setting, location)
   end
@@ -68,7 +68,7 @@ class Plugent::Assistant::Tools::GetDeliveryFee
   end
 
   def zoned?(setting)
-    setting.delivery_fee_inside_dhaka_bdt.present? && setting.delivery_fee_outside_dhaka_bdt.present?
+    setting.delivery_mode == 'zoned'
   end
 
   def flat_fee_data(setting)
@@ -81,8 +81,8 @@ class Plugent::Assistant::Tools::GetDeliveryFee
   end
 
   def zoned_fee_data(setting, location)
-    inside = Matching.format_money(setting.delivery_fee_inside_dhaka_bdt)
-    outside = Matching.format_money(setting.delivery_fee_outside_dhaka_bdt)
+    inside = Matching.format_money(setting.delivery_fee_inside_dhaka_bdt) if setting.delivery_fee_inside_dhaka_bdt
+    outside = Matching.format_money(setting.delivery_fee_outside_dhaka_bdt) if setting.delivery_fee_outside_dhaka_bdt
     zone = classify_location(location)
     fee = fee_for_zone(zone, inside, outside)
     {

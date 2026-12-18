@@ -6,7 +6,7 @@ module Plugent::Assistant::PreviewSessionCoordinator
   module_function
 
   def lock_key(account_id:, actor_id:, session_key:)
-    "plugent:preview_session:#{account_id}:#{actor_id}:#{session_key}"
+    Plugent::Assistant::PreviewKeys.new(account_id: account_id, actor_id: actor_id).active(session_key)
   end
 
   def lock_ids(key)
@@ -54,7 +54,8 @@ module Plugent::Assistant::PreviewSessionCoordinator
   def verify_session_token(token, account_id:, actor_id:)
     verifier = Rails.application.message_verifier('plugent_test_chat')
     data = verifier.verified(token) if token.is_a?(String) && token.bytesize <= 600
-    return data[2] if data.is_a?(Array) && data.take(2) == [account_id, actor_id] && Plugent::Assistant::PreviewTurns::UUID.match?(data[2].to_s)
+    scope = Plugent::Assistant::PreviewKeys.new(account_id: account_id, actor_id: actor_id)
+    return data[2] if data.is_a?(Array) && data.size == 3 && data.take(2) == [account_id, actor_id] && scope.valid_session?(data[2])
 
     raise Plugent::RequestError.new(:not_found, 'turn_not_found', ['preview_session_id'])
   end

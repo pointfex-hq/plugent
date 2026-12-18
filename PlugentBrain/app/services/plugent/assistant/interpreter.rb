@@ -23,10 +23,11 @@ class Plugent::Assistant::Interpreter
     (?:একজন\s+)?(?:মানুষ|কর্মী|স্টাফ)(?:কে)?\s*(?:দিন|ডাকুন|দেন|দিয়ে\s+কথা) |
     (?:কল|ফোন)\s*(?:দিন|দেন|করবেন)
   /ix
-  PAYMENT = /
-    trx\s?id|txn\s?id|transaction\s?id|payment\ proof|payment\ screenshot|paid\ via|
-    বিকাশ|নগদ|ট্রানজেকশন|টাকা\ পাঠি[য়য়]েছি|bkash|nagad|tk\ pathaisi|taka\ pathaisi
-  /ix
+  PAYMENT_PROOF = /\b(?:trx|txn)\b|(?:trx|txn|transaction)(?:[\s_-]*(?:id|ref|no\b|number|code)|\s*[:=\#])|
+    payment\s+(?:proof|screenshot|receipt|ref|successful|confirmed|sent)|paid\s+(?:via|already)|\bi\s+(?:have\s+)?paid\b|
+    পেমেন্ট\s*(?:করেছি|হয়েছে)|ট্রানজেকশন|টাকা\ পাঠি[য়য়]েছি|tk\ pathaisi|taka\ pathaisi/ix
+
+  PAYMENT = /#{PAYMENT_PROOF}|বিকাশ|নগদ|bkash|nagad/i
 
   PRODUCT_FIELDS = %i[query item_id lexical named_lookup category variant_options].freeze
   VARIANT_OPTIONS = %i[size color].freeze
@@ -78,15 +79,18 @@ class Plugent::Assistant::Interpreter
   end
 
   def self.human_requested?(text)
-    HUMAN_REQUEST.match?(text) && !PAYMENT.match?(text)
+    HUMAN_REQUEST.match?(text) && !PAYMENT_PROOF.match?(text)
   end
 
   def self.payment_question?(text)
-    text.match?(/can i pay|how (?:do|can) i pay|what.s your number|advance.{0,30}(?:hobe|dite)|payment method|কীভাবে পেমেন্ট/i)
+    return false if PAYMENT_PROOF.match?(text)
+
+    /can\ i\ pay|do\ you\ (?:take|accept)\ (?:bkash|nagad)|how\ (?:do|can)\ i\ pay|what.s\ your\ number|
+      payment\ method|কীভাবে\ পেমেন্ট|advance.{0,30}(?:hobe|dite)/ix.match?(text)
   end
 
   def self.payment_proof?(text, payment_question: payment_question?(text))
-    !payment_question && (PAYMENT.match?(text) || text.match?(/\bpaid already\b/i))
+    PAYMENT_PROOF.match?(text) || (!payment_question && PAYMENT.match?(text))
   end
 
   def self.language_for(text)
@@ -129,7 +133,8 @@ class Plugent::Assistant::Interpreter
     return { intent: 'human' } if human_requested?(normalized)
     return { intent: 'payment_proof' } if payment_proof?(normalized)
 
-    Plugent::Assistant::Router.new.call(text, context: context.slice(:item_id, :item_ids, :trusted_item, :verified_area, :remembered_area, :pending_delivery_area))
+    fields = %i[item_id item_ids trusted_item verified_area remembered_area pending_delivery_area]
+    Plugent::Assistant::Router.new.call(text, context: context.slice(*fields))
   end
 
   def self.valid_action_count?(actions)

@@ -4,6 +4,7 @@ class Plugent::AssistantContext
   class InvalidContext < StandardError; end
   class AccountUnavailable < StandardError; end
 
+  Shop = Data.define(:id, :name)
   CHANNELS = %w[test_chat].freeze
   MAX_ID = (2**63) - 1
 
@@ -11,12 +12,12 @@ class Plugent::AssistantContext
 
   def self.for_owner_preview(account_id:, actor:)
     account = Plugent::ShopContext.with(account_id: account_id, actor: actor, owner: true) do |resolved|
-      raise Plugent::ShopContext::DeletionPending if resolved.custom_attributes['marked_for_deletion_at'].present?
-
-      resolved
+      Plugent::Assistant::PreviewIdentity.check_owner!(resolved, actor.id)
+      Shop.new(resolved.id, resolved.name.dup.freeze)
     end
 
-    new(account_id: account.id, shop_name: account.name, channel: 'test_chat', actor_type: :owner_preview)
+    identity = Plugent::Assistant::PreviewIdentity.new(account_id: account.id, actor_id: actor.id)
+    new(account_id: account.id, shop_name: account.name, identity: identity, channel: 'test_chat', actor_type: :owner_preview)
   end
 
   def self.valid_account_id?(value)
@@ -25,10 +26,11 @@ class Plugent::AssistantContext
 
   private_class_method :new
 
-  def initialize(account_id:, shop_name:, channel:, actor_type:)
+  def initialize(account_id:, shop_name:, channel:, actor_type:, identity: nil)
     raise InvalidContext, 'invalid_account_id' unless self.class.valid_account_id?(account_id)
     raise InvalidContext, 'invalid_channel' unless CHANNELS.include?(channel)
 
+    @identity = identity
     @account_id = account_id
     @shop_name = shop_name.to_s.dup.freeze
     @channel = channel.dup.freeze
@@ -49,7 +51,9 @@ class Plugent::AssistantContext
           account = Account.where(status: :active).find_by(id: @account_id)
           raise AccountUnavailable unless account && account.custom_attributes['marked_for_deletion_at'].blank?
 
-          yield account
+          raise AccountUnavailable unless @identity&.member?
+
+          detached(yield Shop.new(account.id, account.name.dup.freeze))
         end
       end
     end
@@ -60,6 +64,19 @@ class Plugent::AssistantContext
   end
 
   private
+
+  def detached(value)
+    case value
+    when Hash
+      value.to_h { |key, item| [detached(key), detached(item)] }
+    when Array
+      value.map { |item| detached(item) }
+    when String, Numeric, Symbol, TrueClass, FalseClass, NilClass, Shop, Plugent::Assistant::ShopPersona
+      value
+    else
+      raise InvalidContext, 'lazy_or_attached_result'
+    end
+  end
 
   def set_local(connection, key, value)
     args = [Arel::Nodes.build_quoted(key), Arel::Nodes.build_quoted(value.to_s), Arel::Nodes.build_quoted(true)]

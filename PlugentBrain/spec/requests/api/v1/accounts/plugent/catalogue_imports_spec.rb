@@ -16,7 +16,7 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     CSV
   end
   let(:seller_mapping) do
-    { name: 'Product', sku: 'Code', price_mode: 'Mode', price_bdt: 'Amount', stock: 'Units', material: 'Fabric' }
+    { name: 'Product', sku: 'Code', price_mode: 'Mode', price_bdt: 'Amount', stock: 'Units', material: 'Fabric', skip_6: 'Unused' }
   end
 
   let!(:shop) { create(:account, name: 'CSV Shop Alpha') }
@@ -41,7 +41,7 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
   after do
     Account.connection.execute("DROP OWNED BY #{runtime_role}")
     Account.connection.execute("DROP ROLE #{runtime_role}")
-    [Plugent::ImportPreview, Plugent::CatalogueItem, Plugent::SetupProfile].each do |model|
+    [Plugent::ImportPreview, Plugent::CatalogueItem, Plugent::ShopField, Plugent::SetupProfile].each do |model|
       model.where(account_id: [shop.id, other_shop.id]).delete_all
     end
     AccountUser.where(account_id: [shop.id, other_shop.id]).delete_all
@@ -79,15 +79,37 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     response.parsed_body
   end
 
+  it 'does not publish a withdrawn field when an imported draft becomes visible' do
+    field = Plugent::ShopFieldRegistry.define!(shop, label: 'Weave', type: 'text', meaning: 'Weave')
+    field.update!(publication: 'published')
+    mapping = seller_mapping.except(:material).merge(field.storage_key => 'Fabric')
+    id = confirm(preview(mapping: mapping).dig('data', 'preview_id')).dig('data', 'item_ids').sole
+    item = Plugent::CatalogueItem.find(id)
+    expect(item.custom_fields[field.storage_key]).to eq('Cotton')
+    field.update!(publication: 'private')
+    params = { revision: item.reload.revision, status: 'visible', publish: true }
+    headers = owner.create_new_auth_token
+    as_runtime do
+      patch "/api/v1/accounts/#{shop.id}/plugent/catalogue/#{id}", params: params, headers: headers, as: :json
+      expect(response).to have_http_status(:ok)
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      data = Plugent::Assistant::Tools::GetProductDetails.new.call(arguments: { 'sku' => 'CSV-01' }, context: context)
+      expect(data.dig(:data, :found)).to be(true)
+      expect(data.to_json).not_to include('Cotton', field.storage_key, 'Ignore this')
+    end
+    expect(item.reload.custom_fields).not_to have_key(field.storage_key)
+    expect(item.owner_fields[field.storage_key]).to eq('Cotton')
+  end
+
   it 'inspects seller headers without staging any data' do
     headers = owner.create_new_auth_token
     expect do
       as_runtime { post path('headers'), params: { file: upload(seller_csv) }, headers: headers }
     end.not_to change(Plugent::ImportPreview, :count)
     expect(response).to have_http_status(:ok)
-    expect(response.parsed_body.fetch('data')).to eq(
+    expect(response.parsed_body.fetch('data')).to include(
       'headers' => %w[Product Code Mode Amount Units Fabric Unused],
-      'fields' => %w[name sku price_mode price_bdt stock material unit],
+      'fields' => %w[name sku price_mode price_bdt stock material unit kind category parent_ref variant_price_bdt variant_stock],
       'required_fields' => %w[name price_mode],
       'template_key' => 'other',
       'template_version' => 1
@@ -116,7 +138,7 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     headers = owner.create_new_auth_token
     preview_id = data.fetch('preview_id')
     as_runtime { get path("preview/#{preview_id}"), headers: headers, as: :json }
-    expect(response.parsed_body.fetch('data')).to eq(data)
+    expect(response.parsed_body.fetch('data')).to include(data)
 
     result = confirm(preview_id).fetch('data')
     expect(response).to have_http_status(:ok)
@@ -130,7 +152,8 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     as_runtime do
       context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
       found = Plugent::Assistant::Tools::GetProductDetails.new.call(arguments: { 'sku' => 'CSV-01' }, context: context)
-      expect(found.dig(:data, :item)).to include(id: record.id, price_bdt: '1250.50', stock_state: 'out_of_stock')
+      expect(record.status).to eq('hidden')
+      expect(found.dig(:data, :found)).to be(false)
       foreign = Plugent::AssistantContext.for_owner_preview(account_id: other_shop.id, actor: other_owner)
       miss = Plugent::Assistant::Tools::GetProductDetails.new.call(arguments: { 'sku' => 'CSV-01' }, context: foreign)
       expect(miss.dig(:data, :found)).to be(false)
@@ -230,7 +253,7 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     expect(response.body).to eq("\uFEFFname,sku,price_mode,price_bdt,stock,image_reference,material,unit\r\n")
     csv = "\uFEFFname,sku,price_mode,price_bdt,stock,image_reference,material,unit\r\nLegacy,LEG-01,quote,,,,Silk,\r\n"
     data = preview(csv, mapping: nil).fetch('data')
-    expect(data.fetch('accepted')).to eq([{ 'row' => 2, 'name' => 'Legacy', 'sku' => 'LEG-01' }])
+    expect(data.fetch('accepted')).to contain_exactly(hash_including('row' => 2, 'name' => 'Legacy', 'sku' => 'LEG-01'))
     result = confirm(data.fetch('preview_id')).fetch('data')
     expect(Plugent::CatalogueItem.find(result.fetch('item_ids').sole)).to have_attributes(name: 'Legacy', price_mode: 'quote', price_bdt: nil)
   end

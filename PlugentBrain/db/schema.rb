@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_15_143000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_18_150020) do
   create_schema "plugent"
 
   # These extensions should be enabled to support this database
@@ -1947,6 +1947,14 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_15_143000) do
   PlugentKnowledgeAliasesSchemaV1.install(connection)
   require_relative 'plugent/assistant_runtime_schema_v1'
   PlugentAssistantRuntimeSchemaV1.install(connection)
+  require_relative 'plugent/shop_fields_schema_v1'
+  PlugentShopFieldsSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/fee_confirmation_schema_v1'
+  PlugentFeeConfirmationSchemaV1.install(connection)
+  require_relative 'plugent/option_order_schema_v1'
+  PlugentOptionOrderSchemaV1.install(connection)
+  require_relative 'plugent/knowledge_scope_schema_v1'
+  PlugentKnowledgeScopeSchemaV1.install(connection)
   create_trigger("accounts_after_insert_row_tr", :generated => true, :compatibility => 1).
       on("accounts").
       after(:insert).

@@ -130,7 +130,7 @@ RSpec.describe Plugent::AssistantContext, type: :model do
   def cleanup_shop!(account, owner)
     account.update!(custom_attributes: {})
     Plugent::ShopContext.with(account_id: account.id, actor: owner, write: true) do
-      [Plugent::ImportPreview, Plugent::CatalogueVariant, Plugent::CatalogueItem,
+      [Plugent::ShopField, Plugent::ImportPreview, Plugent::CatalogueVariant, Plugent::CatalogueItem,
        Plugent::KnowledgeEntry, Plugent::BusinessSetting, Plugent::SetupProfile].each do |model|
         model.where(account_id: account.id).delete_all
       end
@@ -144,6 +144,29 @@ RSpec.describe Plugent::AssistantContext, type: :model do
     yield
   ensure
     connection.execute('RESET ROLE')
+  end
+
+  it 'isolates owner values, aliases and complete variant identities from staff and the assistant' do
+    as_restricted_role do
+      key = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do |account|
+        field = Plugent::ShopFieldRegistry.define!(account, label: 'Width', meaning: 'Trim width', type: 'decimal', unit: 'cm')
+        field.update!(publication: 'published')
+        Plugent::ShopFieldRegistry.define!(account, label: 'Cost', meaning: 'Internal', type: 'integer')
+        seeded[:visible_a].update!(custom_fields: { field.storage_key => '2.50', 'supplier' => 'secret' })
+        expect(seeded[:visible_a].owner_fields['supplier']).to eq('secret')
+        field.storage_key
+      end
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: agent_a) do
+        expect([Plugent::ItemFieldValue.count, Plugent::VariantIdentity.count]).to eq([0, 0])
+        expect(Plugent::ShopField.count).to eq(0)
+      end
+      described_class.for_owner_preview(account_id: shop_a.id, actor: owner_a).with_read_access do
+        expect(Plugent::ShopField.pluck(:storage_key)).to eq([key])
+        expect([Plugent::ItemFieldValue.count, Plugent::VariantIdentity.count]).to eq([0, 0])
+        expect(seeded[:visible_a].reload.custom_fields).to eq(key => '2.5')
+        true
+      end
+    end
   end
 
   it 'isolates tenant reads and enforces visibility and publication rules under real PostgreSQL RLS' do
@@ -224,6 +247,37 @@ RSpec.describe Plugent::AssistantContext, type: :model do
     as_restricted_role do
       expect { described_class.for_owner_preview(account_id: shop_a.id, actor: owner_a) }
         .to raise_error(Plugent::ShopContext::DeletionPending)
+    end
+  end
+
+  it 'checks membership again at read time and releases only detached data' do
+    as_restricted_role do
+      context = described_class.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      expect(context).to be_frozen
+      expect(context.with_read_access { |shop| shop.frozen? && !shop.is_a?(ApplicationRecord) }).to be(true)
+      expect { context.with_read_access { { items: Plugent::CatalogueItem.all } } }.to raise_error(described_class::InvalidContext)
+      wrapper = Struct.new(:items)
+      expect { context.with_read_access { wrapper.new(Plugent::CatalogueItem.all) } }.to raise_error(described_class::InvalidContext)
+      owner_a.account_users.find_by!(account: shop_a).update!(role: :agent)
+      expect { context.with_read_access { raise 'unexpected read' } }.to raise_error(described_class::AccountUnavailable)
+    ensure
+      owner_a.account_users.find_by!(account: shop_a).update!(role: :administrator)
+    end
+  end
+
+  it 'reuses the same restricted connection across shops without leaking roles or allowing nested writes' do
+    as_restricted_role do
+      [[shop_a, owner_a], [shop_b, owner_b], [shop_a, owner_a]].each do |account, owner|
+        context = described_class.for_owner_preview(account_id: account.id, actor: owner)
+        ids = context.with_read_access do
+          expect(Account.connection).to eq(connection)
+          expect(connection.select_value('SHOW transaction_read_only')).to eq('on')
+          expect { Plugent::ShopContext.with(account_id: account.id, actor: owner) { nil } }.to raise_error(/top-level/)
+          Plugent::CatalogueItem.distinct.pluck(:account_id)
+        end
+        expect(ids).to eq([account.id])
+        expect(Plugent::CatalogueItem.count).to eq(0)
+      end
     end
   end
 

@@ -14,9 +14,11 @@ GRANT UPDATE (photo_embedding, photo_embedding_version, photo_embedding_digest, 
 GRANT SELECT, INSERT, UPDATE ON plugent.llm_attempt_ledgers, plugent.llm_budget_windows, plugent.llm_platform_budgets, plugent.llm_runtime_controls, plugent.llm_control_audits TO gate1_runtime;
 GRANT USAGE ON SEQUENCE plugent.llm_attempt_ledgers_id_seq, plugent.llm_budget_windows_id_seq, plugent.llm_platform_budgets_id_seq, plugent.llm_runtime_controls_id_seq, plugent.llm_control_audits_id_seq TO gate1_runtime;
 GRANT EXECUTE ON FUNCTION plugent.trim_expired_imports() TO gate1_runtime;
+GRANT SELECT, INSERT, UPDATE ON plugent.knowledge_gaps TO gate1_runtime;
+GRANT USAGE ON SEQUENCE plugent.knowledge_gaps_id_seq TO gate1_runtime;
+GRANT SELECT, INSERT, UPDATE ON plugent.item_field_values, plugent.variant_identities, plugent.shop_fields TO gate1_runtime;
+GRANT USAGE ON SEQUENCE plugent.item_field_values_id_seq, plugent.variant_identities_id_seq, plugent.shop_fields_id_seq TO gate1_runtime;
 \else
 \echo This script is for the isolated Phase 1 database.
 \quit 2
-GRANT SELECT, INSERT, UPDATE ON plugent.knowledge_gaps TO gate1_runtime;
-GRANT USAGE ON SEQUENCE plugent.knowledge_gaps_id_seq TO gate1_runtime;
 \endif

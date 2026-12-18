@@ -1,5 +1,7 @@
 {
   "PLUGENT_DETAILS": {
+    "inherit": "Item price", "unknown": "Unknown stock",
+    "change": "{label} · {before} → {after}",
     "catalogue": "Back to catalogue",
     "title": "Catalogue item",
     "loading": "Loading item…",
@@ -47,6 +49,13 @@
     "uploadImage": "Upload private image",
     "archive": "Archive item",
     "archiveHelp": "Archiving removes this item from the catalogue and deletes its images. Its SKU stays reserved.",
-    "confirmArchive": "Confirm archive"
+    "confirmArchive": "Confirm archive",
+    "newDraft": "New items are saved as hidden drafts.",
+    "confirmZero": "I confirm this selling price is zero",
+    "approve": "I reviewed these changes for private information and want to publish them.",
+    "fieldLimit": "Up to 20 fields. Add new definitions under Your shop’s fields.",
+    "variantLimit": "Up to 50 combinations with 6 options each. Leave the price blank to inherit the item price.",
+    "yes": "Yes",
+    "no": "No"
   }
 }

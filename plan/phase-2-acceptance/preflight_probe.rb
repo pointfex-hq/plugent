@@ -5,7 +5,7 @@ def fixture_digest(shops)
   rows = shops.sort.map do |account, owner|
     Plugent::ShopContext.with(account_id: account, actor: User.find(owner), owner: true) do
       [account, owner, *[Plugent::CatalogueItem, Plugent::CatalogueVariant,
-                         Plugent::BusinessSetting, Plugent::KnowledgeEntry].map do |model|
+                         Plugent::ShopField, Plugent::ItemFieldValue, Plugent::VariantIdentity, Plugent::BusinessSetting, Plugent::KnowledgeEntry].map do |model|
         model.where(account_id: account).order(:id).map { |r| r.attributes.sort.to_h }
       end]
     end
@@ -15,6 +15,8 @@ end
 
 def check_isolation(account, owner)
   Plugent::ShopContext.with(account_id: account, actor: User.find(owner), write: true) do
+    Plugent::KnowledgeEntry.where(account_id: account).limit(1).pluck(:topic_id, :variant_id, :starts_at)
+    Plugent::BusinessSetting.where(account_id: account).limit(1).pluck(:delivery_mode, :fulfillment_method, :shop_timezone)
     gap = Plugent::KnowledgeGap.find_or_create_by!(account_id: account, topic: 'warranty')
     gap.update!(dismissed_at: Time.current)
     raise unless Plugent::KnowledgeGap.exists?(gap.id)

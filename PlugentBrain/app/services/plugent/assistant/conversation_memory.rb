@@ -122,11 +122,11 @@ class Plugent::Assistant::ConversationMemory
   end
 
   def history_key(account_id, session_key)
-    "plugent:assistant:memory:#{account_id}:#{Digest::SHA256.hexdigest(session_key)}"
+    Plugent::Assistant::PreviewKeys.conversation(:memory, account_id, session_key)
   end
 
   def context_key(account_id, session_key)
-    "plugent:assistant:context:#{account_id}:#{Digest::SHA256.hexdigest(session_key)}"
+    Plugent::Assistant::PreviewKeys.conversation(:context, account_id, session_key)
   end
 
   private

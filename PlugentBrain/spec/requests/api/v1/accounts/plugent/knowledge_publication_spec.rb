@@ -11,7 +11,9 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
   let!(:owner) { create(:user, account: shop, role: :administrator) }
   let!(:other_owner) { create(:user, account: other_shop, role: :administrator) }
   let!(:staff) { create(:user, account: shop, role: :agent) }
-  let(:receipt) { { kind: 'policy', title: 'Receipt policy', body: 'Bring the receipt to the counter.', aliases: ['proof of purchase'] } }
+  let(:receipt) do
+    { kind: 'policy', title: 'Receipt policy', body: 'Bring the receipt to the counter.', aliases: ['proof of purchase'], confirm_ongoing: true }
+  end
 
   before do
     connection = Account.connection
@@ -26,7 +28,9 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
   after do
     Account.connection.execute("DROP OWNED BY #{runtime_role}")
     Account.connection.execute("DROP ROLE #{runtime_role}")
-    [Plugent::KnowledgeEntry, Plugent::CatalogueItem].each { |model| model.where(account_id: [shop.id, other_shop.id]).delete_all }
+    [Plugent::KnowledgeEntry, Plugent::BusinessSetting, Plugent::CatalogueItem].each do |model|
+      model.where(account_id: [shop.id, other_shop.id]).delete_all
+    end
     AccountUser.where(account_id: [shop.id, other_shop.id]).delete_all
     [owner, other_owner, staff, shop, other_shop].each(&:destroy!)
   end
@@ -63,6 +67,102 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
         arguments: { 'query' => query, 'item_id' => item_id }.compact, context: context
       )
       result.dig(:data, :entries)
+    end
+  end
+
+  def runtime_write(&)
+    as_runtime { Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true, owner: true, &) }
+  end
+
+  it 'rejects incomplete and foreign links even when runtime writers bypass validations' do
+    foreign = Plugent::CatalogueItem.create!(account: other_shop, name: 'Other coat', kind: 'product', price_mode: 'quote')
+    entry = Plugent::KnowledgeEntry.find(save_knowledge(receipt.merge(review_decision: 'publish')).dig('data', 'id'))
+    # These attacks must bypass callbacks to exercise the database alone.
+    # rubocop:disable Rails/SkipsModelValidations
+    expect { runtime_write { entry.update_columns(variant_id: 123) } }
+      .to raise_error(ActiveRecord::StatementInvalid, /knowledge_variant_requires_item/)
+    expect { runtime_write { Plugent::KnowledgeEntry.where(id: entry.id).update_all(catalogue_item_id: foreign.id) } }
+      .to raise_error(ActiveRecord::InvalidForeignKey)
+    expect { runtime_write { Plugent::KnowledgeEntry.where(id: entry.id).update_all(account_id: other_shop.id) } }
+      .to raise_error(ActiveRecord::StatementInvalid, /row-level security/)
+    # rubocop:enable Rails/SkipsModelValidations
+    expect(entry.reload).to have_attributes(account_id: shop.id, catalogue_item_id: nil, variant_id: nil)
+  end
+
+  it 'does not assume permanence when the owner has not reviewed validity' do
+    fields = { kind: 'policy', title: 'Stirrups', body: 'Included for the next 48 hours only.', review_decision: 'publish' }
+    save_knowledge(fields)
+    expect(response).to have_http_status(:unprocessable_content)
+    save_knowledge(fields.merge(body: 'Bring your own saddle.'))
+    expect(response).to have_http_status(:unprocessable_content)
+    save_knowledge(fields.merge(body: 'Bring your own saddle.', confirm_ongoing: true))
+    expect(response).to have_http_status(:created)
+  end
+
+  it 'refuses contradictory ongoing confirmation on limited benefits' do
+    ['Free glazing for 24 hours only.', 'আগামী ৩ দিন উপহার', 'Bonus for two weeks only'].each do |body|
+      save_knowledge(receipt.merge(body: body, review_decision: 'publish'))
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
+
+  it 'requires a deadline for temporary promises across languages and for concessions' do
+    ['Free tassels tomorrow only.', 'আগামীকাল বন্ধ থাকবে', 'Pop-up desk this weekend', 'Complimentary fitting', 'বোনাস পাবেন'].each do |text|
+      save_knowledge(receipt.merge(body: text, review_decision: 'publish'))
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
+
+  it 'recognizes month names on either side of the day in a public answer' do
+    ['Tuning costs 50 BDT on 5 May only.', '2nd Feb: Closed.', 'March 14: open all night', '৫ মে বন্ধ', 'January 2027 only'].each do |text|
+      save_knowledge(receipt.merge(body: text, review_decision: 'publish'))
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+  end
+
+  it 'requires expiry on dated claims even without promotional vocabulary' do
+    note = receipt.merge(title: 'Lantern perk', body: 'Free wick with every lantern until 2027-01-02.', timed_offer: false)
+    save_knowledge(note.merge(review_decision: 'publish'))
+    expect(response).to have_http_status(:unprocessable_content)
+    entry = save_knowledge(note.merge(review_decision: 'publish', expires_at: '2027-01-02T18:00:00+06:00')).fetch('data')
+    revise(entry['id'], { revision: entry['revision'], expires_at: nil, timed_offer: false })
+    expect(response).to have_http_status(:unprocessable_content)
+    travel_to Time.utc(2027, 2, 1) do
+      expect(knowledge('wick')).to be_empty
+    end
+  end
+
+  it 'publishes hours alone and refuses overlapping answers and missing conditions' do
+    hours = { kind: 'hours', title: 'Studio hours', body: 'Open until 18:00 except Fridays', exceptions: 'except Fridays',
+              review_decision: 'publish', confirm_ongoing: true }
+    expect(save_knowledge(hours).dig('data', 'assistant_eligible')).to be(true)
+    save_knowledge(hours.merge(body: 'Closed except Fridays'))
+    expect(response).to have_http_status(:conflict)
+    save_knowledge(hours.merge(title: 'Another', body: 'Always open'))
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(knowledge('Studio hours').sole[:body]).to eq(hours[:body])
+  end
+
+  it 'binds a reviewed zero to the covered area and checks expiring exemptions' do
+    fields = { delivery_mode: 'zoned', fulfillment_method: 'delivery', delivery_fee_inside_dhaka_bdt: '0',
+               delivery_fee_outside_dhaka_bdt: nil, revision: 0 }
+    headers = owner.create_new_auth_token
+    as_runtime { patch "/api/v1/accounts/#{shop.id}/plugent/settings", params: fields, headers: headers, as: :json }
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body['data']).to include('delivery_mode' => 'zoned', 'delivery_fee_inside_dhaka_bdt' => '0.00')
+    save_knowledge(receipt.merge(kind: 'delivery', review_decision: 'publish', expires_at: 1.hour.from_now.iso8601))
+    expect(response).to have_http_status(:created)
+    expect(delivery('inside dhaka')[:fee_bdt]).to be_nil
+    travel 2.hours do
+      expect(delivery('inside dhaka')[:fee_bdt]).to eq('0.00')
+      expect(delivery('outside dhaka')[:fee_bdt]).to be_nil
+    end
+  end
+
+  def delivery(location)
+    as_runtime do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      Plugent::Assistant::Tools::GetDeliveryFee.new.call(arguments: { 'location' => location }, context: context).fetch(:data)
     end
   end
 
@@ -134,7 +234,7 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
     expect(unlinked).to include('publication_status' => 'published', 'assistant_eligible' => true)
     [nil, 'hidden', 'visible'].each do |status|
       if status
-        as_runtime { patch item_path, params: { status: status, revision: item_revision }, headers: headers, as: :json }
+        as_runtime { patch item_path, params: { status: status, revision: item_revision, publish: status == 'visible' }, headers: headers, as: :json }
         expect(response).to have_http_status(:ok)
         item_revision = response.parsed_body.dig('data', 'revision')
       end
@@ -194,7 +294,7 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
     revision = saved.fetch('revision')
     expect(knowledge('receipt')).to be_empty
     expect(knowledge('receipt', item_id: item.id)).to contain_exactly(hash_including(id: id, revision: revision))
-    updated = revise(id, { revision: revision, body: 'Show the receipt to staff.' }).fetch('data')
+    updated = revise(id, { revision: revision, body: 'Show the receipt to staff.', confirm_ongoing: true }).fetch('data')
     expect(updated).to include('revision' => revision + 1, 'publication_status' => 'published')
     expect(knowledge('receipt', item_id: item.id)).to contain_exactly(
       hash_including(id: id, revision: revision + 1, body: 'Show the receipt to staff.')
