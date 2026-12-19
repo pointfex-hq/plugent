@@ -6,7 +6,8 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
   Result = Data.define(:entries, :scan_capped)
   MAX_QUERY_TERMS = 12
 
-  def initialize(account_id:, item:, max_scan:)
+  def initialize(account_id:, item:, max_scan:, variant_id: nil)
+    @variant_id = variant_id
     @account_id = account_id
     @item = item
     @max_scan = max_scan
@@ -32,7 +33,9 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
   private
 
   def applicable_scope
-    Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(@account_id).where(scope_predicate)
+    scope = Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(@account_id)
+    scope = scope.or(Plugent::KnowledgeScope.for_variant(@account_id, @variant_id)) if @variant_id
+    scope.where(scope_predicate)
   end
 
   def scope_predicate

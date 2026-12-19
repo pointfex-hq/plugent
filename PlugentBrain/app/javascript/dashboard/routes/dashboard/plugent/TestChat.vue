@@ -502,6 +502,20 @@ function send() {
                 })
               }}
             </p>
+            <p v-if="turn.trace" class="break-words text-xs text-n-slate-11">
+              <span v-if="turn.reason_code === 'offline_verified_answer'">
+                {{ locale === 'bn' ? 'অফলাইন উত্তর' : 'Offline fallback' }}
+              </span>
+              <span v-else-if="turn.outcome === 'safe_fallback'">
+                {{ locale === 'bn' ? 'বিকল্প উত্তর' : 'Safe fallback' }}
+              </span>
+              <span v-else-if="!turn.trace.provider">
+                {{ locale === 'bn' ? 'স্থানীয় উত্তর' : 'Local reply' }}
+              </span>
+              <span v-if="turn.trace.provider || turn.trace.model">
+                {{ [turn.trace.provider, turn.trace.model].filter(Boolean).join(' · ') }}
+              </span>
+            </p>
             <TestChatHandoff :handoff="turn.handoff" :locale="locale" />
             <ul
               v-if="turn.cards?.length"

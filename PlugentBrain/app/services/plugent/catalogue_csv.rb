@@ -70,6 +70,8 @@ class Plugent::CatalogueCsv
   end
 
   def template_columns(source)
+    return source.each_with_index.to_h if source == %w[name sku kind category price_mode price_bdt stock]
+
     raise Plugent::RequestError.new(:unprocessable_entity, 'invalid_csv_headers') unless source == @headers
 
     @headers.each_with_index.to_h

@@ -8,6 +8,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     - Verified facts plus an unanswered delivery-date question: use "SUMMARY: price_or_quote_ref | delivery_eta" with one exact current price or order_quote ref. Rails writes the uncertainty. Never add prose.
     - For an unanswered price objection, discount or free-delivery request, use exactly "OBJECTION" once verified options are exhausted. Never invent a discount.
     - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", "CLARIFY: location", "CLARIFY: preference", or "CLARIFY: budget" (use "CLARIFY: budget" when a stated budget cap is unclear or ambiguous).
+    - When the buyer explicitly leaves shopping, use "END_SHOPPING" to clear the current selection and acknowledge them.
     - Fact unavailable or uncertain: reply with exactly "UNAVAILABLE".
   TEXT
   DIRECT_PATTERN = /\ADIRECT:[ \t]*(.+)\z/m
@@ -71,6 +72,7 @@ class Plugent::Assistant::Agent::TerminalPlan
   def parse_plan(raw)
     text = raw.strip
     return if text.empty?
+    return { 'mode' => 'end_shopping' } if text == 'END_SHOPPING'
     return JSON.parse(text, max_nesting: 5, allow_duplicate_key: false) if text.start_with?('{')
 
     if (match = SUMMARY_PATTERN.match(text))
@@ -96,6 +98,10 @@ class Plugent::Assistant::Agent::TerminalPlan
 
   def admit(plan, tool_calls)
     case plan['mode']
+    when 'end_shopping'
+      text = { 'en' => 'Of course. I’m here if you need anything else.', 'bn' => 'ঠিক আছে। আর কিছু জানতে চাইলে বলবেন।',
+               'banglish' => 'Thik ache, ar kichu jante chaile bolben.' }.fetch(@language)
+      payload('answer', 'shopping_ended', text)
     when 'direct' then direct(plan, tool_calls)
     when 'grounded' then grounded(plan)
     when 'summary' then summary(plan)
@@ -132,7 +138,9 @@ class Plugent::Assistant::Agent::TerminalPlan
     return if facts.blank? || refused_recommendation?(facts)
 
     sources = used_sources(facts)
-    return if sources.count { |s| s[:kind] == 'catalogue_item' } > MAX_GROUNDED_ITEMS
+    quotes = facts.count { |fact| fact.claim['kind'] == 'order_quote' }
+    return if quotes > 1
+    return if quotes.zero? && sources.count { |s| s[:kind] == 'catalogue_item' } > MAX_GROUNDED_ITEMS
 
     reply = yield facts
     grounded_payload(reply, sources, facts, include_delivery_eta: include_delivery_eta) if reply

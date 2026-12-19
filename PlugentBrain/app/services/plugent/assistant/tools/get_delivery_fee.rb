@@ -108,6 +108,9 @@ class Plugent::Assistant::Tools::GetDeliveryFee
     return 'unspecified' if location.blank?
 
     normalized = Matching.normalize(location)
+    inside = EXPLICIT_INSIDE.match?(normalized) || matches_any?(normalized, INSIDE_AREAS)
+    outside = EXPLICIT_OUTSIDE.match?(normalized) || matches_any?(normalized, OUTSIDE_AREAS)
+    return 'needs_clarification' if inside && outside
     return 'outside_dhaka' if EXPLICIT_OUTSIDE.match?(normalized)
     return 'inside_dhaka' if EXPLICIT_INSIDE.match?(normalized)
     return 'needs_clarification' if matches_any?(normalized, REVIEW_AREAS)

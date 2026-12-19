@@ -5,7 +5,6 @@ class Plugent::Assistant::Tools::GetProductDetails
   MAX_SCAN = 50
   VARIANT_LIMIT = 20
   MAX_PAYLOAD_BYTES = 3_200
-  COMPACT_DESCRIPTION_CHARS = 400
 
   SCHEMA = {
     type: 'object',
@@ -36,9 +35,9 @@ class Plugent::Assistant::Tools::GetProductDetails
 
   def find_item(account_id, item_id:, sku:)
     scope = Plugent::Facts.source::CatalogueItem.visible_to_assistant(account_id)
-    return scope.find_by(id: item_id) if item_id
-
-    scope.find_by(normalized_sku: Matching.normalize(sku))
+    scope = scope.where(id: item_id) if item_id
+    scope = scope.where(normalized_sku: sku.unicode_normalize(:nfkc).downcase) if sku
+    scope.first
   end
 
   def load_eligible_variants(account_id, item)
@@ -74,6 +73,13 @@ class Plugent::Assistant::Tools::GetProductDetails
       stock: item.stock, stock_state: Matching.stock_state(item.stock),
       total_variants: total_variants, variants_truncated: false, variants: []
     }
+    keys = serialized[:custom_fields].keys.grep(/\Af_[a-f0-9]{32}\z/)
+    if keys.any?
+      definitions = Plugent::Facts.source::ShopField.where(account_id: item.account_id, publication: 'published', storage_key: keys)
+      serialized[:field_labels] = definitions.to_h do |field|
+        [field.storage_key, field.definition.values_at('label', 'unit').compact_blank.join(' · ')]
+      end
+    end
     if variant_query
       serialized[:variant_query_applied] = true
       serialized[:matched_variants] = matched_count
@@ -93,7 +99,7 @@ class Plugent::Assistant::Tools::GetProductDetails
     packed = fit_variants(response, candidates)
     return packed if packed.any? || candidates.empty?
 
-    response[:data][:item][:description] = item.description.to_s.truncate(COMPACT_DESCRIPTION_CHARS)
+    response[:data][:item][:description] = nil
     fit_variants(response, candidates)
   end
 

@@ -20,6 +20,7 @@ class Plugent::Assistant::Agent::SessionContext
 
     data = raw.deep_stringify_keys
     {
+      'cart' => sanitize_cart(data['cart']),
       'selected_item' => sanitize_item(data['selected_item']),
       'selected_variant' => sanitize_variant(data['selected_variant']),
       'candidate_items' => sanitize_candidates(data['candidate_items']),
@@ -27,6 +28,18 @@ class Plugent::Assistant::Agent::SessionContext
       'language' => sanitize_language(data['language']),
       'policy_revision' => data['policy_revision'].is_a?(Integer) ? data['policy_revision'] : nil
     }.merge(Plugent::Assistant::Agent::SessionDetails.sanitize(data)).compact
+  end
+
+  def self.sanitize_cart(lines)
+    return unless lines.is_a?(Array) && lines.size.between?(1, 5)
+
+    lines.map do |line|
+      return unless line.is_a?(Hash) && positive_int?(line['item_id'])
+      return unless line['variant_id'].nil? || positive_int?(line['variant_id'])
+      return unless positive_int?(line['quantity']) && line['quantity'] <= 99
+
+      line.slice('item_id', 'variant_id', 'quantity').compact
+    end
   end
 
   def self.prompt_section(state)
@@ -41,10 +54,20 @@ class Plugent::Assistant::Agent::SessionContext
     prev = sanitize(previous)
     return prev unless %w[answer clarify].include?(result[:outcome])
 
+    return base_state({}, result[:language], policy_revision).compact if result[:reason_code] == 'shopping_ended'
+
     state = base_state(prev, result[:language], policy_revision)
 
     apply_observed_context(state, prev, message, result, observed || {})
     Plugent::Assistant::Agent::SessionDetails.capture(state, prev, message)
+    if observed&.dig(:cart).present? && result[:outcome] == 'answer'
+      state['cart'] = sanitize_cart(observed[:cart].map(&:stringify_keys))
+      state['delivery_location'] = Plugent::Assistant::Agent::SessionDetails.locality(observed[:location]) if observed[:location].present?
+      state['quantity'] = state['cart'].first.fetch('quantity') if state['cart']&.one?
+      state.delete('quantity') if state['cart']&.many?
+    elsif state['cart'] && Plugent::Assistant::Agent::SessionDetails.selection_changed?(state, prev)
+      state.delete('cart')
+    end
     state.compact
   end
 
@@ -87,6 +110,7 @@ class Plugent::Assistant::Agent::SessionContext
 
   def self.build_prompt_lines(clean)
     [
+      ("- Last quoted cart, in displayed order: #{clean['cart'].to_json}" if clean['cart']),
       selected_item_line(clean['selected_item']),
       selected_variant_line(clean['selected_variant']),
       candidates_line(clean),
@@ -147,6 +171,8 @@ class Plugent::Assistant::Agent::SessionContext
 
     state['pending_clarification'] = nil
     Plugent::Assistant::Agent::SessionDetails.update_selection(state, prev, message, used, observed)
+    ids = used.select { |source| source[:kind] == 'catalogue_item' }.pluck(:id).uniq
+    state['candidate_items'] = sanitize_candidates(observed.fetch(:items, {}).values_at(*ids)) if ids.many?
   end
 
   def self.sanitize_item(item)
@@ -164,7 +190,7 @@ class Plugent::Assistant::Agent::SessionContext
     return unless variant.is_a?(Hash)
 
     data = variant.stringify_keys
-    options = data['options'].is_a?(Hash) ? data['options'].stringify_keys.slice('size', 'color', 'colour') : {}
+    options = data['options'].is_a?(Hash) ? Plugent::CatalogueFields.public_variant_options(data['options'].stringify_keys) : {}
     return unless positive_int?(data['id']) && positive_int?(data['item_id']) && options.any?
 
     { 'id' => data['id'], 'item_id' => data['item_id'], 'options' => options }

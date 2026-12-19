@@ -11,6 +11,7 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     properties: {
       query: { type: 'string', minLength: 1, maxLength: 160 },
       item_id: { type: 'integer', minimum: 1 },
+      variant_id: { type: 'integer', minimum: 1 },
       limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT }
     },
     required: ['query']
@@ -23,19 +24,23 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
 
     context.with_read_access do |account|
       item = Plugent::Facts.source::CatalogueItem.visible_to_assistant(account.id).find_by(id: item_id) if item_id
-      result = load_candidates(account.id, item: item, query: query)
+      variant_id = arguments['variant_id']
+      variant = Plugent::Facts.source::CatalogueVariant.find_by(account_id: account.id, catalogue_item_id: item.id, id: variant_id) if item && variant_id
+      next { ok: false, error: 'invalid_scope', sources: [] } if (item_id && !item) || (variant_id && !variant)
+
+      result = load_candidates(account.id, item: item, query: query, variant_id: variant_id)
       ranked = rank_entries(result.entries, query, item)
-      build_response(ranked.first(limit), item, coverage_complete: !result.scan_capped && ranked.size <= limit)
+      build_response(ranked.first(limit), item, variant, coverage_complete: !result.scan_capped && ranked.size <= limit)
     end
   end
 
   private
 
-  def load_candidates(account_id, item:, query:)
+  def load_candidates(account_id, item:, query:, variant_id:)
     Plugent::Assistant::Tools::KnowledgeSearchQuery.new(
       account_id: account_id,
       item: item,
-      max_scan: MAX_SCAN
+      variant_id: variant_id, max_scan: MAX_SCAN
     ).fetch(query)
   end
 
@@ -93,12 +98,21 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     0
   end
 
-  def build_response(entries, item, coverage_complete:)
+  def scope_label(entry, item, variant)
+    return entry.category unless entry.catalogue_item_id
+    return item.name unless entry.variant_id
+
+    [item.name, *Plugent::CatalogueFields.public_variant_options(variant.options).values].join(' · ')
+  end
+
+  def build_response(entries, item, variant, coverage_complete:)
     serialized = entries.map do |entry|
       {
         id: entry.id, revision: entry.revision, kind: entry.kind, title: entry.title,
         body: entry.body.to_s.truncate(800), body_complete: entry.body.length <= 800, category: entry.category,
-        scope_label: entry.catalogue_item_id ? item.name : entry.category,
+        conditions: entry.conditions, exceptions: entry.exceptions, starts_at: entry.starts_at&.iso8601,
+        variant_id: entry.variant_id, topic_id: entry.topic_id,
+        scope_label: scope_label(entry, item, variant),
         catalogue_item_id: entry.catalogue_item_id, timed_offer: entry.timed_offer,
         expires_at: entry.expires_at&.iso8601
       }

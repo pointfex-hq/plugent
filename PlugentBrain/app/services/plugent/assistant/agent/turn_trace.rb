@@ -20,7 +20,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @sources = []
     @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0 }
     @reserved_micro_bdt = 0
-    @provider = nil
+    @provider = 'openai_compatible' if ENV['PLUGENT_LIVE_PROFILE'].present? && initial_model == ENV['PLUGENT_OPENAI_COMPATIBLE_MODEL']
     @model = initial_model
   end
 

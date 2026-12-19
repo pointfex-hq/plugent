@@ -1,0 +1,11 @@
+x-source: &source
+  - ../../PlugentBrain/app/services/plugent:/app/app/services/plugent:ro
+  - ../../PlugentBrain/app/jobs/plugent:/app/app/jobs/plugent:ro
+services:
+  rails:
+    volumes:
+      - ../../PlugentBrain/app/services/plugent:/app/app/services/plugent:ro
+      - ../../PlugentBrain/app/jobs/plugent:/app/app/jobs/plugent:ro
+      - ../../PlugentBrain/public/plugent-demo.csv:/app/public/plugent-demo.csv:ro
+  sidekiq:
+    volumes: *source

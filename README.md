@@ -49,14 +49,16 @@ For large reviews, load each additional page of 50 records before publishing. If
 
 Publish fictional products, whole variants and knowledge before opening Test Chat. Inspect answer sources and the provider, model and fallback status in the turn details. Reset the chat between unrelated scenarios.
 
-The local stack keeps Rails and the worker on an internal network and the launcher strips provider settings. A separately authorized fictional pilot requires a deployment with provider egress. In that deployment, set the following in the private server environment used by Rails and Sidekiq.
+### Optional OpenAI-compatible development mode
 
-- `PLUGENT_LLM_PROVIDER=openai_compatible`
-- `PLUGENT_OPENAI_COMPATIBLE_API_KEY` and `PLUGENT_OPENAI_COMPATIBLE_BASE_URL` from the provider
-- `PLUGENT_OPENAI_COMPATIBLE_MODEL=laguna-xs-2-1` and `PLUGENT_OPENAI_COMPATIBLE_SUPPORTS_TOOLS=true` for the proposed Torve pilot
-- `PLUGENT_OPENAI_COMPATIBLE_RATES_MODEL` matching the selected model and the authorized `PLUGENT_OPENAI_COMPATIBLE_INPUT_RATE_USD_PER_M` and `PLUGENT_OPENAI_COMPATIBLE_OUTPUT_RATE_USD_PER_M`
+Start with the running local stack. Run `node scripts/local.cjs live-init` to create a private `live.json` beside `local.json`. Fill in `apiKey`, the HTTPS `baseUrl` including the provider's API version path (the adapter appends `/chat/completions`), `model`, numeric `inputUsdPerMillion` and `outputUsdPerMillion` rates, and a positive `dailyBdt` cap. The proposed Torve model is `laguna-xs-2-1`. The ledger reserves conservatively using 125 BDT per USD by default.
 
-Set the approved spend and call caps before starting the worker. Recreate containers when changing their environment. If the deployment uses `PLUGENT_LLM_PROFILES_JSON`, verify the named fictional profile with the compatibility replay before activating it in Platform Admin Runtime Controls. Compare the provider and model in the Test Chat execution trace and check that the turn used the expected tools and completed without fallback. For an immediate stop use Emergency Pause. For offline replies use the isolated local stack without provider configuration.
+For an authorized fictional pilot run `node scripts/local.cjs live`. Only Sidekiq receives the profile file and outbound network. The switch applies across local shops. It recreates Rails and Sidekiq, keeps data volumes, and limits each turn to six model rounds and ten tools with a twelve-call per minute limit. Run the switch again after settings edits. Platform Admin can pause the runtime. A previously activated named profile takes precedence over the environment default. Run `node scripts/local.cjs offline` before stopping or resuming an offline session. Resume starts existing containers in their previous mode.
+
+In Catalogue import, download the [sample CSV](PlugentBrain/public/plugent-demo.csv), preview and confirm. Review visibility and publish in **What can Plugent answer?**. Wait for the published column, then try “Compare MG-101 and MG-103” followed by “Two of the first one to Sylhet”. Inspect the reply status and execution trace for rounds, model and tools.
+
+To test an automatic discount, publish a shop-wide timed policy titled `Cart discount` with the exact body `10% off from BDT 1500` and a future expiry. Replace 10 with an integer from 1 to 99 and 1500 with the inclusive minimum merchandise subtotal. Leave scope links, conditions and exceptions empty. This single rule discounts merchandise before delivery. Other wording requires confirmation.
+
 
 ## Repeat runs
 

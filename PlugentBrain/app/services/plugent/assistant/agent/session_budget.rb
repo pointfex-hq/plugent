@@ -10,9 +10,13 @@ module Plugent::Assistant::Agent::SessionBudget
   end
 
   def capture(state, previous, message)
-    return unless previous['pending_clarification'] == 'budget'
-
     digits = message.to_s.unicode_normalize(:nfkc).tr('০১২৩৪৫৬৭৮৯', '0123456789').strip
+    unless previous['pending_clarification'] == 'budget'
+      match = digits.match(/\A(?:under|within|budget|below|সর্বোচ্চ|বাজেট)\s*(?:৳|bdt)?\s*([1-9]\d{0,6})(?:\s*(?:bdt|taka|টাকা))?[.!?]?\z/i)
+      return unless match
+
+      digits = match[1]
+    end
     return unless digits.match?(/\A[1-9][0-9]{0,6}\z/)
 
     state['budget'] = { 'amount_bdt' => digits.to_i, 'scope' => 'unconfirmed' }

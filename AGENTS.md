@@ -1,6 +1,6 @@
 # Working on Plugent
 
-For engine changes consult the matching step in docs/true-agentic-upgrade-plan-by-orion.md. Part 1 local development has started with published catalogue discovery and whole-variant filters. Continue the remaining work from the two-part plan. Preserve the B09 publication and stale-turn checks. Never grant web or worker processes permission to publish snapshots.
+For engine changes consult the matching step in docs/true-agentic-upgrade-plan-by-orion.md. Part 1 includes opt-in Docker provider settings and accepted cart memory. Keep the local stack offline during development. Live verification requires separate authorization. Preserve the B09 publication and stale-turn checks. Never grant web or worker processes permission to publish snapshots.
 
 Read the relevant row of [the roadmap](docs/ROADMAP.md) and [system map](docs/SYSTEM.md). Start in the code and tests for that task. The [README](README.md) has startup commands. Consult the [transition log](docs/TRANSITION.md) only for migration work. Historical phases and review branches are not prerequisites.
 

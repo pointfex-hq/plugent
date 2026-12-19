@@ -19,6 +19,25 @@ module Plugent::Assistant::Agent::PublicAttributes
       match = recommender.material_match_text(material, text)
       fields['material_match'] = match if match
     end
+    details = item.fetch(:custom_fields, {}).to_h.slice(*Plugent::CatalogueFields::PUBLIC_CUSTOM_FIELDS)
+    details.except!('material', 'warranty_months', 'portion')
+    details.each do |key, value|
+      next unless value.is_a?(String) || value.is_a?(Numeric)
+      next if Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?(value.to_s)
+
+      fields[key] = "#{label} — #{key.humanize}: #{value}"
+    end
+    item.fetch(:field_labels, {}).each do |key, title|
+      value = item.dig(:custom_fields, key)
+      next if value.nil? || value.is_a?(Hash)
+      next if Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?("#{title} #{value}")
+
+      fields[key] = "#{label} — #{title}: #{Array(value).join(', ')}"
+    end
+    description = item[:description].to_s
+    if description.present? && description.size < 1200 && !Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?(description)
+      fields['description'] = "#{label} — #{description}"
+    end
     fields.filter_map(&)
   end
 

@@ -8,7 +8,7 @@ import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
 
-const { t } = usePlugentLocale();
+const { t, locale } = usePlugentLocale();
 const { accountId, route, accountScopedRoute } = useAccount();
 const router = useRouter();
 const file = ref(null);
@@ -267,6 +267,9 @@ onBeforeUnmount(() => {
           :label="t('PLUGENT_IMPORT.download')"
           @click="downloadTemplate"
         />
+        <a href="/plugent-demo.csv" download class="block text-sm text-n-brand underline">
+          {{ locale === 'bn' ? 'নমুনা পণ্যের CSV ডাউনলোড করুন' : 'Download sample catalogue CSV' }}
+        </a>
         <form class="flex flex-wrap items-end gap-4" @submit.prevent="upload()">
           <label class="grid gap-2 text-sm font-medium text-n-slate-11">
             {{ t('PLUGENT_IMPORT.file') }}

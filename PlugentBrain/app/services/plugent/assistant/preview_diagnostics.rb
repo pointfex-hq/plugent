@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Plugent::Assistant::PreviewDiagnostics
-  TOOLS = %w[search_catalogue get_product_details get_delivery_fee search_shop_knowledge calculate_quote].freeze
+  TOOLS = %w[list_catalogue_overview search_catalogue get_product_details get_delivery_fee search_shop_knowledge calculate_quote].freeze
   TYPES = %w[tool_call model_round budget_rejected provider_error safety_policy].freeze
   FAILURES = %w[provider_unavailable provider_timeout provider_quota provider_unconfigured provider_capability_unsupported
                 provider_circuit_open provider_pricing_unconfigured provider_auth_failed attempt_fenced stale_generation

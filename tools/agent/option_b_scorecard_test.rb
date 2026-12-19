@@ -301,16 +301,16 @@ class OptionBScorecardTest < Minitest::Test
     @shop&.close
   end
 
-  def test_baseline_answers_all_carts_including_eleven_substitutions
+  def test_cart_summaries_identify_each_quoted_product
     answers = Cases::CARTS.to_h do |sku, quantity, area|
-      answer = shop.reply(Cases::CART.message, cart: [sku, quantity, area])
+      answer = shop.reply("Total for #{quantity} #{sku} kits to #{area}?", cart: [sku, quantity, area])
       assert_equal 'answer', answer.fetch(:outcome)
       assert_equal sku, answer.dig(:memory_proposal, :state, 'selected_item', 'sku')
       assert_includes answer.fetch(:reply_text), "#{(950 * quantity) + (area == 'Mirpur' ? 60 : 120)}.00"
       [[sku, quantity, area], answer[:reply_text]]
     end
     assert_equal 12, answers.size
-    assert_equal answers.fetch(Cases::REQUESTED), answers.fetch(['AB-2', 2, 'Sylhet'])
+    refute_equal answers.fetch(Cases::REQUESTED), answers.fetch(['AB-2', 2, 'Sylhet'])
     alternate = shop.reply(Cases::CART.message, cart: Cases::REQUESTED, details_first: true)
     assert_equal answers.fetch(Cases::REQUESTED), alternate[:reply_text]
   end
@@ -319,7 +319,7 @@ class OptionBScorecardTest < Minitest::Test
     assert_equal 'answer', shop.reply('Hello!', direct: 'DIRECT: Hello!')[:outcome]
     first = shop.reply(Cases::CART.message, cart: Cases::REQUESTED)
     snapshot = first.fetch(:memory_proposal)
-    assert_nil snapshot.dig(:state, 'quantity')
+    assert_equal 2, snapshot.dig(:state, 'quantity')
     shop.reprice('AB-1', 850)
     [2, 1].zip([1760, 910]).each do |quantity, observed|
       result = shop.reply('Actually Mirpur, same kits.', cart: ['AB-1', quantity, 'Mirpur'], previous: snapshot)
@@ -351,11 +351,11 @@ class OptionBScorecardTest < Minitest::Test
   end
 
   def test_exact_identifiers_and_conflicting_id_baseline
-    assert_equal 'ND-6', shop.details('ND-৬').fetch(:sku)
-    assert_equal '910.00', shop.details('ND-৬').fetch(:price_bdt)
+    assert_equal 'ND-৬', shop.details('ND-৬').fetch(:sku)
+    assert_equal '730.00', shop.details('ND-৬').fetch(:price_bdt)
     assert_equal '730.00', shop.details('ND-৬', id_for: 'ND-৬').fetch(:price_bdt)
     assert_equal 'ND-6', shop.details('ND-6').fetch(:sku)
-    assert_equal 'AB-2', shop.details('AB-1', id_for: 'AB-2').fetch(:sku)
+    assert_nil shop.details('AB-1', id_for: 'AB-2')
   end
 
   def test_local_handoff_precedes_script

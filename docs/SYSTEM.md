@@ -4,7 +4,7 @@ See the [True Agentic AI upgrade plan](true-agentic-upgrade-plan-by-orion.md) fo
 
 ## Implemented in the source snapshot
 
-The Rails application and Vue dashboard share PostgreSQL, Redis and Sidekiq. All paths below are relative to PlugentBrain. Use the text preview with fictional shops. See [transition checks](TRANSITION.md) for local browser and database results. Live provider calls are disabled in the local stack.
+The Rails application and Vue dashboard share PostgreSQL, Redis and Sidekiq. All paths below are relative to PlugentBrain. Use the text preview with fictional shops. See [transition checks](TRANSITION.md) for local browser and database results. The default local stack is offline. The optional live overlay mounts a private profile into Sidekiq and gives that worker outbound access. Accepted cart memory holds item and variant IDs, quantities and a normalized locality. CalculateQuote rechecks published lines and the time-limited CartOffer policy.
 
 | Area | Start in | Responsibility |
 |---|---|---|

@@ -201,13 +201,26 @@ class Plugent::Assistant::Agent::TurnEvidence
   end
 
   def quote_facts(payload)
-    text = Plugent::Assistant::Agent::QuoteReply.render(payload.fetch(:data), @language)
+    reply = Plugent::Assistant::Agent::QuoteReply
+    meta = reply.verified_meta(payload, account_id: @account_id)
+    skus = meta[:items].values.map { |item| item[:sku].to_s.downcase }
+    return [] if @requested_skus.any? && (@requested_skus & skus).empty?
+    if meta[:cart]&.one? && meta[:variants].one?
+      variant = meta[:variants].values.first
+      return [] unless @variant_matcher.matches_saved_options?(variant[:options])
+    end
+
+    text = reply.summary(payload.fetch(:data), meta, @language)
     entry = fact('order_quote', text, payload.fetch(:sources)) if text
     return [] unless entry
 
     ref = entry.claim.fetch('ref')
-    @fact_observed[ref] = Plugent::Assistant::Agent::QuoteReply.verified_meta(payload, account_id: @account_id)
+    @fact_observed[ref] = meta
     @fact_dependencies[ref] = Plugent::Assistant::Agent::QuoteReply.delivery_dependencies_for_quote(payload)
+    if payload[:internal_meta]&.key?(:offer)
+      @fact_dependencies[ref] << { 'kind' => 'cart_offer', 'subtotal' => payload.dig(:data, :subtotal_bdt),
+                                   'id' => payload.dig(:internal_meta, :offer), 'unresolved' => payload.dig(:data, :offer_unresolved) }
+    end
     [entry]
   end
 

@@ -60,19 +60,22 @@ class Plugent::Assistant::Tools::CalculateQuote
     rejected = rows.find { |row| row.is_a?(String) }
     return failure(rejected) if rejected
 
-    priced_quote(account_id, rows, delivery_for(account_id, rows, location))
+    priced_quote(account_id, rows, delivery_for(account_id, rows, location), location)
   end
 
-  def priced_quote(account_id, rows, delivery)
+  def priced_quote(account_id, rows, delivery, location)
     subtotal = rows.sum { |row| row.fetch(:subtotal) }
     fee = delivery.dig(:data, :fee_bdt)
-    total = subtotal + BigDecimal(fee) if fee
+    offer = Plugent::Assistant::CartOffer.current(account_id, subtotal)
+    discount = offer.fetch(:discount)
+    total = subtotal - discount + BigDecimal(fee) if fee && !offer[:unresolved]
     {
       ok: true,
-      data: { currency: 'BDT', lines: rows.pluck(:line), subtotal_bdt: Plugent::Money.format(subtotal), delivery_fee_bdt: fee,
+      data: { currency: 'BDT', discount_bdt: Plugent::Money.format(discount), offer_unresolved: !!offer[:unresolved],
+              lines: rows.pluck(:line), subtotal_bdt: Plugent::Money.format(subtotal), delivery_fee_bdt: fee,
               total_bdt: (Plugent::Money.format(total) if total), needs_location: delivery.dig(:data, :needs_location) == true },
-      sources: (rows.flat_map { |row| row.fetch(:sources) } + delivery.fetch(:sources)).uniq,
-      internal_meta: quote_internal_meta(account_id, rows)
+      sources: (rows.flat_map { |row| row.fetch(:sources) } + delivery.fetch(:sources) + Array.wrap(offer[:source])).uniq,
+      internal_meta: quote_internal_meta(account_id, rows).merge(location: location, offer: offer[:source]&.fetch(:id))
     }
   end
 
@@ -131,7 +134,8 @@ class Plugent::Assistant::Tools::CalculateQuote
   end
 
   def source(record, kind, fields)
-    { id: record.id, kind: kind, revision: record.revision, fields_used: fields }
+    label = kind == 'variant' ? Plugent::CatalogueFields.public_variant_options(record.options).values.join(' / ') : record.name
+    { id: record.id, kind: kind, label: label, revision: record.revision, fields_used: fields }
   end
 
   def delivery_for(account_id, rows, location)

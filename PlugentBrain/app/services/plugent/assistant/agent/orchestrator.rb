@@ -206,6 +206,6 @@ class Plugent::Assistant::Agent::Orchestrator
                    provider: diagnostics[:provider], model: diagnostics[:model], rounds: summary[:rounds],
                    tool_calls: summary[:tool_calls], duration_ms: summary[:duration_ms]
                  ))
-    payload.merge(handoff: payload[:handoff], sources: payload.fetch(:sources, trace.sources).uniq, trace: summary)
+    payload.merge(handoff: payload[:handoff], sources: payload.fetch(:sources, []).uniq, trace: summary)
   end
 end

@@ -12,7 +12,11 @@ class Plugent::Assistant::Agent::KnowledgeEvidence
   def observe(data)
     @incomplete ||= data[:coverage_complete] == false || (data[:ambiguous] && data[:coverage_complete] != true)
     Array(data[:entries]).filter_map do |entry|
-      topic = entry[:kind].in?(DISTINCT_KINDS) ? entry[:kind] : 'general'
+      topic = entry[:topic_id] || (entry[:kind].in?(DISTINCT_KINDS) ? entry[:kind] : 'general')
+      if topic == 'general'
+        detected = Plugent::KnowledgeGapCapture.detect_topics(entry[:title].to_s)
+        topic = detected.first if detected.one?
+      end
       @groups[topic] << [entry[:id], entry[:revision]]
       @topics[entry[:id]] = topic
       yield entry

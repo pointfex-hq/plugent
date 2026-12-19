@@ -48,7 +48,12 @@ module Plugent::Assistant::Agent::SessionDetails
 
     text = message.to_s.unicode_normalize(:nfkc).tr('০১২৩৪৫৬৭৮৯', '0123456789').strip
     quantity = QUANTITY.match(text)
-    state['quantity'] = quantity[1].to_i if quantity
+    return unless quantity
+
+    state['quantity'] = quantity[1].to_i
+    if state['cart']&.one?
+      state['cart'] = [state['cart'].first.merge('quantity' => state['quantity'])]
+    end
   end
 
   def prompt_lines(state)
@@ -61,6 +66,10 @@ module Plugent::Assistant::Agent::SessionDetails
 
   def update_location(state, previous, message)
     match = DELIVERY_TO.match(message.to_s.strip)
+    if locality(message)
+      state['delivery_location'] = locality(message)
+      return
+    end
     return unless match || previous['pending_clarification'] == 'location'
 
     state['delivery_location'] = locality(match ? match[1] : message)
@@ -72,7 +81,15 @@ module Plugent::Assistant::Agent::SessionDetails
     normalized = value.unicode_normalize(:nfkc).downcase.strip
     tool = Plugent::Assistant::Tools::GetDeliveryFee
     areas = tool::INSIDE_AREAS + tool::OUTSIDE_AREAS + tool::REVIEW_AREAS + ['inside dhaka', 'outside dhaka']
-    normalized if areas.include?(normalized)
+    return normalized if areas.include?(normalized)
+
+    entries = Rails.root.join('config/plugent_delivery_zones.json')
+    return unless entries.file?
+
+    known = JSON.parse(entries.read).fetch('entries', []).any? do |entry|
+      Array(entry['aliases']).any? { |name| name.to_s.downcase == normalized }
+    end
+    normalized if known
   end
 
   def selection_changed?(state, previous)

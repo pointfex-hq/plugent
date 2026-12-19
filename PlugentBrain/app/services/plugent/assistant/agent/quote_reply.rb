@@ -12,10 +12,20 @@ module Plugent::Assistant::Agent::QuoteReply
   def render(data, language)
     subtotal, fee, total = data.values_at(:subtotal_bdt, :delivery_fee_bdt, :total_bdt)
     return unless Plugent::Money.valid?(subtotal)
+    if data[:offer_unresolved]
+      return { 'en' => "Subtotal ৳#{subtotal}. The shop needs to confirm the discount and final total.",
+               'bn' => "পণ্যের দাম ৳#{subtotal}। ছাড় ও মোট দাম দোকান থেকে নিশ্চিত করতে হবে।",
+               'banglish' => "Subtotal ৳#{subtotal}. Discount ar total shop theke confirm korte hobe." }.fetch(language)
+    end
     return unless (fee.nil? && total.nil?) || [fee, total].all? { |amount| Plugent::Money.valid?(amount) }
 
     words = WORDS.fetch(language, WORDS.fetch('bn'))
     base = "#{words[0]} ৳#{subtotal}."
+    discount = data[:discount_bdt]
+    if discount && Plugent::Money.valid?(discount) && BigDecimal(discount).positive?
+      label = { 'en' => 'Discount', 'bn' => 'ছাড়', 'banglish' => 'Discount' }.fetch(language)
+      base += " #{label} −৳#{discount}."
+    end
     total ? "#{base} #{words[1]} ৳#{fee}. #{words[2]} ৳#{total}." : "#{base} #{words[3]}"
   end
 
@@ -26,7 +36,25 @@ module Plugent::Assistant::Agent::QuoteReply
     sources = Array(payload[:sources])
     items = index_verified_items(meta[:items], sources)
     variants = index_verified_variants(meta[:variants], sources, items)
-    { items: items, variants: variants }
+    lines = Array(payload.dig(:data, :lines)).map { |line| line.slice(:item_id, :variant_id, :quantity) }
+    { items: items, variants: variants, cart: lines, location: meta[:location] }
+  end
+
+  def summary(data, meta, language)
+    totals = render(data, language)
+    return totals if !totals || meta[:cart].blank?
+
+    lines = data.fetch(:lines).map do |line|
+      item = meta[:items][line[:item_id]]
+      return unless item
+      variant = meta[:variants][line[:variant_id]]
+      return if line[:variant_id] && variant&.dig(:item_id) != item[:id]
+      label = [item[:name], item[:sku], *variant&.dig(:options)&.values].compact.join(' · ')
+      "#{label} × #{line[:quantity]} @ ৳#{line[:unit_price_bdt]} = ৳#{line[:subtotal_bdt]}"
+    end
+    location = Plugent::Assistant::Agent::SessionDetails.locality(meta[:location])
+    lines << [location&.titleize, totals].compact.join(' — ')
+    lines.join("\n")
   end
 
   def fee_facts(payload, language)
@@ -43,6 +71,7 @@ module Plugent::Assistant::Agent::QuoteReply
 
   def policy_fact_entry(payload, entry)
     return unless valid_policy_entry?(payload, entry)
+    return unless [entry[:conditions], entry[:exceptions]].compact_blank.all? { |condition| entry[:body].include?(condition) }
 
     text = [entry[:scope_label], entry[:title], entry[:body]].compact.join(' — ')
     src = { kind: 'faq', id: entry[:id], revision: entry[:revision], label: entry[:title], fields_used: ['body'] }
@@ -87,6 +116,7 @@ module Plugent::Assistant::Agent::QuoteReply
       meta = fact_observed[entry.claim['ref']]
       next unless meta
 
+      base.merge!(meta.slice(:cart, :location)) if meta[:cart].present?
       base[:items] = base[:items].merge(meta[:items])
       base[:variants] = base[:variants].merge(meta[:variants])
     end

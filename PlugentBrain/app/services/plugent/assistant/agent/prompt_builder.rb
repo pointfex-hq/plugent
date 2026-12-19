@@ -34,6 +34,11 @@ module Plugent::Assistant::Agent::PromptBuilder
       'An empty search only means that search found no matches. Try a broader term or ask a focused question.',
       'Follow the latest buyer correction while carrying forward untouched preferences. Use accepted selections to resolve references ' \
       'and verify current facts again. For a mixed cart pass all selected lines to calculate_quote.',
+      'Treat accepted cart lines as references. On corrections substitute only changed lines, retain remaining quantities and destination, ' \
+      'and requote the entire cart. Never add old totals. Resolve ordinal references in displayed order. Clarify ambiguous choices.',
+      'Understand informal spelling and Bangla, Banglish or English follow-ups in context. Use the latest language preference. ' \
+      'Search knowledge separately for each requested topic with the relevant item and variant. Preserve terms, exclusions and expiry. ' \
+      'Only a calculated quote may apply an offer. Never promise payment, reservation, shipment or order placement.',
       'When the buyer changes topics or ends shopping, respond to the current message without pushing a sale.',
       'When the buyer corrects an earlier fragment in the same message, follow the latest correction. Escalate complaints and safety concerns.',
       'Never invent prices, stock counts, product attributes, or policies, and never reuse prices or fees from prior replies.',

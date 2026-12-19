@@ -56,6 +56,11 @@ class Plugent::Assistant::Agent::EvidenceRechecker
     case dep['kind']
     when 'delivery_policy_absent'
       Plugent::Assistant::DeliveryPolicyEligibility.unconditional_fee_allowed?(account_id: account_id, item_ids: dep['item_ids'])
+    when 'cart_offer'
+      return false unless Plugent::Money.valid?(dep['subtotal'])
+
+      offer = Plugent::Assistant::CartOffer.current(account_id, BigDecimal(dep['subtotal']))
+      offer.dig(:source, :id) == dep['id'] && !!offer[:unresolved] == dep['unresolved']
     when 'publication_version'
       return false unless dep['version'].is_a?(Integer) && dep['version'] >= 0
 
@@ -104,8 +109,14 @@ class Plugent::Assistant::Agent::EvidenceRechecker
   end
 
   def valid_knowledge?(account_id, entries)
-    rows = Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(account_id).where(id: entries.pluck(:id)).index_by(&:id)
-    return false if rows.values.any? { |row| Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?([row.title, row.body].join(' ')) }
+    source = Plugent::Facts.source
+    items = source::CatalogueItem.visible_to_assistant(account_id).select(:id)
+    variants = Plugent::KnowledgeScope.current(source::KnowledgeEntry.where(account_id: account_id, catalogue_item_id: items), variant_id: :any)
+    rows = source::KnowledgeEntry.eligible_for_assistant(account_id).or(variants).where(id: entries.pluck(:id)).index_by(&:id)
+    return false if rows.values.any? do |row|
+      !Plugent::Assistant::CartOffer.valid?(row) &&
+        Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?([row.title, row.body].join(' '))
+    end
 
     revisions_match?(rows, entries)
   end

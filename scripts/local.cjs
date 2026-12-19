@@ -5,7 +5,7 @@ async function local() {
   const {execFileSync}=require('node:child_process');
   const root=fs.realpathSync.native(path.resolve(__dirname,'..'));
   const mode=process.argv[2];
-  if(!['start','resume','stop','check','test','status'].includes(mode))throw Error('Use start, resume, check, status, stop or test');
+  if(!['live','offline','live-init','start','resume','stop','check','test','status'].includes(mode))throw Error('Use start, resume, check, status, stop, test, live-init, live or offline');
   const id=crypto.createHash('sha256').update(root).digest('hex').slice(0,12);
   const testing=mode==='test';
   const project=testing?'plugent_test_'+crypto.randomBytes(6).toString('hex'):'plugent_local_'+id;
@@ -64,6 +64,49 @@ async function local() {
     }
     throw Error('Health check failed. Inspect local Rails and worker logs.');
   };
+  if (['live-init', 'live', 'offline'].includes(mode)) {
+    const privateFile = path.join(state, 'live.json');
+    if (mode === 'live-init') {
+      if (!fs.existsSync(privateFile)) {
+        const config = {
+          baseUrl: '', model: 'laguna-xs-2-1', apiKey: '',
+          inputUsdPerMillion: null, outputUsdPerMillion: null, dailyBdt: null
+        };
+        fs.writeFileSync(privateFile, JSON.stringify(config, null, 2), {flag: 'wx', mode: 0o600});
+      }
+      console.log('Private OpenAI-compatible profile', privateFile);
+      return;
+    }
+    flags.push('-f', 'ops/local/development.yaml');
+    if (mode === 'live') {
+      let profile;
+      try {
+        profile = JSON.parse(fs.readFileSync(privateFile, 'utf8').replace(/^\uFEFF/, ''));
+        const endpoint = new URL(profile.baseUrl);
+        if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
+            !/^[\w./:-]{1,100}$/.test(profile.model) || typeof profile.apiKey !== 'string' ||
+            !/^\S+$/.test(profile.apiKey) || ![profile.inputUsdPerMillion, profile.outputUsdPerMillion, profile.dailyBdt]
+              .every(value => Number.isFinite(value) && value > 0 && value <= 100000) ||
+            !Number.isSafeInteger(profile.dailyBdt * 1e6) || profile.dailyBdt * 1e6 < 1) throw Error();
+      } catch {
+        throw Error('Run live-init and complete live.json with an HTTPS API root, model, key, positive USD rates and daily BDT cap.');
+      }
+      env.PLUGENT_PROFILE_FILE = privateFile;
+      env.PLUGENT_PROFILE_MODEL = profile.model;
+      env.PLUGENT_PROFILE_URL = profile.baseUrl.replace(/\/+$/, '');
+      env.PLUGENT_INPUT_RATE = String(profile.inputUsdPerMillion);
+      env.PLUGENT_OUTPUT_RATE = String(profile.outputUsdPerMillion);
+      env.PLUGENT_DAILY_CAP = String(profile.dailyBdt * 1e6);
+      flags.push('-f', 'ops/local/live.yaml');
+    }
+    if (fs.existsSync(path.join(state, 'showcase-vite', '.vite', 'manifest.json'))) {
+      env.PLUGENT_SHOWCASE_ASSETS = path.join(state, 'showcase-vite');
+      flags.push('-f', 'ops/local/showcase-assets.yaml');
+    }
+    compose('config', '--quiet');
+    compose('up', '-d', '--no-deps', '--force-recreate', '--pull', 'never', 'rails', 'sidekiq');
+    return health();
+  }
   if(mode==='check')return health();
   if (mode === 'resume') {
     // Start only the existing services. The setup profile runs migrations on a full start.

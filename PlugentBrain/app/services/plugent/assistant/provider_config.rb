@@ -59,8 +59,16 @@ class Plugent::Assistant::ProviderConfig
     return unless spec
 
     use_generic = primary && allow_generic_env
+    key = env_value(spec[:key_env], use_generic ? 'PLUGENT_LLM_API_KEY' : nil)
+    if name == 'openai_compatible' && ENV['PLUGENT_LIVE_PROFILE'].present?
+      profile = JSON.parse(File.read(ENV.fetch('PLUGENT_LIVE_PROFILE'), encoding: 'bom|utf-8'))
+      return unless profile['baseUrl'].to_s.sub(%r{/+\z}, '') == ENV[spec[:base_url_env]] && profile['model'] == ENV[spec[:model_env]]
+
+      key = profile['apiKey'].presence
+      return unless key
+    end
     spec[:klass].call.new(
-      key: env_value(spec[:key_env], use_generic ? 'PLUGENT_LLM_API_KEY' : nil),
+      key: key,
       model: env_value(spec[:model_env], use_generic ? 'PLUGENT_LLM_MODEL' : nil),
       base_url: env_value(spec[:base_url_env], use_generic ? 'PLUGENT_LLM_BASE_URL' : nil) || spec[:default_base_url],
       timeout_seconds: configured_timeout,
@@ -69,6 +77,8 @@ class Plugent::Assistant::ProviderConfig
       allow_generic_rates: use_generic,
       require_key: spec[:require_key]
     )
+  rescue JSON::ParserError, SystemCallError
+    nil
   end
 
   def self.env_value(specific_key, generic_key)
