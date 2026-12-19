@@ -1,5 +1,7 @@
 # Plugent system map
 
+Catalogue import matches normalized headers and shop aliases. Only accepted preview rows can be selected for visibility. The shop publisher still controls assistant access to approved fields.
+
 See the [True Agentic AI upgrade plan](true-agentic-upgrade-plan-by-orion.md) for proposed interfaces and the two reply contracts under comparison.
 
 ## Implemented in the source snapshot

@@ -103,8 +103,10 @@ async function local() {
       env.PLUGENT_DAILY_CAP = String(profile.dailyBdt * 1e6);
       flags.push('-f', 'ops/local/live.yaml');
     }
-    if (fs.existsSync(path.join(state, 'showcase-vite', '.vite', 'manifest.json'))) {
-      env.PLUGENT_SHOWCASE_ASSETS = path.join(state, 'showcase-vite');
+    const assets = [path.join(root, 'PlugentBrain', 'public', 'vite'), path.join(state, 'showcase-vite')]
+      .find(dir => fs.existsSync(path.join(dir, '.vite', 'manifest.json')));
+    if (assets) {
+      env.PLUGENT_SHOWCASE_ASSETS = assets;
       flags.push('-f', 'ops/local/showcase-assets.yaml');
     }
     compose('config', '--quiet');

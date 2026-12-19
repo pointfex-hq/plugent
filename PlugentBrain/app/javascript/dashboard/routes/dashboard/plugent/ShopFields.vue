@@ -11,7 +11,7 @@ import { workspaceFieldClass } from './workspaceStyles';
 const props = defineProps({
   accountId: { type: [Number, String], required: true },
 });
-const emit = defineEmits(['updated']);
+const emit = defineEmits(['updated', 'created']);
 const { t } = usePlugentLocale();
 const fields = ref([]);
 const working = ref(false);
@@ -56,14 +56,23 @@ async function request(operation, list = false) {
     fields.value = list
       ? data
       : [...fields.value.filter(row => row.id !== data.id), data];
+    const created = !list && !fields.value.some(row => row.id === data.id);
     emit('updated', fields.value);
-    reset();
+    if (created) emit('created', data);
+    if (!list) reset();
   } catch {
     if (token === generation) failed.value = true;
   } finally {
     if (token === generation) working.value = false;
   }
 }
+
+function startAttribute(label) {
+  reset();
+  draft.value.label = label;
+  draft.value.meaning = label;
+}
+defineExpose({ startAttribute });
 
 function load() {
   fields.value = [];

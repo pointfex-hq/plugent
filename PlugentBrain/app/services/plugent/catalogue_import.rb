@@ -47,12 +47,12 @@ class Plugent::CatalogueImport
     summary(entry)
   end
 
-  def confirm(id)
+  def confirm(id, visible_rows: [])
     entry = find_preview!(previews.lock, id)
     return replay(entry) if entry.result
 
     validate_confirmation!(entry)
-    write_items!(entry)
+    write_items!(entry, visible_rows)
   rescue ActiveRecord::RecordNotUnique
     raise Plugent::RequestError.new(:conflict, 'import_conflict')
   end
@@ -128,17 +128,22 @@ class Plugent::CatalogueImport
     raise Plugent::RequestError.new(:conflict, 'import_conflict')
   end
 
-  def write_row!(attributes)
+  def write_row!(attributes, visible:)
     attributes.delete('source_rows')
     variants = attributes.delete('variants') || []
-    item = Plugent::CatalogueItem.create!(attributes.merge('account' => @account, 'status' => 'hidden'))
+    item = Plugent::CatalogueItem.create!(attributes.merge('account' => @account, 'status' => (visible ? 'visible' : 'hidden')))
     variants.each { |row| Plugent::CatalogueVariant.create!(row.merge('account' => @account, 'catalogue_item' => item)) }
     item
   end
 
-  def write_items!(entry)
+  def write_items!(entry, visible_rows)
+    rows = verified_rows(entry)
+    numbers = entry.accepted.pluck('row')
+    raise Plugent::RequestError.new(:conflict, 'import_conflict') unless (visible_rows - numbers).empty?
+
+    selected = visible_rows.to_set
     items = silence_item_write_logs do
-      verified_rows(entry).map { |attrs| write_row!(attrs) }
+      rows.zip(numbers).map { |attrs, number| write_row!(attrs, visible: selected.include?(number)) }
     end
     result = { 'preview_id' => entry.id, 'created_count' => items.size, 'item_ids' => items.map(&:id) }
     entry.update!(result: result, rows: [], accepted: [], notes: [], replay_until: REPLAY_WINDOW.from_now)

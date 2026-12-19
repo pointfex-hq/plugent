@@ -2,6 +2,13 @@
 
 class Plugent::ImportFieldMapping
   EXTRA = %w[kind category parent_ref variant_price_bdt variant_stock].freeze
+  # Only common catalogue headings. Shop-specific vocabulary comes from field labels and aliases.
+  HEADINGS = {
+    'name' => %w[product product_name item item_name title নাম],
+    'sku' => %w[product_code item_code],
+    'price_bdt' => %w[price selling_price দাম মূল্য],
+    'stock' => %w[quantity qty স্টক]
+  }.freeze
   DIGITS = '০১২৩৪৫৬৭৮৯'
   FORMULA = /\A[=+@-]/
   NUMBER = /\A(\d+(?:[.,]\d+)?)\s*(.*)\z/
@@ -36,7 +43,7 @@ class Plugent::ImportFieldMapping
 
       invalid!
     end
-    invalid! unless (Plugent::CatalogueCsv::REQUIRED_DESTINATIONS - mapping.keys).empty?
+    invalid! unless mapping.key?('name') && mapping.keys.intersect?(%w[price_mode price_bdt])
     mapping.slice(*destinations).transform_values { |header| headers.index(header) }
   rescue ArgumentError
     invalid!
@@ -50,6 +57,7 @@ class Plugent::ImportFieldMapping
 
       fields[key] = text
     end
+    fields['price_mode'] = 'fixed' if columns.key?('price_bdt') && !columns.key?('price_mode')
     fields
   end
 
@@ -137,11 +145,16 @@ class Plugent::ImportFieldMapping
   end
 
   def suggest(header)
-    name = header.unicode_normalize(:nfkc).squish.downcase
-    return name if destinations.include?(name) && !definitions.key?(name)
+    name = normalized_name(header)
+    matches = destinations.select do |key|
+      labels = definitions[key]&.names || [key, *HEADINGS[key]]
+      labels.any? { |label| normalized_name(label) == name }
+    end
+    matches.first if matches.one?
+  end
 
-    matches = definitions.values.select { |field| field.names.include?(name) }
-    matches.first.storage_key if matches.one?
+  def normalized_name(value)
+    value.unicode_normalize(:nfkc).downcase.gsub(/[[:space:]_-]+/, '')
   end
 
   def applicable?(field, item)

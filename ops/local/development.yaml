@@ -6,6 +6,7 @@ services:
     volumes:
       - ../../PlugentBrain/app/services/plugent:/app/app/services/plugent:ro
       - ../../PlugentBrain/app/jobs/plugent:/app/app/jobs/plugent:ro
+      - ../../PlugentBrain/app/controllers/api/v1/accounts/plugent:/app/app/controllers/api/v1/accounts/plugent:ro
       - ../../PlugentBrain/public/plugent-demo.csv:/app/public/plugent-demo.csv:ro
   sidekiq:
     volumes: *source

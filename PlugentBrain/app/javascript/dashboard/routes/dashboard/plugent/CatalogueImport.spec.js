@@ -33,6 +33,7 @@ vi.mock('./usePlugentLocale', () => ({
 
 const fields = {
   headers: ['Product', 'Mode', 'Amount'],
+  suggestions: { Product: 'name' },
   fields: ['name', 'price_mode', 'price_bdt'],
   required_fields: ['name', 'price_mode'],
   template_key: 'other',
@@ -119,7 +120,7 @@ describe('Catalogue CSV mapping', () => {
     expect(
       button(wrapper, 'PLUGENT_IMPORT.previewMapped').element.disabled
     ).toBe(true);
-    await wrapper.get('select[aria-label="Product"]').setValue('name');
+    expect(wrapper.get('select[aria-label="Product"]').element.value).toBe('name');
     await wrapper.get('select[aria-label="Mode"]').setValue('price_mode');
     await wrapper.get('select[aria-label="Amount"]').setValue('price_bdt');
     await wrapper
@@ -139,12 +140,13 @@ describe('Catalogue CSV mapping', () => {
     expect(wrapper.text()).toContain('Cotton');
     expect(wrapper.text()).toContain('PLUGENT_IMPORT.notes.invalid_value');
 
+    await wrapper.get('input[type=checkbox]').setValue(true);
     await button(wrapper, 'PLUGENT_IMPORT.confirm').trigger('click');
     await flushPromises();
     expect(mocks.create.mock.calls[2]).toEqual([
       1,
       'catalogue/import/confirm',
-      { preview_id: staged.preview_id, confirmed: true },
+      { preview_id: staged.preview_id, confirmed: true, visible_rows: [2] },
     ]);
     expect(wrapper.text()).toContain('PLUGENT_IMPORT.imported');
     wrapper.unmount();
@@ -158,7 +160,16 @@ describe('Catalogue CSV mapping', () => {
     await chooseFile(wrapper);
     await mapColumns(wrapper);
     await wrapper.get('select[aria-label="Product"]').setValue('name');
-    wrapper.getComponent({ name: 'ShopFields' }).vm.$emit('updated', []);
+    const editor = wrapper.getComponent({ name: 'ShopFields' }).vm;
+    const field = {
+      storage_key: 'f_example',
+      publication: 'draft',
+      definition: { label: 'Mode', kind: 'attribute' },
+    };
+    editor.$emit('updated', [field]);
+    editor.$emit('created', field);
+    await flushPromises();
+    expect(wrapper.get('select[aria-label="Mode"]').element.value).toBe('f_example');
     await flushPromises();
     expect(wrapper.get('select[aria-label="Product"]').element.value).toBe(
       'name'

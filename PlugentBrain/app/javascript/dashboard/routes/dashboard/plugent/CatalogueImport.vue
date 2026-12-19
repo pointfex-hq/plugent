@@ -16,6 +16,23 @@ const preview = ref(null);
 const mappingOptions = ref(null);
 const columns = ref({});
 const result = ref(null);
+const visibleRows = ref([]);
+const fieldPanel = ref(null);
+const fieldEditor = ref(null);
+watch(preview, () => { visibleRows.value = []; });
+function addAttribute(header) {
+  fieldEditor.value.startAttribute(header);
+  fieldPanel.value.open = true;
+  fieldPanel.value.scrollIntoView({ block: 'nearest' });
+}
+function assignCreated(row) {
+  if (!mappingOptions.value?.fields.includes(row.storage_key)) return;
+  const index = mappingOptions.value.headers.indexOf(row.definition.label);
+  if (index >= 0 && !columns.value[index]) columns.value[index] = row.storage_key;
+}
+function selectAll(checked) {
+  visibleRows.value = checked ? preview.value.accepted.map(item => item.row) : [];
+}
 const error = ref('');
 const busy = ref(false);
 let generation = 0;
@@ -27,7 +44,9 @@ const mappingReady = computed(() => {
   return (
     meta.headers.every((_, index) => columns.value[index]) &&
     new Set(choices).size === choices.length &&
-    meta.required_fields.every(field => choices.includes(field))
+    meta.required_fields.every(field =>
+      choices.includes(field) || (field === 'price_mode' && choices.includes('price_bdt'))
+    )
   );
 });
 const fieldLabel = field => {
@@ -161,8 +180,14 @@ const inspectHeaders = () =>
       uploadBody()
     );
     if (!current()) return;
-    mappingOptions.value = data.data;
+    const meta = data.data;
+    mappingOptions.value = meta;
     columns.value = {};
+    const suggestions = Object.entries(meta.suggestions || {});
+    for (const [header, field] of suggestions) {
+      if (suggestions.filter(([, key]) => key === field).length !== 1) continue;
+      columns.value[meta.headers.indexOf(header)] = field;
+    }
     preview.value = null;
     result.value = null;
     await router.replace({ query: { ...route.query, preview: undefined } });
@@ -206,6 +231,7 @@ const confirm = () =>
       {
         preview_id: preview.value.preview_id,
         confirmed: true,
+        ...(visibleRows.value.length ? { visible_rows: visibleRows.value } : {}),
       }
     );
     if (!current()) return;
@@ -311,7 +337,7 @@ onBeforeUnmount(() => {
             {{ t('PLUGENT_IMPORT.mappingHelp') }}
           </p>
           <div class="grid gap-3 md:grid-cols-2">
-            <label
+            <div
               v-for="(header, index) in mappingOptions.headers"
               :key="index"
               class="grid gap-1 text-sm"
@@ -349,7 +375,14 @@ onBeforeUnmount(() => {
                   {{ fieldLabel(field) }}
                 </option>
               </select>
-            </label>
+              <button
+                v-if="!columns[index]"
+                class="text-start text-n-brand underline"
+                type="button"
+                :disabled="busy"
+                @click="addAttribute(header)"
+              >{{ t('PLUGENT_IMPORT.addField') }}</button>
+            </div>
           </div>
           <Button
             class="min-h-11"
@@ -358,11 +391,13 @@ onBeforeUnmount(() => {
             :label="t('PLUGENT_IMPORT.previewMapped')"
           />
         </form>
-        <details v-if="mappingOptions">
+        <details v-if="mappingOptions" ref="fieldPanel">
           <summary class="cursor-pointer text-n-brand">
             {{ t('PLUGENT_SETUP.shopFields') }}
           </summary>
           <ShopFields
+            ref="fieldEditor"
+            @created="assignCreated"
             :key="accountId"
             :account-id="accountId"
             @updated="refreshFields"
@@ -384,11 +419,22 @@ onBeforeUnmount(() => {
         <p class="text-sm text-n-slate-11">
           {{ t('PLUGENT_IMPORT.previewHelp') }}
         </p>
+        <label v-if="preview.accepted.length" class="flex items-center gap-2 font-medium">
+          <input type="checkbox" :disabled="busy"
+            :checked="visibleRows.length === preview.accepted.length"
+            :indeterminate="visibleRows.length > 0 && visibleRows.length < preview.accepted.length"
+            @change="selectAll($event.target.checked)" />
+          {{ t('PLUGENT_IMPORT.allVisible', { count: visibleRows.length }) }}
+        </label>
         <ul
           v-if="preview.accepted.length"
           class="max-h-40 list-disc overflow-auto ps-5 text-sm"
         >
           <li v-for="item in preview.accepted" :key="item.row">
+            <label class="inline-flex items-center gap-2 text-sm">
+              <input v-model="visibleRows" type="checkbox" :value="item.row" :disabled="busy" />
+              {{ t('PLUGENT_IMPORT.visible') }} · {{ item.name }}
+            </label>
             <span v-if="item.values" class="font-semibold">
               {{ t('PLUGENT_IMPORT.acceptedRow', { row: item.row }) }}
             </span>
@@ -444,6 +490,10 @@ onBeforeUnmount(() => {
         <p role="status">
           {{ t('PLUGENT_IMPORT.imported', { count: result.created_count }) }}
         </p>
+        <RouterLink class="block font-semibold text-n-brand underline"
+          :to="accountScopedRoute('plugent_answer_preview')">
+          {{ t('PLUGENT_IMPORT.review') }}
+        </RouterLink>
         <RouterLink
           class="text-n-brand underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
           :to="accountScopedRoute('plugent_catalogue')"

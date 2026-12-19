@@ -30,11 +30,13 @@ class Api::V1::Accounts::Plugent::CatalogueImportsController < Api::V1::Accounts
   end
 
   def confirm
-    body = request_body('preview_id', 'confirmed')
+    body = request_body('preview_id', 'confirmed', 'visible_rows')
     id = checked_id(body['preview_id'])
     invalid!('confirmed') unless body['confirmed'] == true
 
-    data = with_shop(write: true) { |account| importer(account).confirm(id) }
+    rows = body.fetch('visible_rows', [])
+    invalid!('visible_rows') unless rows.is_a?(Array) && rows.all?(Integer) && rows.uniq == rows
+    data = with_shop(write: true) { |account| importer(account).confirm(id, visible_rows: rows) }
     render json: { data: data }
   end
 

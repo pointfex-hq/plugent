@@ -75,10 +75,35 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     response.parsed_body
   end
 
-  def confirm(id, actor: owner, account: shop)
+  def confirm(id, actor: owner, account: shop, **options)
     headers = actor.create_new_auth_token
-    as_runtime { post path('confirm', account), params: { preview_id: id, confirmed: true }, headers: headers, as: :json }
+    as_runtime { post path('confirm', account), params: { preview_id: id, confirmed: true, **options }, headers: headers, as: :json }
     response.parsed_body
+  end
+
+  it 'publishes only selected rows and approved dynamic attributes' do
+    field = Plugent::ShopFieldRegistry.define!(shop, label: 'Surface finish', type: 'text', meaning: 'Texture')
+    field.update!(publication: 'published')
+    private_field = Plugent::ShopFieldRegistry.define!(shop, label: 'Internal', type: 'text', meaning: 'Internal')
+    csv = "Product Name,SKU,Price,Surface-Finish,Internal\nTray,T1,100,Matte,PrivateValue\nBox,T2,200,Gloss,AnotherValue\n"
+    headers = owner.create_new_auth_token
+    as_runtime { post path('headers'), params: { file: upload(csv) }, headers: headers }
+    mapping = response.parsed_body.dig('data', 'suggestions').invert
+    expect(mapping).to include(field.storage_key => 'Surface-Finish', private_field.storage_key => 'Internal')
+    staged = preview(csv, mapping: mapping).fetch('data')
+    id = staged.fetch('preview_id')
+    expect(confirm(id, visible_rows: [999]).dig('error', 'code')).to eq('import_conflict')
+    result = confirm(id, visible_rows: [staged.fetch('accepted').first.fetch('row')]).fetch('data')
+    expect(Plugent::CatalogueItem.where(id: result['item_ids']).order(:sku).pluck(:status)).to eq(%w[visible hidden])
+    publish_fixture(shop, owner)
+    as_runtime do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      tool = Plugent::Assistant::Tools::GetProductDetails.new
+      details = tool.call(arguments: { 'sku' => 'T1' }, context: context)
+      expect(details.to_json).to include('Matte')
+      expect(details.to_json).not_to include('PrivateValue')
+      expect(tool.call(arguments: { 'sku' => 'T2' }, context: context).dig(:data, :found)).to be(false)
+    end
   end
 
   it 'does not publish a withdrawn field when an imported draft becomes visible' do
