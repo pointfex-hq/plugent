@@ -103,6 +103,13 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     end
   end
 
+  it 'checks all lines of a multiline uncertainty reply and blocks an unsupported second assertion' do
+    wording = "I’m not certain about that.\nPlease check with the owner."
+    expect(render({ mode: 'unavailable', text: wording })).to include(reply_text: wording, sources: [])
+    expect(render({ mode: 'unavailable', text: "#{wording}\nWe guarantee delivery." })).to be_nil
+    expect(plan.rejection_stage).to eq(:seller_claim)
+  end
+
   context 'with provider formatting differences' do
     it 'accepts a wrapped verified reference but rejects extra claims or a fabricated reference' do
       ref = attach.first.fetch('ref')
@@ -121,7 +128,7 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
       contract = Plugent::Assistant::ProviderContract
       messages = [contract.system_message('rules'), contract.user_message(message)]
       answer = instance_double(contract::Response, content: "GROUNDED: #{ref}", finish_reason: 'stop', tool_calls?: false)
-      expect(engine).to receive(:execute_model_round).once.with(anything, 5, trace, context, final_only: true).and_return(answer)
+      expect(engine).to receive(:execute_model_round).once.with(anything, 5, trace, context, final_only: true, selectable: true).and_return(answer)
       expect(engine.send(:repair_output, plan, messages, trace, context)).to include(outcome: 'answer')
       trace.rounds = limits.max_model_rounds
       expect(engine.send(:repair_output, plan, messages, trace, context)).to be_nil

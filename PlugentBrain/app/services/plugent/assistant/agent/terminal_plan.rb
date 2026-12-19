@@ -11,8 +11,8 @@ class Plugent::Assistant::Agent::TerminalPlan
     or ask a useful next question. Keep those sentences self-contained. Do not add numbers, promises or qualifiers to a verified block.
     Use only refs from this turn. Search candidates are not facts. Read product details and use quote results for totals.
     For general conversation use {"mode":"direct","text":"your reply"} without calling shop tools.
-    For a clarification use {"mode":"clarify","question":"item|variant|location|preference|budget|policy","text":"your question"}.
-    The question field takes one value. Ask only for the detail that would let you proceed.
+    For a clarification use {"mode":"clarify","question":"item|variant|location|preference|budget|policy|detail","text":"your question"}.
+    Use detail for any shop-specific topic outside those categories. The question field takes one value. Ask only for the detail that would let you proceed.
     Ask about the missing item before asking for a delivery location. If tool results flag an ambiguous budget or policy, clarify it.
     For unfamiliar requests, use general knowledge only for non-shop questions. If one missing detail would help, ask for it.
     Otherwise acknowledge the gap in the buyer's language and suggest checking with the owner when relevant.
@@ -27,7 +27,7 @@ class Plugent::Assistant::Agent::TerminalPlan
   GROUNDED_PATTERN = /\AGROUNDED:[ \t]*([A-Za-z0-9:_-]+(?:[ \t]*,[ \t]*[A-Za-z0-9:_-]+){0,5})\z/
   SUMMARY_PATTERN = /\ASUMMARY:[ \t]*([A-Za-z0-9:_-]+)[ \t]*\|[ \t]*delivery_eta\z/
   MAX_GROUNDED_ITEMS = 3
-  CLARIFICATION_TOPICS = %w[item variant location preference budget policy].freeze
+  CLARIFICATION_TOPICS = %w[item variant location preference budget policy detail].freeze
   UNSAFE_PROSE = /[\p{Cc}\p{Cf}\p{N}<>\x60\[\]{}]|[[:punct:]]{3,}/
 
   # Screen the entire sentence after normalizing only the addressee of a
@@ -60,7 +60,7 @@ class Plugent::Assistant::Agent::TerminalPlan
   /ix
   ADDED_ASSERTION = /[;:]|\b(?:but|however|though|(?:we|they)\s+(?:can|do|will|are|offer|provide|accept)(?!\s+not\b)|confirmed|definitely|kintu)\b|কিন্তু|তবে/i
 
-  attr_reader :evidence, :rejection
+  attr_reader :evidence, :rejection, :rejection_stage
 
   def initialize(context:, language:, messages:, limits:, **options)
     @evidence = Plugent::Assistant::Agent::TurnEvidence.new(
@@ -75,7 +75,7 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def render(response, tool_calls:)
-    @rejection = nil
+    @rejection = @rejection_stage = nil
     raw = response.content
     return reject_output(response.finish_reason == 'length' ? :truncated : :unfinished) unless response.finish_reason == 'stop'
     return reject_output(:empty) if raw.blank?
@@ -84,13 +84,15 @@ class Plugent::Assistant::Agent::TerminalPlan
     text = raw.strip
     fence = /\A\x60{3}(?:json|text|plaintext)?[ \t]*\r?\n(.*?)\r?\n\x60{3}\z/im.match(text)
     text = fence[1].strip if fence
-    plan = parse_plan(text)
+    plan = normalize_plan(parse_plan(text))
     plan = uncertainty_plan(plan, text)
     if !plan && tool_calls.zero? && text.match?(/\A[\p{L}\p{N}]/) && !text.match?(/\A[A-Z_]+:/)
       plan = { 'mode' => 'direct', 'text' => text }
     end
     return reject_output(:unrecognized_format) unless plan.is_a?(Hash)
 
+    # Log only fixed categories, never provider text, arbitrary mode names or references.
+    @rejection_stage = %w[direct grounded summary clarify unavailable end_shopping objection].include?(plan['mode']) ? plan['mode'] : :unknown_mode
     result = admit(plan, tool_calls)
     return reject_output(:direct_after_tool) if plan['mode'] == 'direct' && tool_calls.positive?
     return reject_output(:unverified_plan) unless result
@@ -107,6 +109,30 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   private
+
+  # Normalize only unambiguous transport differences. Preserve extra keys
+  # and all supplied content so validation cannot silently drop a claim.
+  def normalize_plan(plan)
+    return plan unless plan.is_a?(Hash)
+
+    plan = plan.dup
+    plan['mode'] = plan['mode'].strip.downcase if plan['mode'].is_a?(String)
+    if plan['mode'] == 'grounded' && plan['parts'].is_a?(Array)
+      plan['parts'] = plan['parts'].map do |part|
+        next part unless part.is_a?(Hash) && (part.keys - %w[text ref]).empty?
+
+        part.compact
+      end
+    end
+    if plan['mode'] == 'clarify' && plan['text'].is_a?(String)
+      topic = plan['question']
+      return plan unless topic.nil? || topic.is_a?(String)
+
+      topic = topic.to_s.strip.downcase
+      plan['question'] = CLARIFICATION_TOPICS.include?(topic) ? topic : 'detail'
+    end
+    plan
+  end
 
   def uncertainty_plan(plan, raw)
     text = case plan
@@ -126,6 +152,11 @@ class Plugent::Assistant::Agent::TerminalPlan
     return plan if sentences.size == 2 && !REFERRAL.match?(sentences.last)
 
     { 'mode' => 'unavailable', 'text' => text }
+  end
+
+  def reject_at(stage)
+    @rejection_stage = stage
+    nil
   end
 
   def reject_output(reason)
@@ -200,11 +231,16 @@ class Plugent::Assistant::Agent::TerminalPlan
     return unless refs.size.between?(1, 6) && refs.uniq.size == refs.size
 
     facts = refs.map { |ref| evidence.resolve_ref(ref) }
-    return if facts.any?(&:nil?) || refused_recommendation?(facts)
+    return reject_at(:invalid_reference) if facts.any?(&:nil?)
+    return if refused_recommendation?(facts)
 
     prose = parts.select { |part| part.key?('text') }.map { |part| part['text'] }
     return unless prose.all? { |text| safe_prose?(text) }
-    return if prose.any? && !safe_prose?(prose.join(' '))
+    if prose.any?
+      combined = prose.join(' ')
+      return unless safe_prose?(combined)
+      return reject_at(:assertion) if added_assertion?(combined)
+    end
 
     sources = used_sources(facts)
     quotes = facts.count { |fact| fact.claim['kind'] == 'order_quote' }
@@ -232,7 +268,8 @@ class Plugent::Assistant::Agent::TerminalPlan
     return unless plan.size == 2
 
     facts = resolve_grounded_facts(plan)
-    return if facts.blank? || refused_recommendation?(facts)
+    return reject_at(:invalid_reference) if facts.blank?
+    return if refused_recommendation?(facts)
 
     sources = used_sources(facts)
     quotes = facts.count { |fact| fact.claim['kind'] == 'order_quote' }
@@ -293,6 +330,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     topic = plan['question']
     text = plan['text']
     return unless plan.size == 3 && CLARIFICATION_TOPICS.include?(topic) && safe_prose?(text)
+    return reject_at(:assertion) if added_assertion?(text)
     return if topic == 'location' && Plugent::Assistant::Agent::SessionDetails.missing_quote_item?(@question, @session_state)
 
     payload('clarify', "clarify_#{topic}", text.strip)
@@ -308,8 +346,10 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def unavailable(plan)
-    return if evidence.budget_unclear? || evidence.knowledge_unclear?
-    return if plan['text'].is_a?(String) && added_assertion?(plan['text'])
+    if evidence.budget_unclear? || evidence.knowledge_unclear?
+      return reject_at(:needs_clarification)
+    end
+    return reject_at(:assertion) if plan['text'].is_a?(String) && added_assertion?(plan['text'])
 
     nonfactual(plan, 'safe_fallback', 'evidence_unavailable')
   end
@@ -324,10 +364,11 @@ class Plugent::Assistant::Agent::TerminalPlan
   def safe_prose?(text)
     return false unless text.is_a?(String) && text.present?
 
-    normalized = text.unicode_normalize(:nfkc).strip
-    return false if UNSAFE_PROSE.match?(normalized) || CONTACT_ACTION.match?(normalized)
+    normalized = text.unicode_normalize(:nfkc).gsub(/[\r\n\t]+/, ' ').strip
+    return reject_at(:unsafe_text) if UNSAFE_PROSE.match?(normalized) || CONTACT_ACTION.match?(normalized)
+    return reject_at(:seller_claim) if Plugent::Assistant::Agent::DirectReplyBoundary.seller_claim?(normalized.gsub(OWNER_REFERENCE, 'owner'))
 
-    !Plugent::Assistant::Agent::DirectReplyBoundary.seller_claim?(normalized.gsub(OWNER_REFERENCE, 'owner'))
+    true
   end
 
   def payload(outcome, reason, text)

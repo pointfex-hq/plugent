@@ -302,12 +302,60 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
 
   it 'returns uncertainty without citations when the final completion is empty after a successful read' do
     read = build_call(id: 'details', name: 'get_product_details', arguments: { 'item_id' => 101 })
-    provider = fake_provider(responses: [tool_response([read]), text_response('')])
+    provider = fake_provider(responses: [tool_response([read]), text_response(''), text_response('')])
     result = described_class.new(provider: provider, tools: tools, budget: budget).call(context: context, message: 'Price and material?')
 
     expect(result).to include(outcome: 'safe_fallback', reason_code: 'invalid_output', sources: [])
     expect(result.dig(:trace, :tool_calls)).to eq(1)
-    expect(provider.requests.size).to eq(2)
+    expect(provider.requests.size).to eq(3)
+  end
+
+  describe 'recovery without a matching claim' do
+    [
+      ['Tea House', 'Can you personalize the tin?', 'Please check with the owner about personalization.'],
+      ['Cycle Works', 'Weekend workshop hobe?', 'Ami nishchit noi. Owner-er sathe check korun.'],
+      ['Paper Studio', 'খামের ভেতর চিঠি রাখা যাবে?', 'এটা নিশ্চিত করতে মালিকের সাথে কথা বলুন।']
+    ].each_with_index do |(shop, question, wording), index|
+      it "supports an unfamiliar request at #{shop} after an unrelated nonempty search" do
+        owner = Plugent::AssistantContext.send(:new, account_id: 50 + index, shop_name: shop, channel: 'test_chat', actor_type: :owner_preview)
+        lookup = build_call(id: 'search', name: 'search_catalogue', arguments: { 'query' => 'example' })
+        provider = fake_provider(responses: [
+          tool_response([lookup]), text_response('UNVERIFIED_PRIVATE_MARKER'),
+          lambda { |request|
+            expect(request.tools.map(&:name)).to eq(['report_uncertainty'])
+            expect(request.messages.map(&:content).join).not_to include('UNVERIFIED_PRIVATE_MARKER')
+            tool_response([build_call(id: 'answer', name: 'report_uncertainty', arguments: { 'text' => wording })])
+          }
+        ])
+        result = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs)).call(context: owner, message: question)
+        expect(result).to include(reply_text: wording, reason_code: 'evidence_unavailable', sources: [])
+        expect(provider.requests.size).to eq(3)
+        expect(logs.string).not_to include('UNVERIFIED_PRIVATE_MARKER', question)
+      end
+    end
+
+    it 'allows the correction round to select a valid reference without any new reads' do
+      lookup = build_call(id: 'read', name: 'get_product_details', arguments: { 'item_id' => 101 })
+      provider = fake_provider(responses: [
+        tool_response([lookup]), text_response(''),
+        lambda { |request|
+          expect(request.tools.map(&:name)).to contain_exactly('report_uncertainty', 'submit_reply')
+          ref = JSON.parse(request.messages.last.content)['claims'].find { |claim| claim['kind'] == 'price' }['ref']
+          tool_response([build_call(id: 'answer', name: 'submit_reply', arguments: { 'parts' => [{ 'ref' => ref, 'text' => nil }] })])
+        }
+      ])
+      result = described_class.new(provider: provider, tools: tools, budget: budget).call(context: context, message: 'How much is the panjabi?')
+      expect(result[:reply_text]).to include('1850.00')
+      expect(result.dig(:trace, :tool_calls)).to eq(1)
+    end
+
+    it 'asks about an owner-defined detail without creating a new application reason code' do
+      wording = 'Which engraving style do you mean?'
+      args = { 'text' => wording, 'question' => 'engraving_style' }
+      provider = fake_provider(responses: [tool_response([build_call(id: 'q', name: 'report_uncertainty', arguments: args)])])
+      result = described_class.new(provider: provider, tools: tools, budget: budget).call(context: context, message: 'Can this be engraved?')
+      expect(result).to include(reply_text: wording, outcome: 'clarify', reason_code: 'clarify_detail', sources: [])
+    end
   end
 
   it 'admits ordinary direct conversation without a read and rejects a direct reservation' do
@@ -337,7 +385,8 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
                                                build_call(id: 'c3', name: 'search_catalogue', arguments: { 'query' => 'shirt' }),
                                                build_call(id: 'c4', name: 'search_catalogue', arguments: { 'query' => 'shirt' })
                                              ]),
-                               text_response('I found matching shirts in the catalogue.')
+                               text_response('I found matching shirts in the catalogue.'),
+                               text_response('Unverified response again.')
                              ])
     orchestrator = described_class.new(provider: provider, tools: guarded_tools, budget: budget, logger: Logger.new(logs), clock: clock)
 

@@ -7,8 +7,9 @@ class Plugent::Assistant::Agent::Orchestrator
 
   UNCERTAIN = Contract::ToolDefinition.new(
     'report_uncertainty', 'Finish when the shop has no verified answer. Write a brief, natural explanation for the buyer. ' \
-                          'Suggest asking the owner if useful. No shop claims, offers or promises.',
-    { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false }
+                          'For a useful follow-up question, set question to its topic or detail. No shop claims or promises.',
+    { type: 'object', properties: { text: { type: 'string' }, question: { type: 'string' } },
+      required: ['text'], additionalProperties: false }
   )
 
   SUBMIT = Contract::ToolDefinition.new(
@@ -150,7 +151,11 @@ class Plugent::Assistant::Agent::Orchestrator
 
     args = call.arguments
     if !call.malformed? && args.is_a?(Hash)
-      selection = args.merge('mode' => 'unavailable') if call.name == UNCERTAIN.name && args.keys == ['text']
+      if call.name == UNCERTAIN.name && (args.keys - %w[text question]).empty?
+        selection = args.compact
+        selection.delete('question') if selection['question'].is_a?(String) && selection['question'].blank?
+        selection['mode'] = selection.key?('question') ? 'clarify' : 'unavailable'
+      end
       selection = args if call.name == SUBMIT.name && args.keys == ['parts']
     end
     response.with(content: selection.to_json, finish_reason: 'stop', tool_calls: [])
@@ -200,40 +205,40 @@ class Plugent::Assistant::Agent::Orchestrator
 
   def recover_selection(terminal, turn, response)
     return unless response.finish_reason == 'stop'
-    return if %i[empty oversized].include?(terminal.rejection)
+    return if terminal.rejection == :oversized
 
     verified_selection(turn)
   end
 
   def record_rejection(terminal, trace)
     @logger.info(JSON.generate(event: 'plugent_output_rejected', reason: terminal.rejection,
+                               stage: terminal.rejection_stage, evidence: terminal.evidence.selectable?,
                                round: trace.rounds, tool_calls: trace.tool_calls))
   end
 
-  def empty_read?(entry)
-    return false unless entry.role == 'tool'
-
-    data = JSON.parse(entry.content)
-    return false unless data['ok'] && data['data'].is_a?(Hash)
-
-    result = data['data']
-    result['found'] == false || result['items'] == [] || result['entries'] == []
-  end
-
-  # One bounded correction with the same reply contract and current evidence.
+  # The shape or hit count of a read says nothing about whether it answered
+  # this buyer's question. Permit one correction regardless of that shape.
   def repair_output(terminal, messages, trace, context)
     return if trace.rounds >= @limits.max_model_rounds || !trace.remaining_seconds.positive?
-    current = messages.reverse.take_while { |entry| entry.role != 'user' }
-    first_reply = trace.tool_calls.zero? && @tools.any?
-    return unless first_reply || terminal.evidence.selectable? || current.any? { |entry| empty_read?(entry) }
-    return if %i[empty unfinished].include?(terminal.rejection)
+    return if terminal.rejection == :unfinished
+    return unless terminal.evidence.selectable? || @tools.any?
 
-    feedback = "Final reply rejected (#{terminal.rejection}). Use the JSON reply contract above. " \
-               'Check the buyer request and current evidence. Put seller facts in refs. If the shop has no answer, call report_uncertainty. Use only a short explanation or owner referral.'
+    feedback = "The previous reply was rejected (#{terminal.rejection_stage || terminal.rejection}). " \
+               'Return one final response. Do not perform another lookup or invent information. ' \
+               'Use report_uncertainty with your own words when facts are missing. Ask one useful question if it would help. ' \
+               'Keep the explanation brief, without amounts, claims, commitments or contact details.'
+    if terminal.rejection_stage == :needs_clarification
+      feedback += ' Ask a clarifying question. Set the question field to budget or policy, as appropriate.'
+    end
+    feedback += ' For verified facts use submit_reply with only the exact current references.' if terminal.evidence.selectable?
     corrected = [Contract.system_message("#{messages.first.content}\n#{feedback}"), *messages.drop(1)]
-    retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context, final_only: true)
+    retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context,
+                                         final_only: true, selectable: terminal.evidence.selectable?)
     retry_response = terminal_response(retry_response, terminal) if retry_response.tool_calls?
-    return if retry_response.tool_calls?
+    if retry_response.tool_calls?
+      @logger.info(JSON.generate(event: 'plugent_output_rejected', reason: 'unexpected_retry_tool', round: trace.rounds))
+      return
+    end
 
     result = terminal.render(retry_response, tool_calls: trace.tool_calls)
     record_rejection(terminal, trace) unless result

@@ -1,5 +1,7 @@
 # Next work
 
+Offline checks now cover different shop vocabularies, inconclusive searches, typed provider text blocks, and correction with verified references. Semantic screening remains rule-based. Live provider behavior still requires Owner verification.
+
 Offline checks cover first-round uncertainty, one correction after an unsupported reply, and an empty policy lookup followed by a referral. Live provider behavior still requires Owner verification.
 
 Test Chat timing and recovery passed focused offline checks. Live provider latency, model wording and unfamiliar requests still need Owner evaluation.

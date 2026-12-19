@@ -1,5 +1,7 @@
 # Plugent system map
 
+The correction step accepts the same terminal tools as the original reply, without allowing more business lookups. It runs even after nonempty searches with no claim references. Rejection logs contain fixed stage categories and evidence availability. Custom clarification topics use the generic detail category.
+
 From the first round, the model can finish with `report_uncertainty` even if no claim references exist. This response carries no shop sources and does not update accepted shopping memory.
 
 Owner Test Chat can supply fresh product detail evidence before generation or after a complete search with one exact name match. Calls default to 20 seconds within a 60-second turn. Browser polling covers the queue and the turn. Recovery resolves current references through the same verifier and leaves publication and accepted-turn checks intact.

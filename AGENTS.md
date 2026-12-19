@@ -4,6 +4,7 @@ For engine changes consult the matching step in docs/true-agentic-upgrade-plan-b
 
 Read the relevant row of [the roadmap](docs/ROADMAP.md) and [system map](docs/SYSTEM.md). Start in the code and tests for that task. The [README](README.md) has startup commands. Consult the [transition log](docs/TRANSITION.md) only for migration work. Historical phases and review branches are not prerequisites.
 
+- Check repair after nonempty but irrelevant tool results as well as empty reads. Never log provider prose, unknown mode values, or rejected claims.
 - Keep uncertainty replies free of unverified shop promises. Check both an empty lookup and a first response without tool calls, including unsupported claims.
 - Keep prefetched catalogue reads within the same authorized tool dispatch, trace, turn limits and evidence recheck as model-requested reads. Never infer an answer from a search candidate alone.
 - Keep the buyer-facing wording model-led. Require current evidence references for seller claims and keep exact quote arithmetic in the quote tool.

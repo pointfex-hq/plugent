@@ -62,6 +62,8 @@ For large reviews, load each additional page of 50 records before publishing. If
 
 Publish fictional products, whole variants and knowledge before opening Test Chat. Inspect answer sources and the provider, model and fallback status in the turn details. Reset the chat between unrelated scenarios.
 
+Test Chat can request one corrected response within the existing time, round and spending limits. The correction may select current facts, ask for a missing detail, or acknowledge uncertainty. Invalid provider envelopes or a second unusable answer can still produce `invalid_output`.
+
 When the shop has no verified information, the assistant can acknowledge the gap in its own words, even before calling a tool. Test Chat labels this as `evidence_unavailable`. A rejected response format is reported separately as `invalid_output`.
 
 Test Chat defaults to 20 seconds per provider call and 60 seconds per turn. Explicit provider profiles can impose shorter limits. Refresh the dashboard after updating. A recognized SKU or selected item can be read before the first model call. A timeout can still produce a verified answer when one published fact fully resolves the question. Without enough evidence, the assistant can ask a question or suggest checking with the owner. Provider outages still use a local fallback.

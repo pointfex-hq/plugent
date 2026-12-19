@@ -133,6 +133,26 @@ RSpec.describe Plugent::Assistant::ProviderContract do
     let(:http) { instance_double(Net::HTTP).as_null_object }
     let(:logs) { StringIO.new }
 
+    it 'distinguishes an empty completion from a missing message or refusal' do
+      adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
+      parse = lambda do |message|
+        adapter.send(:parse_completion, { 'choices' => [{ 'finish_reason' => 'stop', 'message' => message }] }, {})
+      end
+      expect(parse.call({ 'content' => nil }).content).to eq('')
+      [nil, {}, { 'content' => nil, 'refusal' => 'Declined' }].each do |invalid|
+        expect { parse.call(invalid) }.to raise_error(Plugent::Assistant::ProviderAdapter::Error, 'invalid_output')
+      end
+    end
+
+    it 'preserves all text fragments and rejects mixed, unsupported content' do
+      adapter = Plugent::Assistant::OpenaiCompatible.allocate
+      parts = [{ 'type' => 'text', 'text' => 'First ' }, { 'type' => 'output_text', 'text' => 'second' }]
+      expect(adapter.send(:completion_text, parts)).to eq('First second')
+      expect { adapter.send(:completion_text, parts + [{ 'type' => 'unsupported' }]) }
+        .to raise_error(Plugent::Assistant::ProviderAdapter::Error, 'invalid_output')
+      expect(adapter.send(:parse_tool_arguments, '{"text":"first","text":"second"}')).to eq([nil, true])
+    end
+
     it 'supports a local HTTP OpenAI-compatible endpoint such as Ollama without an API key' do
       allow(Net::HTTP).to receive(:new).with('127.0.0.1', 11_434, nil).and_return(http)
       provider = Plugent::Assistant::OpenaiCompatible.new(
