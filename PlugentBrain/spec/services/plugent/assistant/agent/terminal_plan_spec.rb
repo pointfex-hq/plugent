@@ -34,6 +34,28 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     end
   end
 
+  it 'checks a premature clarification against the SKU and then the accepted item for stock' do
+    state = {}
+    record = item.merge(sku: 'ZX-71', total_variants: 0, variants: [])
+    ['ZX-71 er dam koto?', 'Eta stock e ache?'].each_with_index do |question, index|
+      current = described_class.new(context: context, messages: [Plugent::Assistant::ProviderContract.user_message(question)],
+                                    language: 'banglish', limits: limits, session_state: state)
+      reader = Plugent::Assistant::Agent::EvidenceRecovery.new(question, state)
+      ref = reader.clarification_ref do |calls, messages|
+        expect(calls.first.arguments).to eq(index.zero? ? { 'sku' => 'zx-71' } : { 'item_id' => item[:id] })
+        data = current.evidence.attach('get_product_details', details.merge(data: { found: true, item: record }),
+                                       account_id: 17, byte_limit: 4096)
+        messages << Plugent::Assistant::ProviderContract.tool_message(tool_call_id: 'local', name: 'get_product_details', content: data.to_json)
+        nil
+      end
+      expect(ref).to start_with(index.zero? ? 'price:' : 'availability:')
+      result = render_raw("GROUNDED: #{ref}", turn: current)
+      state = Plugent::Assistant::Agent::SessionContext.next_state(previous: state, message: question, result: result,
+                                                                  observed: result[:observed], policy_revision: 1)
+      expect(state.dig('selected_item', 'id')).to eq(item[:id])
+    end
+  end
+
   context 'with provider formatting differences' do
     it 'accepts a wrapped verified reference but rejects extra claims or a fabricated reference' do
       ref = attach.first.fetch('ref')

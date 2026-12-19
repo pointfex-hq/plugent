@@ -113,6 +113,13 @@ class Plugent::Assistant::Agent::Orchestrator
       dispatch_tool_calls(calls, messages, context, trace, terminal.evidence)
     end
     result = terminal.render(response, tool_calls: trace.tool_calls)
+    if trace.tool_calls.zero? && %w[clarify_item clarify_variant].include?(result&.dig(:reason_code))
+      reader = Plugent::Assistant::Agent::EvidenceRecovery.new(turn[:message], turn[:session_state])
+      ref = reader.clarification_ref do |calls, local|
+        dispatch_tool_calls(calls, local, context, trace, terminal.evidence)
+      end
+      result = terminal.render(response.with(content: "GROUNDED: #{ref}"), tool_calls: trace.tool_calls) if ref
+    end
     unless result
       record_rejection(terminal, trace)
       result = repair_output(terminal, messages, trace, context) if messages && trace.tool_calls.positive?

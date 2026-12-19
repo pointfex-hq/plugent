@@ -35,6 +35,29 @@ class Plugent::Assistant::Agent::EvidenceRecovery
     plan ? response.with(content: plan) : response
   end
 
+  # A clarification is premature if a single published item already answers the question.
+  def clarification_ref(&)
+    route = Plugent::Assistant::Router.new.call(@text, context: { item_id: @item })
+    kind = { 'price' => 'price', 'stock' => 'availability' }[route[:intent]]
+    return unless kind && route[:variant_options] == {}
+
+    codes = @text.scan(Plugent::Assistant::Router::SKU).uniq
+    args = if codes.one? && route[:query] == codes.first
+             { 'sku' => codes.first }
+           elsif codes.empty? && @item.is_a?(Integer) && route[:item_id] == @item
+             { 'item_id' => @item }
+           end
+    return unless args
+
+    payload = self.class.read('get_product_details', args, &)
+    item = payload.dig('data', 'item')
+    return unless item && item['total_variants'] == 0
+    return unless args['sku'] ? item['sku'].to_s.downcase == args['sku'] : item['id'] == @item
+
+    claim = unique_claim(payload, kind)
+    claim['ref'] if claim && claim['id'] == item['id'] && claim['revision'] == item['revision']
+  end
+
   def sku_ref(&)
     sku = SKU_PRICE.match(@text)
     return unless sku && sku[1].match?(/[0-9]/)
