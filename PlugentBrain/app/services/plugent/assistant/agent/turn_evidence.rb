@@ -18,6 +18,7 @@ class Plugent::Assistant::Agent::TurnEvidence
     @requested_skus = Plugent::Assistant::Agent::VariantMatcher.extract_skus(@question)
     @variant_matcher = Plugent::Assistant::Agent::VariantMatcher.new(@question, session_state: session_state)
     @recommender = Plugent::Assistant::Agent::RecommendationEvaluator.new(@question, language: @language)
+    @quote_request = Plugent::Assistant::Agent::QuoteRequest.new(@question, session_state)
     @facts = {}
     @revisions = {}
     @policies = Plugent::Assistant::Agent::KnowledgeEvidence.new
@@ -29,6 +30,11 @@ class Plugent::Assistant::Agent::TurnEvidence
   def observed_records = @observed.transform_values(&:dup)
   def observed_for(facts) = Plugent::Assistant::Agent::QuoteReply.merge_observed(observed_records, facts, @fact_observed)
   def evidence_dependencies_for(facts) = Plugent::Assistant::Agent::QuoteReply.merge_dependencies(facts, @fact_dependencies)
+
+  def recoverable_quote
+    refs = @fact_observed.keys.select { |ref| resolve_ref(ref) && @quote_request.explicit?(@fact_observed[ref]) }
+    refs.first if refs.one?
+  end
 
   def selectable? = @facts.any?
 
@@ -42,6 +48,9 @@ class Plugent::Assistant::Agent::TurnEvidence
     @variant_clarification_required = false
     record_search_candidates(tool, payload)
     candidates = candidates_for(tool, payload)
+    if tool == 'calculate_quote' && candidates.empty?
+      return { ok: false, error: 'quote_mismatch', message: 'Recheck buyer items, options, quantities and destination or ask for clarification.' }
+    end
     return payload if candidates.empty? && !@variant_clarification_required
 
     store_candidates(payload, candidates, byte_limit)
@@ -205,8 +214,7 @@ class Plugent::Assistant::Agent::TurnEvidence
   def quote_facts(payload)
     reply = Plugent::Assistant::Agent::QuoteReply
     meta = reply.verified_meta(payload, account_id: @account_id)
-    skus = meta[:items].values.map { |item| item[:sku].to_s.downcase }
-    return [] if @requested_skus.any? && (@requested_skus & skus).empty?
+    return [] unless @quote_request.matches?(meta)
     if meta[:cart]&.one? && meta[:variants].one?
       variant = meta[:variants].values.first
       return [] unless @variant_matcher.matches_saved_options?(variant[:options])

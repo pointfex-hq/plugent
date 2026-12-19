@@ -4,6 +4,8 @@ See the detailed [True Agentic AI upgrade plan](docs/true-agentic-upgrade-plan-b
 
 Plugent helps a shop owner maintain business facts, manage a catalogue and try the assistant in a private text conversation. The current local target is Owner Test Chat. Messenger delivery is a separate integration.
 
+In Test Chat, try a total with a quantity, published SKU and destination for each order. A timeout after a verified calculation can still return the itemized quote. If no answer can be verified, the buyer can receive an Owner referral in English, Bangla or Banglish. The diagnostic below the reply is for the Owner.
+
 ## Get the current code
 
 Use `main` for the reviewed release and `dev-next` for ongoing development. The [two-part showcase plan](docs/AI-UPGRADE-TWO-PARTS.md) summarizes the upgrade.

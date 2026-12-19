@@ -34,7 +34,7 @@ B09 publication is in progress. Option C is a comparison. One candidate writes t
 | B25–B26 correction | Turn gaps into owner tasks, edit the source and recheck. | Jump from the answer to the exact seller field, correct it and retry. |
 | B27 onward | Integrate, run concurrent workers, outages, restore, replay and performance tests. Record failures and compare quality. Live runs require separate written authorization and caps. | Demonstrate a whole shop journey on two machines, including narrow screens and recovery. |
 
-The Part 1 preview now uses model-written conversational wording with protected evidence blocks. The B15 and B22 semantic checks and independent language evaluation remain pending.
+The Part 1 preview uses model-written conversational wording with protected evidence blocks, localized Owner referrals and recovery of verified itemized quotes. Live verification of these changes, the B15 and B22 semantic checks and independent language evaluation remain pending.
 
 Keep ordinary Rails migrations and versioned PostgreSQL policy helpers aligned. At each step isolate host-specific account, inbox, provider and job dependencies behind narrow interfaces as they are replaced. Remove a dependency only after proving a replacement on both fresh and upgraded databases.
 

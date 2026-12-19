@@ -10,6 +10,8 @@ class Plugent::Assistant::Agent::TerminalPlan
     Keep seller facts, amounts, policies, availability and commitments in refs. Prose can acknowledge the buyer, state uncertainty
     or ask a useful next question. Keep those sentences self-contained. Do not add numbers, promises or qualifiers to a verified block.
     Use only refs from this turn. Search candidates are not facts. Read product details and use quote results for totals.
+    Use the buyer's exact locality, quantities and options for quotes. Preserve unchanged cart lines on follow-ups.
+    Never guess a destination. If quote_mismatch occurs, correct the arguments or ask for the missing detail.
     For general conversation use {"mode":"direct","text":"your reply"} without calling shop tools.
     For a clarification use {"mode":"clarify","question":"item|variant|location|preference|budget|policy|detail","text":"your question"}.
     Use detail for any shop-specific topic outside those categories. The question field takes one value. Ask only for the detail that would let you proceed.
@@ -17,6 +19,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     For unfamiliar requests, use general knowledge only for non-shop questions. If one missing detail would help, ask for it.
     Otherwise acknowledge the gap in the buyer's language and suggest checking with the owner when relevant.
     Never claim to have contacted anyone. Do not invent shop details or repeat tool errors.
+    If you cannot safely phrase an unknown answer, use report_uncertainty with an empty object for a localized Owner referral.
     Use report_uncertainty for an unknown answer, including on the first turn. Look up relevant published facts first when available. Do not search unrelated products
     or repeat searches to prove a negative. Mention what needs checking, without claiming the service is offered or refused.
     If the tool is absent, use {"mode":"unavailable","text":"your explanation"}. State uncertainty without making a promise.
@@ -60,7 +63,18 @@ class Plugent::Assistant::Agent::TerminalPlan
   /ix
   ADDED_ASSERTION = /[;:]|\b(?:but|however|though|(?:we|they)\s+(?:can|do|will|are|offer|provide|accept)(?!\s+not\b)|confirmed|definitely|kintu)\b|কিন্তু|তবে/i
 
-  attr_reader :evidence, :rejection, :rejection_stage
+  REFERRALS = {
+    'en' => 'I’m not sure about that. Could you check with the shop owner directly?',
+    'bn' => 'এটা নিশ্চিত করে বলতে পারছি না। দোকানের মালিকের সঙ্গে সরাসরি কথা বলে জেনে নিতে পারেন।',
+    'banglish' => 'Eta niye ami sure na. Shop owner-er sathe sorasori kotha bole confirm kore nite paren.'
+  }.freeze
+
+  def self.referral(language, reason = 'evidence_unavailable')
+    { outcome: 'safe_fallback', reason_code: reason, language: language,
+      reply_text: REFERRALS.fetch(language, REFERRALS['en']), sources: [] }
+  end
+
+  attr_reader :evidence, :rejection, :rejection_stage, :uncertainty_requested
 
   def initialize(context:, language:, messages:, limits:, **options)
     @evidence = Plugent::Assistant::Agent::TurnEvidence.new(
@@ -76,6 +90,7 @@ class Plugent::Assistant::Agent::TerminalPlan
 
   def render(response, tool_calls:)
     @rejection = @rejection_stage = nil
+    @uncertainty_requested = false
     raw = response.content
     return reject_output(response.finish_reason == 'length' ? :truncated : :unfinished) unless response.finish_reason == 'stop'
     return reject_output(:empty) if raw.blank?
@@ -84,6 +99,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     text = raw.strip
     fence = /\A\x60{3}(?:json|text|plaintext)?[ \t]*\r?\n(.*?)\r?\n\x60{3}\z/im.match(text)
     text = fence[1].strip if fence
+    return reject_output(:malformed_json) if !text.start_with?('{', '[') && text.match?(/[{}]/)
     plan = normalize_plan(parse_plan(text))
     plan = uncertainty_plan(plan, text)
     if !plan && tool_calls.zero? && text.match?(/\A[\p{L}\p{N}]/) && !text.match?(/\A[A-Z_]+:/)
@@ -101,6 +117,11 @@ class Plugent::Assistant::Agent::TerminalPlan
     result
   rescue JSON::ParserError
     reject_output(:malformed_json)
+  end
+
+  def verified_quote
+    ref = evidence.recoverable_quote
+    verified_selection([ref]) if ref
   end
 
   def verified_selection(refs)
@@ -346,6 +367,9 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def unavailable(plan)
+    @uncertainty_requested = true
+    return self.class.referral(@language) if plan.keys == ['mode']
+
     if evidence.budget_unclear? || evidence.knowledge_unclear?
       return reject_at(:needs_clarification)
     end

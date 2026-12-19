@@ -167,6 +167,20 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       expect(result[:reply_text]).to include('out of stock')
     end
 
+    it 'offers an owner referral without guessing on timeout or unusable final wording' do
+      timeout = ->(_) { raise Plugent::Assistant::ProviderAdapter::Error.new('provider_timeout', {}) }
+      failed = ask('Can I choose my own wrapping?', [timeout])
+      expect(failed).to include(outcome: 'safe_fallback', sources: [], reply_text: include('shop owner'))
+      empty = tool_response([build_call(id: 'end', name: 'report_uncertainty', arguments: {})])
+      result = ask('Does this service include a guide?', [empty])
+      expect(result).to include(reason_code: 'evidence_unavailable', sources: [], reply_text: include('shop owner'))
+      unsafe = tool_response([build_call(id: 'end', name: 'report_uncertainty', arguments: { 'text' => 'We offer it for 100 BDT.' })])
+      referral = ask('Can I have a custom label?', [unsafe])
+      expect(referral).to include(reason_code: 'evidence_unavailable', reply_text: include('shop owner'), trace: include(rounds: 1))
+      rejected = ask('Can I get special packaging?', [text_response('DIRECT: It costs 50 BDT.'), text_response('broken {')])
+      expect(rejected).to include(outcome: 'safe_fallback', sources: [], reply_text: include('shop owner'))
+    end
+
     it 'accepts first-round uncertainty without a catalogue read or another model call' do
       wording = 'I’m not sure whether we can customize that. Please check with the shop owner.'
       result = ask('Can you customize the packaging for my wedding?', [lambda { |request|

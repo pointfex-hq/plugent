@@ -9,7 +9,7 @@ class Plugent::Assistant::Agent::Orchestrator
     'report_uncertainty', 'Finish when the shop has no verified answer. Write a brief, natural explanation for the buyer. ' \
                           'For a useful follow-up question, set question to its topic or detail. No shop claims or promises.',
     { type: 'object', properties: { text: { type: 'string' }, question: { type: 'string' } },
-      required: ['text'], additionalProperties: false }
+      required: [], additionalProperties: false }
   )
 
   SUBMIT = Contract::ToolDefinition.new(
@@ -165,32 +165,38 @@ class Plugent::Assistant::Agent::Orchestrator
     outage = Plugent::Assistant::OfflineResponder::OUTAGE_REASONS.include?(reason_code)
     recoverable = outage || %w[turn_timeout budget_exhausted invalid_output].include?(reason_code)
     if recoverable && turn[:terminal] && turn[:trace].current_claim?
-      recovered = verified_selection(turn)
+      recovered = verified_selection(turn) || turn[:terminal].verified_quote
       if recovered
         return build_result(recovered.merge(reason_code: 'offline_verified_answer'), turn[:trace], turn[:context])
       end
     end
-    if @offline_responder && (outage || reason_code == 'turn_timeout')
+    if @offline_responder && (outage || %w[invalid_output turn_timeout].include?(reason_code))
       offline = @offline_responder.call(
         context: turn[:context], message: turn[:message], language: turn[:language], session_state: turn[:session_state]
       )
       return build_result(offline, turn[:trace], turn[:context]) if offline
     end
 
+    if recoverable && turn[:trace].current_claim?
+      payload = Plugent::Assistant::Agent::TerminalPlan.referral(turn[:language], reason_code)
+      return build_result(payload, turn[:trace], turn[:context])
+    end
+
     fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
   end
 
   def finish_turn(terminal, response, turn, messages)
-    trace, language, context = turn.values_at(:trace, :language, :context)
+    trace, context = turn.values_at(:trace, :context)
     result = terminal.render(response, tool_calls: trace.tool_calls)
     if result.nil? || %w[clarify_item clarify_variant evidence_unavailable].include?(result[:reason_code])
       record_rejection(terminal, trace) unless result
       result = recover_selection(terminal, turn, response) || result
-      result ||= repair_output(terminal, messages, trace, context)
+      result ||= repair_output(terminal, messages, trace, context) unless terminal.uncertainty_requested
+      result ||= Plugent::Assistant::Agent::TerminalPlan.referral(turn[:language]) if terminal.uncertainty_requested
     end
     return build_result(result.merge(observed: result[:observed] || terminal.evidence.observed_records), trace, context) if result
 
-    fallback_response('invalid_output', language, trace, context)
+    offline_or_fallback('invalid_output', turn)
   end
 
   # Only use the buyer's question and current reads, never rejected prose.
@@ -207,7 +213,7 @@ class Plugent::Assistant::Agent::Orchestrator
     return unless response.finish_reason == 'stop'
     return if terminal.rejection == :oversized
 
-    verified_selection(turn)
+    verified_selection(turn) || terminal.verified_quote
   end
 
   def record_rejection(terminal, trace)
@@ -219,8 +225,8 @@ class Plugent::Assistant::Agent::Orchestrator
   # The shape or hit count of a read says nothing about whether it answered
   # this buyer's question. Permit one correction regardless of that shape.
   def repair_output(terminal, messages, trace, context)
-    return if trace.rounds >= @limits.max_model_rounds || !trace.remaining_seconds.positive?
-    return if terminal.rejection == :unfinished
+    return if trace.rounds >= @limits.max_model_rounds || trace.remaining_seconds < 1.0
+    return if %i[unfinished oversized].include?(terminal.rejection)
     return unless terminal.evidence.selectable? || @tools.any?
 
     feedback = "The previous reply was rejected (#{terminal.rejection_stage || terminal.rejection}). " \
