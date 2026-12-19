@@ -17,6 +17,21 @@ const loadingMore = ref(false);
 const error = ref('');
 let generation = 0;
 
+function exampleReply(item) {
+  const price =
+    item.price_bdt ||
+    t(
+      item.price_mode === 'quote'
+        ? 'PLUGENT_ANSWER_PREVIEW.quote'
+        : 'PLUGENT_ANSWER_PREVIEW.unknown'
+    );
+  return t('PLUGENT_ANSWER_PREVIEW.exampleReply', {
+    name: item.name,
+    price,
+    availability: t(`PLUGENT_ANSWER_PREVIEW.${item.stock_state}`),
+  });
+}
+
 async function load(more = '') {
   const request = generation;
   const shop = accountId.value;
@@ -174,6 +189,14 @@ onBeforeUnmount(() => {
                   <dd>{{ field.value }}</dd>
                 </div>
               </dl>
+              <div class="mt-3 rounded-lg bg-n-alpha-2 p-3">
+                <p class="text-xs font-medium text-n-slate-11">
+                  {{ t('PLUGENT_ANSWER_PREVIEW.example') }}
+                </p>
+                <p class="mt-1 text-sm text-n-slate-12">
+                  {{ exampleReply(item) }}
+                </p>
+              </div>
               <p
                 v-if="item.missing.length"
                 class="mt-3 text-sm text-n-slate-11"

@@ -60,6 +60,8 @@ it('shows published facts and owner gaps without fetching on lost owner access',
   await flushPromises();
   expect(wrapper.text()).toContain('Lamp');
   expect(wrapper.text()).toContain('990.00');
+  expect(wrapper.text()).toContain('Example reply from published facts');
+  expect(wrapper.text()).toContain('Lamp: 990.00. Availability: In stock.');
   expect(wrapper.text()).toContain('Open until 18:00.');
   expect(wrapper.text()).toContain('1 hidden items');
   expect(getWorkspace).toHaveBeenCalledWith(1, 'answer_preview', {
@@ -68,6 +70,8 @@ it('shows published facts and owner gaps without fetching on lost owner access',
 
   await wrapper.get('select').setValue('bn');
   expect(wrapper.text()).toContain('Plugent কী উত্তর দিতে পারে?');
+  expect(wrapper.text()).toContain('প্রকাশিত তথ্য থেকে নমুনা উত্তর');
+  expect(wrapper.text()).toContain('Lamp: 990.00। প্রাপ্যতা: স্টকে আছে।');
 
   state.isAdmin.value = false;
   await flushPromises();
@@ -97,4 +101,31 @@ it('ignores a previous shop response after account switch', async () => {
   await flushPromises();
   expect(wrapper.text()).not.toContain('Old private shop fact');
   expect(getWorkspace).toHaveBeenCalledTimes(2);
+});
+
+it('keeps example replies within the public price and availability projection', async () => {
+  getWorkspace.mockResolvedValueOnce(
+    snapshot([
+      {
+        id: 8,
+        name: 'Custom table',
+        price_mode: 'quote',
+        price_bdt: null,
+        stock: 17,
+        stock_state: 'unknown',
+        fields: [],
+        missing: ['stock'],
+      },
+    ])
+  );
+  wrapper = shallowMount(AnswerPreview, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+  await flushPromises();
+  await wrapper.get('select').setValue('en');
+
+  expect(wrapper.text()).toContain(
+    'Custom table: Ask for a quote. Availability: Unknown.'
+  );
+  expect(wrapper.text()).not.toContain('17');
 });
