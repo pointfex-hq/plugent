@@ -37,13 +37,29 @@ class Plugent::PreviewTurnJob < ApplicationJob
       photo: photo, conversation: conversation
     )
     final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)
-    return unless complete_turn(store, turn_id, row, final_payload, proposal)
+    return unless accept_turn(store, row, final_payload, proposal, account_id, actor)
     return if row[:minimized] || final_payload[:outcome] == 'suppressed'
 
     Plugent::KnowledgeGapCapture.record(
       account_id: account_id, actor: actor, message: row[:text],
       reason: final_payload[:reason_code], missing_topics: final_payload[:missing_topics]
     )
+  end
+
+  def accept_turn(store, row, payload, proposal, account_id, actor)
+    id = row.fetch(:turn_id)
+    deps = Array(payload[:evidence_dependencies])
+    return complete_turn(store, id, row, payload, proposal) unless payload[:outcome] == 'answer' && deps.any?
+
+    context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
+    committed = false
+    admitted = Plugent::Assistant::Agent::EvidenceRechecker.new.admit(context: context, sources: payload[:sources], dependencies: deps) do
+      committed = complete_turn(store, id, row, payload, proposal)
+    end
+    return committed if admitted
+
+    store.complete(id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED.merge(reason_code: 'stale_evidence'))
+    false
   end
 
   def complete_turn(store, turn_id, row, payload, proposal)

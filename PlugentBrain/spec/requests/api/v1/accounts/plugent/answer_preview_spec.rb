@@ -53,6 +53,108 @@ RSpec.describe 'Plugent answer preview', type: :request do
     end
   end
 
+  def submit(account, actor, token)
+    as_runtime do
+      post path(account), params: { review: token }, headers: actor.create_new_auth_token, as: :json
+    end
+  end
+
+  def publish(account = shop, actor = owner)
+    submit(account, actor, get_preview(account, actor).dig('owner', 'review'))
+    expect(response).to have_http_status(:accepted)
+    expect(Account.connection.select_value('SELECT plugent.consume_publication()')).to be(true)
+  end
+
+  it 'rejects stale approvals on both sides of the queue and denies runtime promotion' do
+    item = Plugent::CatalogueItem.create!(account: shop, name: 'Fan', kind: 'product',
+                                         status: 'visible', price_mode: 'fixed', price_bdt: 100)
+    token = get_preview.dig('owner', 'review')
+    item.update!(price_bdt: 200)
+    submit(shop, owner, token)
+    expect(response).to have_http_status(:conflict)
+    submit(shop, owner, get_preview.dig('owner', 'review'))
+    expect(response).to have_http_status(:accepted)
+    item.update!(price_bdt: 300)
+    expect(Account.connection.select_value('SELECT plugent.consume_publication()')).to be(false)
+    expect(get_preview.dig('published', 'items')).to be_empty
+    as_runtime do
+      %w[publication_versions live_catalogue_items].each do |name|
+        expect(Account.connection.select_value("SELECT has_table_privilege('plugent.#{name}', 'UPDATE')")).to be(false)
+      end
+      expect { Account.connection.execute('SELECT plugent.consume_publication()') }.to raise_error(ActiveRecord::StatementInvalid)
+    end
+    publish
+    before = get_preview.fetch('publication_version')
+    as_runtime do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      deps = [{ kind: 'publication_version', version: before }]
+      checker = Plugent::Assistant::Agent::EvidenceRechecker.new
+      accepted = checker.admit(context: context, sources: [], dependencies: deps) do
+        # A second connection cannot make a price change durable between
+        # admission and the conversation memory commit.
+        blocked = Thread.new do
+          Account.connection_pool.with_connection do |db|
+            db.transaction do
+              db.execute("SET LOCAL lock_timeout = '250ms'")
+              db.execute("UPDATE plugent.catalogue_items SET price_bdt = 301 WHERE id = #{item.id}")
+            end
+            false
+          rescue ActiveRecord::LockWaitTimeout
+            true
+          end
+        end.value
+        expect(blocked).to be(true)
+      end
+      expect(accepted).to be(true)
+    end
+    item.update!(price_bdt: 350)
+    expect(get_preview.dig('published', 'items').sole['price_bdt']).to eq('300.00')
+    expect(get_preview.dig('owner', 'draft', 'items').sole['price_bdt']).to eq('350.00')
+    as_runtime do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      actual = context.with_read_access { |a| Plugent::Facts.source::CatalogueItem.visible_to_assistant(a.id).sole.price_bdt.to_i }
+      expect(actual).to eq(300)
+    end
+    publish
+    expect(get_preview.dig('published', 'items').sole['price_bdt']).to eq('350.00')
+    item.update!(price_mode: 'quote', price_bdt: nil)
+    expect(get_preview.dig('published', 'items').sole['price_bdt']).to be_nil
+    as_runtime do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      deps = [{ kind: 'publication_version', version: before }]
+      checker = Plugent::Assistant::Agent::EvidenceRechecker.new
+      expect(checker.admit(context: context, sources: [], dependencies: deps) { raise 'stale memory commit' }).to be(false)
+      expect(Plugent::Assistant::Agent::EvidenceRechecker.new.valid?(context: context, sources: [], dependencies: deps)).to be(false)
+    end
+  end
+
+  it 'cannot reuse a review across shops, restore withdrawn facts or publish for a former owner' do
+    item = Plugent::CatalogueItem.create!(account: shop, name: 'Cotton', kind: 'product',
+                                         status: 'visible', price_mode: 'fixed', price_bdt: 100)
+    Plugent::CatalogueItem.create!(account: other_shop, name: 'Cotton', kind: 'product',
+                                  status: 'visible', price_mode: 'fixed', price_bdt: 200)
+    token = get_preview.dig('owner', 'review')
+    submit(other_shop, other_owner, token)
+    expect(response).to have_http_status(:conflict)
+    submit(shop, staff, token)
+    expect(response).to have_http_status(:forbidden)
+    publish
+    item.update!(price_bdt: 102)
+    old = get_preview.dig('owner', 'review')
+    item.update!(status: 'hidden')
+    item.update!(status: 'visible')
+    submit(shop, owner, old)
+    expect(response).to have_http_status(:conflict)
+    expect(get_preview.dig('published', 'items')).to be_empty
+    publish
+    expect(get_preview.dig('published', 'items').sole['price_bdt']).to eq('102.00')
+    submit(other_shop, other_owner, get_preview(other_shop, other_owner).dig('owner', 'review'))
+    expect(response).to have_http_status(:accepted)
+    other_owner.account_users.find_by!(account: other_shop).update_column(:role, 0)
+    expect(Account.connection.select_value('SELECT plugent.consume_publication()')).to be(false)
+    expect(Plugent::Facts::Published::CatalogueItem.where(account_id: other_shop.id)).to be_empty
+  end
+
   # One sequence checks publication, privacy withdrawal and tenant authorization together.
   # rubocop:disable RSpec/MultipleExpectations
   it 'shows only current published facts and never crosses shops or owner access' do
@@ -70,6 +172,7 @@ RSpec.describe 'Plugent answer preview', type: :request do
                                     active: true, starts_at: 2.days.ago, expires_at: 1.day.ago, timed_offer: true)
     Plugent::KnowledgeGap.create!(account_id: shop.id, topic: 'warranty')
 
+    publish
     result = get_preview
     expect(response).to have_http_status(:ok)
     expect(result.dig('published', 'items').sole).to include('id' => visible.id, 'price_bdt' => '990.00',
@@ -82,14 +185,19 @@ RSpec.describe 'Plugent answer preview', type: :request do
 
     private_variant = Plugent::CatalogueVariant.create!(account: shop, catalogue_item: visible,
                                                         options: { 'private_shape' => 'Internal large' })
+    publish
     expect(get_preview.dig('published', 'items').sole).to include('price_bdt' => nil, 'stock_state' => 'unknown')
     private_variant.destroy!
 
     visible.update!(price_bdt: 1010, revision: visible.revision + 1)
+    expect(get_preview.dig('owner', 'draft', 'items').sole['price_bdt']).to eq('1010.00')
+    expect(get_preview.dig('published', 'items').sole['price_bdt']).to be_nil
+    publish
     expect(get_preview.dig('published', 'items').sole['price_bdt']).to eq('1010.00')
     visible.update!(status: 'hidden', revision: visible.revision + 1)
     expect(get_preview.dig('published', 'items')).to be_empty
 
+    publish(other_shop, other_owner)
     get_preview(shop, staff)
     expect(response).to have_http_status(:forbidden)
     get_preview(other_shop, owner)
@@ -106,6 +214,7 @@ RSpec.describe 'Plugent answer preview', type: :request do
   it 'shows only the delivery area whose reviewed fee is missing' do
     setting = Plugent::BusinessSetting.create!(account: shop, delivery_mode: 'zoned', fulfillment_method: 'delivery',
                                                delivery_fee_inside_dhaka_bdt: 0)
+    publish
     expect(get_preview.dig('published', 'delivery')).to include(
       'revision' => setting.revision,
       'mode' => 'zoned',
@@ -123,6 +232,7 @@ RSpec.describe 'Plugent answer preview', type: :request do
     Plugent::KnowledgeEntry.create!(account_id: shop.id, kind: 'delivery', title: 'Free over two XL',
                                     body: 'Delivery is free for two or more XL items.', active: true, private_entry: false)
 
+    publish
     result = get_preview
     expect(result.dig('published', 'delivery')).to be_nil
     expect(result.dig('owner', 'delivery_fee_gaps')).to be_empty

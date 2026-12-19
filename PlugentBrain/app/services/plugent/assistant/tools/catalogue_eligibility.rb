@@ -8,8 +8,8 @@ module Plugent::Assistant::Tools::CatalogueEligibility
     stock_only = filters['in_stock_only'] == true
     return scope unless cap || stock_only
 
-    items = Plugent::CatalogueItem.arel_table
-    variants = Plugent::CatalogueVariant.arel_table
+    items = Plugent::Facts.source::CatalogueItem.arel_table
+    variants = Plugent::Facts.source::CatalogueVariant.arel_table
     children = child_variants(items, variants)
     price = Arel::Nodes::NamedFunction.new('COALESCE', [variants[:price_bdt], items[:price_bdt]])
     eligible = children.where(public_options(variants)).where(matches(variants, price, cap, stock_only))
@@ -19,7 +19,7 @@ module Plugent::Assistant::Tools::CatalogueEligibility
   end
 
   def child_variants(items, variants)
-    Plugent::CatalogueVariant.where(variants[:account_id].eq(items[:account_id]))
+    Plugent::Facts.source::CatalogueVariant.where(variants[:account_id].eq(items[:account_id]))
                              .where(variants[:catalogue_item_id].eq(items[:id]))
   end
 

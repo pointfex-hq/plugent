@@ -3,7 +3,7 @@ import { onBeforeUnmount, ref, watch } from 'vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useAdmin } from 'dashboard/composables/useAdmin';
 import { usePlugentLocale } from './usePlugentLocale';
-import { getWorkspace } from './workspaceApi';
+import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
 import { workspaceFieldClass } from './workspaceStyles';
 
 const { accountId, accountScopedRoute } = useAccount();
@@ -15,7 +15,24 @@ const cursors = ref({ next_item_cursor: null, next_knowledge_cursor: null });
 const loading = ref(false);
 const loadingMore = ref(false);
 const error = ref('');
+const sending = ref(false);
+const notice = ref('');
 let generation = 0;
+
+async function publish() {
+  const request = generation;
+  const review = owner.value?.review;
+  if (!review || sending.value) return;
+  sending.value = true;
+  try {
+    await createWorkspaceRecord(accountId.value, 'answer_preview', { review });
+    if (request === generation) notice.value = 'requested';
+  } catch {
+    if (request === generation) notice.value = 'conflict';
+  } finally {
+    if (request === generation) sending.value = false;
+  }
+}
 const deliveryAreaLabels = {
   general: 'PLUGENT_ANSWER_PREVIEW.generalDelivery',
   inside_dhaka: 'PLUGENT_ANSWER_PREVIEW.insideDhaka',
@@ -43,6 +60,7 @@ function deliveryAreaLabel(area) {
 
 async function load(more = '') {
   const request = generation;
+  notice.value = '';
   const shop = accountId.value;
   const cursor =
     more === 'items'
@@ -92,6 +110,8 @@ watch(
     generation += 1;
     published.value = { items: [], knowledge: [] };
     owner.value = null;
+    notice.value = '';
+    sending.value = false;
     cursors.value = { next_item_cursor: null, next_knowledge_cursor: null };
     if (isAdmin.value) load();
   },
@@ -129,6 +149,51 @@ onBeforeUnmount(() => {
           </select>
         </label>
       </header>
+
+      <section v-if="owner?.draft && !loading && !error" class="space-y-4">
+        <div class="grid gap-4 md:grid-cols-2">
+          <article
+            v-for="(facts, label) in { published, draft: owner.draft }"
+            :key="label"
+            class="min-w-0 space-y-3 rounded-xl border border-n-weak p-4 text-sm text-n-slate-12 [overflow-wrap:anywhere]"
+          >
+            <h2 class="font-semibold">{{ t(`PLUGENT_ANSWER_PREVIEW.${label}`) }}</h2>
+            <p v-if="!facts.items.length && !facts.knowledge.length && !facts.delivery">
+              {{ t('PLUGENT_ANSWER_PREVIEW.emptyFacts') }}
+            </p>
+            <div v-for="item in facts.items" :key="item.id">
+              <strong>{{ item.name }} {{ item.sku }}</strong>
+              <p>{{ exampleReply(item) }}</p>
+              <p>{{ item.category }} {{ item.description }}</p>
+              <p v-for="field in item.fields" :key="field.label">{{ field.label }} · {{ field.value }}</p>
+              <p v-for="variant in item.variants" :key="variant.id">
+                <span v-for="option in variant.options" :key="option.label">{{ option.label }} · {{ option.value }} </span>
+                {{ variant.price_bdt }} {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
+              </p>
+            </div>
+            <div v-for="entry in facts.knowledge" :key="entry.id">
+              <strong>{{ entry.title }}</strong>
+              <p>{{ entry.body }}</p>
+              <p>{{ entry.category }} {{ entry.catalogue_item_id }} {{ entry.starts_at }} {{ entry.expires_at }}</p>
+            </div>
+            <p v-for="(fee, area) in facts.delivery?.fees" :key="area">
+              {{ deliveryAreaLabel(area) }} · {{ fee }}
+            </p>
+          </article>
+        </div>
+        <p v-if="notice" role="status">{{ t(`PLUGENT_ANSWER_PREVIEW.${notice}`) }}</p>
+        <button
+          v-else-if="owner.review"
+          type="button"
+          data-testid="publish"
+          class="rounded-lg bg-n-brand px-4 py-2 text-white"
+          :disabled="sending || loadingMore"
+          @click="publish"
+        >
+          {{ t('PLUGENT_ANSWER_PREVIEW.publish') }}
+        </button>
+        <p v-else>{{ t('PLUGENT_ANSWER_PREVIEW.incomplete') }}</p>
+      </section>
 
       <button
         type="button"
@@ -198,6 +263,10 @@ onBeforeUnmount(() => {
                   <dd>{{ field.value }}</dd>
                 </div>
               </dl>
+              <p v-for="variant in item.variants" :key="variant.id">
+                <span v-for="option in variant.options" :key="option.label">{{ option.label }} · {{ option.value }} </span>
+                {{ variant.price_bdt }} {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
+              </p>
               <div class="mt-3 rounded-lg bg-n-alpha-2 p-3">
                 <p class="text-xs font-medium text-n-slate-11">
                   {{ t('PLUGENT_ANSWER_PREVIEW.example') }}

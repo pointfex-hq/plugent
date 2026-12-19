@@ -18,7 +18,7 @@ module Plugent::CatalogueFields
     dynamic = item.custom_fields.keys.grep(/\Af_[a-f0-9]{32}\z/)
     return fields if dynamic.empty?
 
-    Plugent::ShopField.where(account_id: item.account_id, storage_key: dynamic, publication: 'published').find_each do |field|
+    Plugent::Facts.source::ShopField.where(account_id: item.account_id, storage_key: dynamic, publication: 'published').find_each do |field|
       next unless Plugent::ShopFieldRegistry.applies?(field, item)
 
       fields[field.storage_key] = field.decode(item.custom_fields[field.storage_key])

@@ -1,5 +1,12 @@
 {
   "PLUGENT_ANSWER_PREVIEW": {
+    "draft": "Draft · Owner only",
+    "published": "Published",
+    "publish": "Publish reviewed facts",
+    "requested": "Publication requested. Refresh to check the result.",
+    "conflict": "Facts changed or the request failed. Refresh and review again.",
+    "incomplete": "Publication is blocked until all facts can be reviewed together.",
+    "emptyFacts": "No facts",
     "title": "What can Plugent answer?",
     "description": "Current published facts only. Hidden items and private notes do not support Test Chat answers.",
     "language": "Language",

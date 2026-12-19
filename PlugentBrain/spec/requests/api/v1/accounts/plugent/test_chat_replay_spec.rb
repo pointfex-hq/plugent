@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe 'Owner Test Chat replay', type: :request do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   include ActiveJob::TestHelper
@@ -414,6 +416,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
         status: 'visible', price_mode: 'fixed', price_bdt: 1500, stock: 5
       )
     end
+    publish_fixture(shop, owner)
     created = store.create(request_id: id, text: 'Price of SLK-1?', preview_session_id: nil, policy_revision: 0)
     claimed = store.claim(id)
     session_key = "preview:#{claimed.fetch(:session_key)}"
@@ -433,6 +436,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       item.update!(price_bdt: 1950, revision: item.revision + 1)
     end
+    publish_fixture(shop, owner)
 
     stale = poll
     expect(stale).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence', 'reply_text' => nil, 'sources' => [])
@@ -446,6 +450,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     entry = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       Plugent::KnowledgeEntry.create!(account: shop, title: 'Visit', kind: 'hours', body: 'Ring twice.', active: true, expires_at: 2.minutes.from_now)
     end
+    publish_fixture(shop, owner)
     store.create(request_id: id, text: params[:text], preview_session_id: nil, policy_revision: 0)
     source = { id: entry.id, kind: 'faq', revision: entry.revision, fields_used: ['body'] }
     store.complete(id, store.claim(id), { outcome: 'answer', reply_text: entry.body, sources: [source], language: 'en' })
@@ -455,6 +460,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
       expect(post_replay_with_body(path, params)).to include('outcome' => 'suppressed', 'reply_text' => nil)
     end
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { entry.update!(body: 'Price: 10 BDT. In stock.') }
+    publish_fixture(shop, owner)
     expect(poll['outcome']).to eq('suppressed')
   ensure
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { entry&.destroy! }
@@ -467,6 +473,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
                                          status: 'visible', price_mode: 'fixed', price_bdt: 1550, stock: 5)
       [i, s]
     end
+    publish_fixture(shop, owner)
     store.create(request_id: id, text: '2 Nila XL Sylhet?', preview_session_id: nil, policy_revision: setting.revision)
     claimed = store.claim(id)
     result = {
@@ -484,6 +491,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
       Plugent::KnowledgeEntry.create!(account_id: shop.id, kind: 'delivery', title: 'Free over 2 XL',
                                       body: 'Delivery free for 2+ XL.', active: true, private_entry: false)
     end
+    publish_fixture(shop, owner)
     expect(poll).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence', 'reply_text' => nil, 'sources' => [])
     replayed = post_replay_with_body(path, params.merge(text: '2 Nila XL Sylhet?'))
     expect(replayed).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence', 'reply_text' => nil)
@@ -497,6 +505,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       setting.update!(delivery_fee_bdt: 150, revision: setting.revision + 1)
     end
+    publish_fixture(shop, owner)
     expect(poll).to include('outcome' => 'suppressed', 'reply_text' => nil)
     expect(fresh_quote_for(item.id)[:data]).to include(subtotal_bdt: '3100.00', delivery_fee_bdt: '150.00', total_bdt: '3250.00')
   ensure

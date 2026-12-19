@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe Plugent::AssistantContext, type: :model do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   let(:connection) { ActiveRecord::Base.connection }
@@ -17,7 +19,11 @@ RSpec.describe Plugent::AssistantContext, type: :model do
 
   let!(:seeded) { seed_shop_a!.merge(seed_shop_b!) }
 
-  before { create_restricted_role! }
+  before do
+    create_restricted_role!
+    publish_fixture(shop_a, owner_a)
+    publish_fixture(shop_b, owner_b)
+  end
 
   after do
     connection.execute('RESET ROLE')
@@ -167,10 +173,14 @@ RSpec.describe Plugent::AssistantContext, type: :model do
         expect(Plugent::CatalogueVariant.count).to eq(0)
         expect(Plugent::CatalogueImage.count).to eq(0)
       end
+      connection.execute('RESET ROLE')
+      publish_fixture(shop_a, owner_a)
+      connection.execute("SET ROLE #{role_name}")
       described_class.for_owner_preview(account_id: shop_a.id, actor: owner_a).with_read_access do
-        expect(Plugent::ShopField.pluck(:storage_key)).to eq([key])
+        expect(Plugent::ShopField.count).to eq(0)
+        expect(Plugent::Facts.source::ShopField.pluck(:storage_key)).to eq([key])
         expect([Plugent::ItemFieldValue.count, Plugent::VariantIdentity.count]).to eq([0, 0])
-        expect(seeded[:visible_a].reload.custom_fields).to eq(key => '2.5')
+        expect(Plugent::Facts.source::CatalogueItem.find(seeded[:visible_a].id).custom_fields).to eq(key => '2.5')
         true
       end
     end
@@ -182,14 +192,15 @@ RSpec.describe Plugent::AssistantContext, type: :model do
       snapshot = context_a.with_read_access do |account|
         {
           account_id: account.id,
-          items: Plugent::CatalogueItem.pluck(:id),
-          cross_item: Plugent::CatalogueItem.find_by(id: seeded[:visible_b].id),
-          variants: Plugent::CatalogueVariant.pluck(:id),
-          cross_variant: Plugent::CatalogueVariant.find_by(id: seeded[:variant_visible_b].id),
-          knowledge: Plugent::KnowledgeEntry.pluck(:id),
-          cross_knowledge: Plugent::KnowledgeEntry.find_by(id: seeded[:public_kb_b].id),
-          settings: Plugent::BusinessSetting.pluck(:id),
-          cross_setting: Plugent::BusinessSetting.find_by(id: seeded[:setting_b].id),
+          drafts: Plugent::CatalogueItem.count,
+          items: Plugent::Facts.source::CatalogueItem.pluck(:id),
+          cross_item: Plugent::Facts.source::CatalogueItem.find_by(id: seeded[:visible_b].id),
+          variants: Plugent::Facts.source::CatalogueVariant.pluck(:id),
+          cross_variant: Plugent::Facts.source::CatalogueVariant.find_by(id: seeded[:variant_visible_b].id),
+          knowledge: Plugent::Facts.source::KnowledgeEntry.pluck(:id),
+          cross_knowledge: Plugent::Facts.source::KnowledgeEntry.find_by(id: seeded[:public_kb_b].id),
+          settings: Plugent::Facts.source::BusinessSetting.pluck(:id),
+          cross_setting: Plugent::Facts.source::BusinessSetting.find_by(id: seeded[:setting_b].id),
           profiles: Plugent::SetupProfile.count,
           imports: Plugent::ImportPreview.count
         }
@@ -197,6 +208,7 @@ RSpec.describe Plugent::AssistantContext, type: :model do
 
       expect(snapshot).to eq(
         account_id: shop_a.id,
+        drafts: 0,
         items: [seeded[:visible_a].id],
         cross_item: nil,
         variants: [seeded[:variant_visible_a].id],
@@ -224,7 +236,7 @@ RSpec.describe Plugent::AssistantContext, type: :model do
 
       expect do
         context_a.with_read_access do
-          Plugent::BusinessSetting.find(seeded[:setting_a].id).update!(delivery_fee_bdt: 999)
+          Plugent::Facts.source::BusinessSetting.find(seeded[:setting_a].id).update!(delivery_fee_bdt: 999)
         end
       end.to raise_error(ActiveRecord::StatementInvalid, /read-only transaction/i)
 
@@ -280,7 +292,7 @@ RSpec.describe Plugent::AssistantContext, type: :model do
           expect(Account.connection).to eq(connection)
           expect(connection.select_value('SHOW transaction_read_only')).to eq('on')
           expect { Plugent::ShopContext.with(account_id: account.id, actor: owner) { nil } }.to raise_error(/top-level/)
-          Plugent::CatalogueItem.distinct.pluck(:account_id)
+          Plugent::Facts.source::CatalogueItem.distinct.pluck(:account_id)
         end
         expect(ids).to eq([account.id])
         expect(Plugent::CatalogueItem.count).to eq(0)

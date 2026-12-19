@@ -35,14 +35,14 @@ class Plugent::Assistant::Tools::GetProductDetails
   private
 
   def find_item(account_id, item_id:, sku:)
-    scope = Plugent::CatalogueItem.visible_to_assistant(account_id)
+    scope = Plugent::Facts.source::CatalogueItem.visible_to_assistant(account_id)
     return scope.find_by(id: item_id) if item_id
 
     scope.find_by(normalized_sku: Matching.normalize(sku))
   end
 
   def load_eligible_variants(account_id, item)
-    Plugent::CatalogueVariant.where(account_id: account_id, catalogue_item_id: item.id)
+    Plugent::Facts.source::CatalogueVariant.where(account_id: account_id, catalogue_item_id: item.id)
                              .order(:account_id, :id).limit(MAX_SCAN)
                              .filter_map { |variant| serialize_variant(variant, item) }
   end
@@ -50,7 +50,7 @@ class Plugent::Assistant::Tools::GetProductDetails
   def build_response(item, eligible_variants, variant_query:)
     matched = select_variants(eligible_variants, variant_query)
     total = eligible_variants.size
-    total = 1 if total.zero? && Plugent::CatalogueVariant.exists?(account_id: item.account_id, catalogue_item_id: item.id)
+    total = 1 if total.zero? && Plugent::Facts.source::CatalogueVariant.exists?(account_id: item.account_id, catalogue_item_id: item.id)
     response = base_response(item, total, matched.size, variant_query: variant_query)
     response[:data][:item].merge!(price_bdt: nil, stock: nil, stock_state: 'unknown') if total.positive? && eligible_variants.empty?
     packed = pack_variants(response, matched.first(VARIANT_LIMIT), item)

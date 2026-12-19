@@ -193,7 +193,7 @@ class Plugent::Assistant::PhotoMatches
   end
 
   def eligible_items
-    scope = Plugent::CatalogueItem.where(account_id: @account_id, status: 'visible', kind: 'product')
+    scope = Plugent::Facts.source::CatalogueItem.where(account_id: @account_id, status: 'visible', kind: 'product')
     scope.where(stock: nil).or(scope.where(stock: 1..))
   end
 
@@ -203,6 +203,8 @@ class Plugent::Assistant::PhotoMatches
   end
 
   def in_shop(&)
-    Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true, &)
+    Plugent::Facts.published do
+      Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true, &)
+    end
   end
 end

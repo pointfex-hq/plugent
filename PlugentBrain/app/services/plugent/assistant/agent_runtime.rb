@@ -31,21 +31,27 @@ class Plugent::Assistant::AgentRuntime
       expected_generation: options[:expected_generation], session_lock_key: options[:session_lock_key],
       dispatch_guard: options[:dispatch_guard]
     )
-    checked = revalidate_evidence(context, bind_publication_version(context, result))
+    checked = revalidate_evidence(context, bind_publication_version(persona.publication_version, result))
     proposal = build_proposal(snapshot, message, checked, policy_revision)
     proposal = Plugent::Assistant::ConversationMemory.handoff_proposal(snapshot, policy_revision) if !persist && checked[:outcome] == 'would_handoff'
-    commit_proposal(context, session_key, proposal) if persist && proposal
+    if persist && proposal
+      if checked[:outcome] == 'answer' && checked[:evidence_dependencies].present?
+        admitted = Plugent::Assistant::Agent::EvidenceRechecker.new.admit(
+          context: context, sources: checked[:sources], dependencies: checked[:evidence_dependencies]
+        ) { commit_proposal(context, session_key, proposal) }
+        return stale_result(checked).except(:observed).merge(memory_proposal: nil) unless admitted
+      else
+        commit_proposal(context, session_key, proposal)
+      end
+    end
     checked.except(:observed).merge(memory_proposal: proposal)
   end
 
   private
 
-  def bind_publication_version(context, result)
+  def bind_publication_version(version, result)
     return result unless result[:outcome] == 'answer' && (Array(result[:sources]).any? || Array(result[:evidence_dependencies]).any?)
 
-    version = context.with_read_access do |account|
-      Plugent::PublicationVersion.find_by(account_id: account.id)&.version || 0
-    end
     dependencies = Array(result[:evidence_dependencies])
     dependencies << { kind: 'publication_version', version: version }
     result.merge(evidence_dependencies: dependencies)
@@ -56,6 +62,10 @@ class Plugent::Assistant::AgentRuntime
     return result unless result[:outcome] == 'answer' && has_evidence
     return result if @rechecker.valid?(context: context, sources: result[:sources], dependencies: result[:evidence_dependencies])
 
+    stale_result(result)
+  end
+
+  def stale_result(result)
     language = result[:language] || 'en'
     result.merge(
       outcome: 'safe_fallback',

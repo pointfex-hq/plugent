@@ -8,9 +8,13 @@ class Plugent::PublishedShopData
     @account_id = account_id
   end
 
-  def preview(item_cursor: 0, knowledge_cursor: 0)
-    items, next_item = page(Plugent::CatalogueItem.visible_to_assistant(@account_id), item_cursor)
-    entries, next_knowledge = page(Plugent::KnowledgeEntry.eligible_for_assistant(@account_id), knowledge_cursor)
+  def preview(**options)
+    Plugent::Facts.published { render_page(**options) }
+  end
+
+  def render_page(item_cursor: 0, knowledge_cursor: 0)
+    items, next_item = page(Plugent::Facts.source::CatalogueItem.visible_to_assistant(@account_id), item_cursor)
+    entries, next_knowledge = page(Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(@account_id), knowledge_cursor)
     delivery = delivery_preview
     {
       published: {
@@ -33,27 +37,41 @@ class Plugent::PublishedShopData
   end
 
   def public_item(item)
-    price, stock = published_price_and_stock(item)
+    variants = Plugent::Facts.source::CatalogueVariant.where(account_id: @account_id, catalogue_item_id: item.id).order(:id)
+    choices = variants.filter_map { |variant| public_variant(variant) }
+    price, stock = [item.price_bdt, item.stock] if variants.empty? || choices.any?
     {
       id: item.id, revision: item.revision, kind: item.kind, name: item.name, sku: item.sku,
       description: item.description, category: item.category, price_mode: item.price_mode,
       price_bdt: (Plugent::Money.format(price) if price),
       stock_state: Plugent::Assistant::Tools::TextMatching.stock_state(stock),
-      fields: public_fields(item),
+      fields: public_fields(item), variants: choices,
       missing: [('stock' if item.kind == 'product' && stock.nil?), ('price' if item.price_mode == 'fixed' && price.nil?)].compact
     }
   end
 
-  def published_price_and_stock(item)
-    variants = Plugent::CatalogueVariant.where(account_id: @account_id, catalogue_item_id: item.id).to_a
-    return [item.price_bdt, item.stock] if variants.empty? || variants.any? { |v| Plugent::CatalogueFields.public_variant_options(v.options).any? }
+  def public_variant(variant)
+    options = Plugent::CatalogueFields.public_variant_options(variant.options)
+    labels = options.filter_map do |key, value|
+      if key.start_with?('f_')
+        field = Plugent::Facts.source::ShopField.find_by(account_id: @account_id, storage_key: key, publication: 'published')
+        next unless field
 
-    [nil, nil]
+        { label: field.definition['label'], value: value }
+      else
+        { label: key.humanize, value: value }
+      end
+    end
+    return if labels.empty?
+
+    { id: variant.id, revision: variant.revision, options: labels,
+      price_bdt: (Plugent::Money.format(variant.price_bdt) if variant.price_bdt),
+      stock_state: Plugent::Assistant::Tools::TextMatching.stock_state(variant.stock) }
   end
 
   def public_fields(item)
     fields = Plugent::CatalogueFields.public_item_fields(item)
-    definitions = Plugent::ShopField.where(account_id: @account_id, storage_key: fields.keys, publication: 'published')
+    definitions = Plugent::Facts.source::ShopField.where(account_id: @account_id, storage_key: fields.keys, publication: 'published')
                                     .index_by(&:storage_key)
     fields.map { |key, value| { label: definitions[key]&.definition&.fetch('label', nil) || key.humanize, value: value } }
   end
@@ -69,7 +87,7 @@ class Plugent::PublishedShopData
   def delivery_preview
     return { facts: nil, gaps: [] } if Plugent::Assistant::DeliveryPolicyEligibility.qualifying_policies?(account_id: @account_id)
 
-    setting = Plugent::BusinessSetting.find_by(account_id: @account_id)
+    setting = Plugent::Facts.source::BusinessSetting.find_by(account_id: @account_id)
     return { facts: nil, gaps: ['general'] } unless setting
     return { facts: nil, gaps: [] } if setting.fulfillment_method == 'pickup'
 
@@ -103,7 +121,7 @@ class Plugent::PublishedShopData
   end
 
   def owner_summary(delivery_fee_gaps)
-    public_knowledge = Plugent::KnowledgeEntry.eligible_for_assistant(@account_id)
+    public_knowledge = Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(@account_id)
     {
       hidden_item_count: Plugent::CatalogueItem.where(account_id: @account_id, status: 'hidden').count,
       unpublished_knowledge_count: Plugent::KnowledgeEntry.where(account_id: @account_id)

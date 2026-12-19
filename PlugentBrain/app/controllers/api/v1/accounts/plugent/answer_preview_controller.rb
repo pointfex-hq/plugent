@@ -7,9 +7,16 @@ class Api::V1::Accounts::Plugent::AnswerPreviewController < Api::V1::Accounts::P
     item_cursor = cursor!(:item_cursor)
     knowledge_cursor = cursor!(:knowledge_cursor)
     data = with_shop do |account|
-      ::Plugent::PublishedShopData.new(account.id).preview(item_cursor: item_cursor, knowledge_cursor: knowledge_cursor)
+      ::Plugent::PublicationChange.new(account, current_user).review(item_cursor: item_cursor, knowledge_cursor: knowledge_cursor)
     end
     render json: { data: data }
+  end
+
+  def create
+    expected = with_shop(write: true) do |account|
+      ::Plugent::PublicationChange.new(account, current_user).submit!(params[:review])
+    end
+    render json: { data: { expected: expected } }, status: :accepted
   end
 
   private

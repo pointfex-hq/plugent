@@ -17,7 +17,7 @@ class Plugent::Assistant::PreviewPolicy
   end
 
   def self.for_shop(account_id)
-    new(Plugent::BusinessSetting.find_by(account_id: account_id))
+    new(Plugent::Facts.source::BusinessSetting.find_by(account_id: account_id))
   end
 
   def self.stale_context(result)

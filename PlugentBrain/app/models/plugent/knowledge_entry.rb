@@ -29,7 +29,7 @@ class Plugent::KnowledgeEntry < ApplicationRecord
 
   def self.eligible_for_assistant(account_id)
     published = where(account_id: account_id).published_for_reply
-    visible_items = Plugent::CatalogueItem.visible_to_assistant(account_id)
+    visible_items = Plugent::Facts.source::CatalogueItem.visible_to_assistant(account_id)
     published.where(catalogue_item_id: nil).or(published.where(catalogue_item_id: visible_items.select(:id)))
   end
 
@@ -61,7 +61,7 @@ class Plugent::KnowledgeEntry < ApplicationRecord
   end
 
   def catalogue_item_belongs_to_shop
-    return if Plugent::CatalogueItem.where(account_id: account_id).where.not(status: 'archived').exists?(catalogue_item_id)
+    return if Plugent::Facts.source::CatalogueItem.where(account_id: account_id).where.not(status: 'archived').exists?(catalogue_item_id)
 
     errors.add(:catalogue_item_id, :invalid)
   end

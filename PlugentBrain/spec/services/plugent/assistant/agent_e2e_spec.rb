@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   let(:contract) { Plugent::Assistant::ProviderContract }
@@ -20,7 +22,11 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
   let!(:owner_b) { create(:user, account: shop_b, role: :administrator) }
   let!(:seeded) { seed_e2e_shops! }
 
-  before { create_restricted_role! }
+  before do
+    create_restricted_role!
+    publish_fixture(shop_a, owner_a)
+    publish_fixture(shop_b, owner_b)
+  end
 
   after do
     connection.execute('RESET ROLE')
@@ -304,6 +310,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'delivery', title: 'Free delivery policy',
                                       body: 'Free delivery over ৳3000.', active: true, private_entry: false)
     end
+    publish_fixture(shop_a, owner_a)
     provider = make_provider do |request|
       if request.messages.last.role == 'tool'
         result = JSON.parse(request.messages.last.content)
@@ -384,6 +391,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
         active: true, private_entry: false
       )
     end
+    publish_fixture(shop_a, owner_a)
     original_revision = linked_faq.revision
     hide_item = lambda do
       Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
@@ -406,6 +414,9 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
         seeded[:panjabi].update!(status: 'visible', revision: seeded[:panjabi].revision + 1)
       end
 
+      connection.execute('RESET ROLE')
+      publish_fixture(shop_a, owner_a)
+      connection.execute("SET ROLE #{role_name}")
       restored_result = Plugent::Assistant::AgentRuntime.new(provider: unhidden_provider, memory: memory, budget: budget).call(
         context: context_a, session_key: session_key, message: 'How should I care for Midnight Panjabi?', language: 'en'
       )
@@ -428,6 +439,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       )
       [second_item, second_faq]
     end
+    publish_fixture(shop_a, owner_a)
     archive_item = lambda do
       Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
         archivable_item.update!(status: 'archived', revision: archivable_item.revision + 1)
@@ -465,6 +477,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       )
     end
     rechecker = Plugent::Assistant::Agent::EvidenceRechecker.new
+    publish_fixture(shop_a, owner_a)
     version = Plugent::PublicationVersion.find_by(account_id: shop_a.id)&.version || 0
 
     as_restricted_role do
@@ -527,6 +540,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
 
   it 'answers positions 21 and 50 and clarifies ambiguous options within the default 4096-byte tool budget under RLS', :aggregate_failures do
     fixture = seed_long_fifty_variant_e2e!
+    publish_fixture(shop_a, owner_a)
 
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
@@ -555,6 +569,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
 
   it 'rejects stale variant or parent mutations after retrieving a late variant under RLS', :aggregate_failures do
     fixture = seed_long_fifty_variant_e2e!
+    publish_fixture(shop_a, owner_a)
     mutate_variant = lambda do
       Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
         fixture[:v50].update!(price_bdt: 2990, revision: fixture[:v50].revision + 1)

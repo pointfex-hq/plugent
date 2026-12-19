@@ -66,7 +66,7 @@ Rails.application.routes.draw do
             resources :shop_fields, only: [:index, :create, :update]
             get 'templates', to: 'setup#templates'
             resource :settings, only: [:show, :update], controller: 'settings'
-            resource :answer_preview, only: [:show], controller: 'answer_preview'
+            resource :answer_preview, only: [:show, :create], controller: 'answer_preview'
             get 'knowledge/gaps', to: 'knowledge#gaps'
             post 'knowledge/gaps/:id/reopen', to: 'knowledge#reopen_gap'
             delete 'knowledge/gaps/:id', to: 'knowledge#dismiss_gap'

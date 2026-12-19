@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   let(:connection) { ActiveRecord::Base.connection }
@@ -152,6 +154,8 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
   end
 
   def as_restricted_role
+    publish_fixture(shop_a, owner_a)
+    publish_fixture(shop_b, owner_b)
     connection.execute("SET ROLE #{role_name}")
     yield
   ensure
@@ -484,6 +488,7 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
   end
 
   it 're-reads delivery after a location change and keeps a missing zone unknown until flat mode is restored', :aggregate_failures do
+    publish_fixture(shop_a, owner_a)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
     expect(run_tool('get_delivery_fee', { 'location' => 'Uttara' }, context)[:data]).to include(fee_bdt: '60.00')
     expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, context)[:data]).to include(fee_bdt: '130.00')
@@ -491,12 +496,14 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
       Plugent::BusinessSetting.find_by!(account_id: shop_a.id).update!(delivery_fee_bdt: 80, delivery_fee_outside_dhaka_bdt: nil)
     end
+    publish_fixture(shop_a, owner_a)
 
     expect(run_tool('get_delivery_fee', {}, context)[:data]).to include(configured: false)
     expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, context)[:data]).to include(configured: false)
     Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
       Plugent::BusinessSetting.find_by!(account_id: shop_a.id).update!(delivery_fee_inside_dhaka_bdt: nil)
     end
+    publish_fixture(shop_a, owner_a)
 
     expect(run_tool('get_delivery_fee', {}, context)[:data]).to include(mode: 'flat', fee_bdt: '80.00', needs_location: false)
     expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, context)[:data]).to include(mode: 'flat', fee_bdt: '80.00')
@@ -508,6 +515,7 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
       create_catalog_item('Fixture headset exact unavailable', 'ELIG-OUT-1', price_bdt: 800, stock: 0)
       create_catalog_item('Fixture headset affordable', 'ELIG-OK-1', price_bdt: 900, stock: 2)
     end
+    publish_fixture(shop_a, owner_a)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
     result = run_tool('search_catalogue', { 'query' => 'Fixture headset', 'max_price_bdt' => 1000, 'in_stock_only' => true, 'limit' => 1 }, context)
 
@@ -518,6 +526,7 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
   end
 
   it 'quotes repeated lines once, preserves evidence and defers an unknown delivery fee', :aggregate_failures do
+    publish_fixture(shop_a, owner_a)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
     item_id = seeded.fetch(:panjabi).id
     variant_id = seeded.fetch(:variant_l).id

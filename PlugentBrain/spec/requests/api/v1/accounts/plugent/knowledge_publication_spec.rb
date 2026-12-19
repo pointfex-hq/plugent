@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe 'Plugent owner knowledge publication', type: :request do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   let(:runtime_role) { "plugent_knowledge_review_#{Process.pid}" }
@@ -61,6 +63,7 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
   end
 
   def knowledge(query, account: shop, actor: owner, item_id: nil)
+    publish_fixture(account, actor)
     as_runtime do
       context = Plugent::AssistantContext.for_owner_preview(account_id: account.id, actor: actor)
       result = Plugent::Assistant::Tools::SearchShopKnowledge.new.call(
@@ -160,6 +163,7 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
   end
 
   def delivery(location)
+    publish_fixture(shop, owner)
     as_runtime do
       context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
       Plugent::Assistant::Tools::GetDeliveryFee.new.call(arguments: { 'location' => location }, context: context).fetch(:data)

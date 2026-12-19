@@ -53,7 +53,7 @@ class Plugent::AssistantContext
 
           raise AccountUnavailable unless @identity&.member?
 
-          detached(yield Shop.new(account.id, account.name.dup.freeze))
+          Plugent::Facts.published { detached(yield Shop.new(account.id, account.name.dup.freeze)) }
         end
       end
     end

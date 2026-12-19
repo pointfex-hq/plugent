@@ -16,9 +16,9 @@ module Plugent::Assistant
       validate_input!(query, item_id)
       validate_input!(scope_sku, nil) if scope_sku
       term = query.to_s.unicode_normalize(:nfkc).strip
-      Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) do |account|
+      with_published_shop do |account|
         items = if scope_sku
-                  Plugent::CatalogueItem.where(account_id: account.id, status: 'visible', normalized_sku: scope_sku).limit(1).to_a
+                  Plugent::Facts.source::CatalogueItem.where(account_id: account.id, status: 'visible', normalized_sku: scope_sku).limit(1).to_a
                 else
                   matching_items(account.id, term, item_id, lexical)
                 end
@@ -31,11 +31,11 @@ module Plugent::Assistant
     end
 
     def sales(route)
-      Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) do |account|
-        visible = Plugent::CatalogueItem.where(account_id: account.id, status: 'visible', kind: 'product')
+      with_published_shop do |account|
+        visible = Plugent::Facts.source::CatalogueItem.where(account_id: account.id, status: 'visible', kind: 'product')
         available = visible.where(price_mode: 'fixed').where.not(price_bdt: nil).where(stock: 1..)
-        variants = Plugent::CatalogueVariant.where(account_id: account.id)
-        linked = variants.where('catalogue_item_id = plugent.catalogue_items.id')
+        variants = Plugent::Facts.source::CatalogueVariant.where(account_id: account.id)
+        linked = variants.where("catalogue_item_id = #{Plugent::Facts.source::CatalogueItem.table_name}.id")
         available = available.where(linked.arel.exists.not.or(linked.where(stock: 1..).arel.exists))
         rows = sales_rows(route, account.id, available)
         rows && rows.map do |row|
@@ -46,11 +46,11 @@ module Plugent::Assistant
 
     def offer(question:, query:, item_id:, lexical:)
       validate_input!(query, item_id)
-      Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true) do |account|
+      with_published_shop do |account|
         items = matching_items(account.id, query.to_s, nil, lexical)
         items = matching_items(account.id, '', item_id, nil) if query.nil? && item_id && items.empty?
         item = items.one? ? items.first : nil
-        scope = Plugent::KnowledgeEntry.where(account_id: account.id, timed_offer: true)
+        scope = Plugent::Facts.source::KnowledgeEntry.where(account_id: account.id, timed_offer: true)
                                        .published_for_reply.where.not(expires_at: nil).applicable_to(item)
         records = scope.order(:id).limit(26).to_a
         records = records.size <= 25 ? records.select { |row| KnowledgeTopics.same_offer_subject?(question, row) } : []
@@ -60,6 +60,12 @@ module Plugent::Assistant
     end
 
     private
+
+    def with_published_shop(&)
+      Plugent::Facts.published do
+        Plugent::ShopContext.with(account_id: @account_id, actor: @actor, owner: true, &)
+      end
+    end
 
     def best_offer(records)
       scopes = [records.select(&:catalogue_item_id?), records.select(&:category?), records]
@@ -130,7 +136,7 @@ module Plugent::Assistant
     end
 
     def matching_items(account_id, term, item_id, lexical)
-      scope = Plugent::CatalogueItem.where(account_id: account_id, status: 'visible')
+      scope = Plugent::Facts.source::CatalogueItem.where(account_id: account_id, status: 'visible')
       return scope.where(id: item_id).to_a if item_id
       return lexical_items(scope, lexical) if term.empty? && lexical.present?
       return [] if term.empty?
@@ -177,7 +183,7 @@ module Plugent::Assistant
 
     def catalogue_facts(account_id, items)
       items.map do |item|
-        variants = Plugent::CatalogueVariant.where(account_id: account_id, catalogue_item_id: item.id).order(:id).limit(VARIANT_LIMIT)
+        variants = Plugent::Facts.source::CatalogueVariant.where(account_id: account_id, catalogue_item_id: item.id).order(:id).limit(VARIANT_LIMIT)
         item.slice(:id, :revision, :kind, :name, :sku, :category, :price_mode, :stock).merge(
           'price_bdt' => format_money(item.price_bdt),
           'variants' => variants.map do |variant|
@@ -191,7 +197,7 @@ module Plugent::Assistant
                              bolben bolun ki ache ase hobe way face facing should point direction দিকে মুখ এবং অথবা আছে কি কিভাবে বলবেন সম্পর্কে আবার কবে].freeze
 
     def knowledge_facts(account_id, term, lexical, item)
-      scope = Plugent::KnowledgeEntry.where(account_id: account_id).published_for_reply.applicable_to(item)
+      scope = Plugent::Facts.source::KnowledgeEntry.where(account_id: account_id).published_for_reply.applicable_to(item)
       ranked_knowledge(scope, item, term, lexical).map { |entry| entry.slice(:id, :revision, :kind, :title, :body, :aliases) }
     end
 
@@ -240,7 +246,7 @@ module Plugent::Assistant
     end
 
     def delivery_facts(account_id)
-      setting = Plugent::BusinessSetting.find_by(account_id: account_id)
+      setting = Plugent::Facts.source::BusinessSetting.find_by(account_id: account_id)
       return unless setting&.delivery_configured?
       return if Plugent::Assistant::DeliveryPolicyEligibility.qualifying_policies?(account_id: account_id)
 

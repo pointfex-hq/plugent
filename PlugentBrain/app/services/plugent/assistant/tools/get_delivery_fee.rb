@@ -31,7 +31,7 @@ class Plugent::Assistant::Tools::GetDeliveryFee
     item_id = arguments['item_id']
     item_ids = Plugent::AssistantContext.valid_account_id?(item_id) ? [item_id] : nil
     context.with_read_access do |account|
-      result = read_setting(Plugent::BusinessSetting.find_by(account_id: account.id), location)
+      result = read_setting(Plugent::Facts.source::BusinessSetting.find_by(account_id: account.id), location)
       apply_delivery_policy(account.id, item_ids, result)
     end
   end

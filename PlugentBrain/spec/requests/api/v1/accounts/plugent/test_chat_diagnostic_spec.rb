@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :request do
+  include PlugentPublication
   include ActiveJob::TestHelper
 
   self.use_transactional_tests = false
@@ -14,7 +16,10 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
   let(:session_keys) { [] }
   let(:base_path) { "/api/v1/accounts/#{shop.id}/plugent/test_chat" }
 
-  before { seed_shop! }
+  before do
+    seed_shop!
+    publish_fixture(shop, owner)
+  end
 
   after do
     turn_keys.each { |key| redis.del(key) }

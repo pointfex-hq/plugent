@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe Plugent::Assistant::OfflineResponder do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   let!(:shop) { create(:account, name: 'Offline Test Shop') }
@@ -61,6 +63,7 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
         delivery_fee_inside_dhaka_bdt: 60, delivery_fee_outside_dhaka_bdt: 120
       )
     end
+    publish_fixture(shop, owner)
   end
 
   after do
@@ -198,6 +201,7 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
         body: '২টির বেশি নিলে ডেলিভারি ফ্রি।', active: true, private_entry: false, catalogue_item: item_b
       )
     end
+    publish_fixture(shop, owner)
 
     expect(responder.call(context: context, message: 'Sylhet e delivery charge koto?', language: 'banglish')).to be_nil
     selected_a = { 'selected_item' => { 'id' => item_a.id, 'name' => 'Nila' } }
@@ -206,6 +210,7 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
     expect(ok[:evidence_dependencies]).to include(hash_including('kind' => 'delivery_policy_absent', 'item_ids' => [item_a.id]))
 
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { bangla_policy.update!(catalogue_item: nil) }
+    publish_fixture(shop, owner)
     expect(responder.call(context: context, message: 'Sylhet e delivery charge koto?', language: 'banglish', session_state: selected_a)).to be_nil
   end
 end

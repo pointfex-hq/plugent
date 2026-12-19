@@ -46,8 +46,8 @@ class Plugent::Assistant::Tools::SearchCatalogue
   end
 
   def base_scope(account_id, kind:, category:)
-    table = Plugent::CatalogueItem.arel_table
-    scope = Plugent::CatalogueItem.visible_to_assistant(account_id)
+    table = Plugent::Facts.source::CatalogueItem.arel_table
+    scope = Plugent::Facts.source::CatalogueItem.visible_to_assistant(account_id)
     scope = scope.where(kind: kind) if kind
     scope = scope.where(Plugent::Assistant::Tools::SearchText.normalized(table[:category].lower).eq(Matching.normalize(category))) if category
     scope
@@ -56,7 +56,7 @@ class Plugent::Assistant::Tools::SearchCatalogue
   def load_variants(account_id, items)
     return {} if items.empty?
 
-    Plugent::CatalogueVariant.where(account_id: account_id, catalogue_item_id: items.map(&:id))
+    Plugent::Facts.source::CatalogueVariant.where(account_id: account_id, catalogue_item_id: items.map(&:id))
                              .order(:id)
                              .group_by(&:catalogue_item_id)
   end

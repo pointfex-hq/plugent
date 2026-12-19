@@ -4,7 +4,7 @@ module Plugent::Assistant::DeliveryPolicyEligibility
   module_function
 
   def qualifying_policies?(account_id:, item_ids: nil)
-    scope = Plugent::KnowledgeEntry.eligible_for_assistant(account_id).where(kind: 'delivery')
+    scope = Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(account_id).where(kind: 'delivery')
     ids = normalize_item_ids(item_ids)
     scope = scope.where(catalogue_item_id: [nil, *ids]) if ids.any?
     scope.exists? || option_conditions?(account_id, ids)
@@ -12,9 +12,9 @@ module Plugent::Assistant::DeliveryPolicyEligibility
 
   # Until the exact option is known, an option exception can block a fee but cannot set one.
   def option_conditions?(account_id, ids)
-    items = Plugent::CatalogueItem.visible_to_assistant(account_id)
+    items = Plugent::Facts.source::CatalogueItem.visible_to_assistant(account_id)
     items = items.where(id: ids) if ids.any?
-    entries = Plugent::KnowledgeEntry.where(account_id: account_id, kind: 'delivery', catalogue_item_id: items.select(:id))
+    entries = Plugent::Facts.source::KnowledgeEntry.where(account_id: account_id, kind: 'delivery', catalogue_item_id: items.select(:id))
     Plugent::KnowledgeScope.current(entries, variant_id: :any).exists?
   end
 

@@ -13,6 +13,21 @@ class Plugent::Assistant::Agent::EvidenceRechecker
     false
   end
 
+  # Hold a short shared lock through the Redis acceptance script. All source
+  # triggers and the publisher take the exclusive counterpart before commit.
+  def admit(context:, sources:, dependencies:)
+    records = normalize_sources(sources)
+    deps = normalize_dependencies(dependencies, records)
+    context.with_read_access do |account|
+      key = ApplicationRecord.connection.quote("plugent.publication/#{account.id}")
+      ApplicationRecord.connection.execute("SELECT pg_advisory_xact_lock_shared(hashtextextended(#{key}, 0))")
+      next false unless valid_sources_and_deps?(account.id, records, deps)
+
+      yield
+      true
+    end
+  end
+
   private
 
   def valid_sources_and_deps?(account_id, records, deps)
@@ -70,26 +85,26 @@ class Plugent::Assistant::Agent::EvidenceRechecker
   end
 
   def valid_items?(account_id, entries)
-    rows = Plugent::CatalogueItem.where(account_id: account_id, status: 'visible', id: entries.pluck(:id)).index_by(&:id)
+    rows = Plugent::Facts.source::CatalogueItem.where(account_id: account_id, status: 'visible', id: entries.pluck(:id)).index_by(&:id)
     revisions_match?(rows, entries)
   end
 
   def valid_variants?(account_id, entries)
-    variants = Plugent::CatalogueVariant.where(account_id: account_id, id: entries.pluck(:id)).index_by(&:id)
+    variants = Plugent::Facts.source::CatalogueVariant.where(account_id: account_id, id: entries.pluck(:id)).index_by(&:id)
     return false unless revisions_match?(variants, entries)
 
     item_ids = variants.values.map(&:catalogue_item_id).uniq
-    visible_count = Plugent::CatalogueItem.where(account_id: account_id, status: 'visible', id: item_ids).count
+    visible_count = Plugent::Facts.source::CatalogueItem.where(account_id: account_id, status: 'visible', id: item_ids).count
     visible_count == item_ids.size
   end
 
   def valid_settings?(account_id, entries)
-    setting = Plugent::BusinessSetting.find_by(account_id: account_id)
+    setting = Plugent::Facts.source::BusinessSetting.find_by(account_id: account_id)
     setting.present? && entries.all? { |entry| setting.id == entry[:id] && setting.revision == entry[:revision] }
   end
 
   def valid_knowledge?(account_id, entries)
-    rows = Plugent::KnowledgeEntry.eligible_for_assistant(account_id).where(id: entries.pluck(:id)).index_by(&:id)
+    rows = Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(account_id).where(id: entries.pluck(:id)).index_by(&:id)
     return false if rows.values.any? { |row| Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?([row.title, row.body].join(' ')) }
 
     revisions_match?(rows, entries)

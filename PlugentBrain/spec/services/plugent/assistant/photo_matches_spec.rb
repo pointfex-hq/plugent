@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe Plugent::Assistant::PhotoMatches do
+  include PlugentPublication
   it 'returns no match without a second inference or catalogue lookup when the query has no usable content' do
     encoder = instance_double(Plugent::Assistant::PhotoEncoder)
     budget = instance_double(Plugent::Assistant::ReplyBudget, reserve_photo: nil)
@@ -38,6 +40,7 @@ RSpec.describe Plugent::Assistant::PhotoMatches do
                                         photo_embedding: vector, photo_embedding_version: Plugent::Assistant::PhotoEncoder::VERSION,
                                         photo_embedding_digest: Digest::SHA256.hexdigest(bytes))
       end
+      publish_fixture(shop, owner)
     end
 
     after do

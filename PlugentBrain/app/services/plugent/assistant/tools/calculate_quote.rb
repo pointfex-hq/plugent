@@ -85,7 +85,7 @@ class Plugent::Assistant::Tools::CalculateQuote
   end
 
   def verified_line(account_id, item_id, variant_id, quantity)
-    item = Plugent::CatalogueItem.visible_to_assistant(account_id).find_by(id: item_id)
+    item = Plugent::Facts.source::CatalogueItem.visible_to_assistant(account_id).find_by(id: item_id)
     return 'item_unavailable' unless item
     return 'price_unavailable' unless item.price_mode == 'fixed'
 
@@ -100,7 +100,7 @@ class Plugent::Assistant::Tools::CalculateQuote
   end
 
   def resolve_variant(account_id, item_id, variant_id)
-    variants = Plugent::CatalogueVariant.where(account_id: account_id, catalogue_item_id: item_id)
+    variants = Plugent::Facts.source::CatalogueVariant.where(account_id: account_id, catalogue_item_id: item_id)
     return variants.exists? ? 'variant_required' : nil unless variant_id
 
     variant = variants.find_by(id: variant_id)
@@ -135,7 +135,7 @@ class Plugent::Assistant::Tools::CalculateQuote
   end
 
   def delivery_for(account_id, rows, location)
-    setting = Plugent::BusinessSetting.find_by(account_id: account_id)
+    setting = Plugent::Facts.source::BusinessSetting.find_by(account_id: account_id)
     fee = Plugent::Assistant::Tools::GetDeliveryFee.new.read_setting(setting, location)
     items = rows.map { |row| row.dig(:line, :item_id) }
     # A published delivery policy may qualify the configured fee.

@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', type: :request do
+  include PlugentPublication
   include ActiveJob::TestHelper
 
   self.use_transactional_tests = false
@@ -14,6 +16,11 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
   let!(:owner_a) { create(:user, account: shop_a, role: :administrator) }
   let!(:owner_b) { create(:user, account: shop_b, role: :administrator) }
   let!(:seeded) { seed_two_shops! }
+
+  before do
+    publish_fixture(shop_a, owner_a)
+    publish_fixture(shop_b, owner_b)
+  end
   let(:created_turn_keys) { [] }
   let(:created_sessions) { [] }
 

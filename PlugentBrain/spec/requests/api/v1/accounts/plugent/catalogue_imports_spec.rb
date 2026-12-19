@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe 'Plugent catalogue imports', type: :request do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   let(:runtime_role) { "plugent_csv_spec_#{Process.pid}" }
@@ -92,6 +94,12 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     as_runtime do
       patch "/api/v1/accounts/#{shop.id}/plugent/catalogue/#{id}", params: params, headers: headers, as: :json
       expect(response).to have_http_status(:ok)
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      draft = Plugent::Assistant::Tools::GetProductDetails.new.call(arguments: { 'sku' => 'CSV-01' }, context: context)
+      expect(draft.dig(:data, :found)).to be(false)
+    end
+    publish_fixture(shop, owner)
+    as_runtime do
       context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
       data = Plugent::Assistant::Tools::GetProductDetails.new.call(arguments: { 'sku' => 'CSV-01' }, context: context)
       expect(data.dig(:data, :found)).to be(true)

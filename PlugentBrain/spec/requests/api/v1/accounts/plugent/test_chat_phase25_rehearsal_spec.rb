@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)', type: :request do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   include ActiveJob::TestHelper
@@ -43,6 +45,8 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
       )
     end
   end
+
+  before { publish_fixture(shop, owner) }
 
   after do
     clear_enqueued_jobs
@@ -219,6 +223,7 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
 
   it 'accepts only the corrected XL quote after switching profiles and suppresses stale stock', :aggregate_failures do
     variant = seed_quote_variants
+    publish_fixture(shop, owner)
     env = { 'PLUGENT_LLM_PROFILES_JSON' => profiles_json, 'SYN_GROQ_KEY' => 'fixture', 'SYN_GEMINI_KEY' => 'fixture' }
     with_env(env) do
       stub_scripted_providers!
@@ -240,6 +245,7 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
         change_stock(variant, 0)
         expect(poll_quote_turn(id)).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')
         change_stock(variant, 3)
+        publish_fixture(shop, owner)
       end
       expect(control.restore_previous!(actor_id: 1, expected_lock_version: control.state.lock_version)[:ok]).to be(true)
     end

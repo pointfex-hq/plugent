@@ -22,7 +22,7 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     item_id = arguments['item_id']
 
     context.with_read_access do |account|
-      item = Plugent::CatalogueItem.visible_to_assistant(account.id).find_by(id: item_id) if item_id
+      item = Plugent::Facts.source::CatalogueItem.visible_to_assistant(account.id).find_by(id: item_id) if item_id
       result = load_candidates(account.id, item: item, query: query)
       ranked = rank_entries(result.entries, query, item)
       build_response(ranked.first(limit), item, coverage_complete: !result.scan_capped && ranked.size <= limit)

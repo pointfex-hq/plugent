@@ -10,7 +10,7 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
     @account_id = account_id
     @item = item
     @max_scan = max_scan
-    @table = Plugent::KnowledgeEntry.arel_table
+    @table = Plugent::Facts.source::KnowledgeEntry.arel_table
   end
 
   def fetch(query)
@@ -32,7 +32,7 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
   private
 
   def applicable_scope
-    Plugent::KnowledgeEntry.eligible_for_assistant(@account_id).where(scope_predicate)
+    Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(@account_id).where(scope_predicate)
   end
 
   def scope_predicate

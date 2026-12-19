@@ -1,7 +1,7 @@
 import { flushPromises, RouterLinkStub, shallowMount } from '@vue/test-utils';
 import { ref } from 'vue';
 import AnswerPreview from './AnswerPreview.vue';
-import { getWorkspace } from './workspaceApi';
+import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
 
 const state = vi.hoisted(() => ({ accountId: null, isAdmin: null }));
 vi.mock('dashboard/composables/useAccount', () => ({
@@ -13,7 +13,7 @@ vi.mock('dashboard/composables/useAccount', () => ({
 vi.mock('dashboard/composables/useAdmin', () => ({
   useAdmin: () => ({ isAdmin: state.isAdmin }),
 }));
-vi.mock('./workspaceApi', () => ({ getWorkspace: vi.fn() }));
+vi.mock('./workspaceApi', () => ({ getWorkspace: vi.fn(), createWorkspaceRecord: vi.fn() }));
 
 const snapshot = (items = [], delivery = null) => ({
   data: {
@@ -159,4 +159,25 @@ it('shows configured delivery facts and links to the settings editor', async () 
   await wrapper.get('select').setValue('bn');
   expect(wrapper.text()).toContain('প্রকাশিত ডেলিভারি ফি');
   expect(wrapper.text()).toContain('ঢাকার ভেতরে');
+});
+
+it('keeps drafts separate and requires fresh review after a stale publish', async () => {
+  const page = snapshot([]);
+  page.data.data.owner.draft = {
+    items: [{ id: 3, name: 'Draft lamp', price_bdt: '88', stock_state: 'in_stock', fields: [] }],
+    knowledge: [],
+  };
+  page.data.data.owner.review = 'review-token';
+  getWorkspace.mockResolvedValueOnce(page);
+  createWorkspaceRecord.mockRejectedValueOnce({ response: { status: 409 } });
+  wrapper = shallowMount(AnswerPreview, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+  await flushPromises();
+  expect(wrapper.text()).toContain('Draft lamp');
+  await wrapper.get('[data-testid="publish"]').trigger('click');
+  await flushPromises();
+  expect(createWorkspaceRecord).toHaveBeenCalledWith(1, 'answer_preview', { review: 'review-token' });
+  expect(wrapper.find('[data-testid="publish"]').exists()).toBe(false);
+  expect(wrapper.get('[role="status"]').text()).toMatch(/Refresh|রিফ্রেশ/);
 });

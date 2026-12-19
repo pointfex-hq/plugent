@@ -33,7 +33,7 @@ class Plugent::Assistant::PhotoCandidate
   end
 
   def eligible_variant(item, size, colour, product_colour)
-    variants = Plugent::CatalogueVariant.where(account_id: @account_id, catalogue_item_id: item.id).order(:id).limit(51).to_a
+    variants = Plugent::Facts.source::CatalogueVariant.where(account_id: @account_id, catalogue_item_id: item.id).order(:id).limit(51).to_a
     return :unavailable if variants.size > 50
 
     matches = variants.select do |variant|

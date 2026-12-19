@@ -11,8 +11,8 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
     @base_scope = base_scope
     @max_scan = max_scan
     @exact_limit = exact_limit
-    @items_table = Plugent::CatalogueItem.arel_table
-    @variants_table = Plugent::CatalogueVariant.arel_table
+    @items_table = Plugent::Facts.source::CatalogueItem.arel_table
+    @variants_table = Plugent::Facts.source::CatalogueVariant.arel_table
   end
 
   def fetch(query)

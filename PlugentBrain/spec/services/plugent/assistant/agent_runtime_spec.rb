@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require Rails.root.join('spec/support/plugent_publication')
 
 RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
+  include PlugentPublication
   self.use_transactional_tests = false
 
   let(:contract) { Plugent::Assistant::ProviderContract }
@@ -87,6 +89,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     provider = scripted_provider([black, :availability, black, :availability, black, :availability,
                                   black, :price, black, :material, blue, :price])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     ['show me a panjabi', 'black', 'L', 'price?', 'material?', 'actually show me a blue shirt instead'].each do |turn|
@@ -115,6 +118,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     end
     provider = scripted_provider([item.id, :price, item.id, :material])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     price = runtime.call(context: context, session_key: session_key, message: 'What is the price of SMK-PNJ-01?')
@@ -130,6 +134,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
   it 'enforces daily Redis spend caps across agent turns and reflects reservations in ReplyBudget#usage' do
     provider = scripted_provider(['Hello!', 'Should not run'])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     first = runtime.call(context: context, session_key: session_key, message: 'Hi')
@@ -164,6 +169,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     provider = scripted_provider([panjabi.id, :availability, panjabi.id, :price, panjabi.id, :price,
                                   panjabi.id, :price, 'Bees collect nectar from flowers and store it in honeycomb cells.'])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     first = runtime.call(context: context, session_key: session_key, message: 'Black L ache?', language: 'banglish')
@@ -174,6 +180,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(second[:reply_text]).to include('Black L size', '৳1900.00')
 
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { black_l.update!(price_bdt: 2050, revision: 2) }
+    publish_fixture(shop, owner)
     third = runtime.call(context: context, session_key: session_key, message: 'dam?', language: 'banglish')
     expect(third[:reply_text]).to include('Black L size', '৳2050.00')
 
@@ -227,6 +234,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     end
 
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     stale_price = runtime.call(context: context, session_key: session_key, message: 'Price of LIN-01?', language: 'en')
@@ -250,6 +258,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       )
     end
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     result = runtime.call(context: context, session_key: session_key, message: 'ওটার কাপড় কী?', language: 'bn')
@@ -325,6 +334,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       end
     end
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     fresh = runtime.call(context: context, session_key: session_key, message: '1 Black XL NILA-01 Sylhet total?', language: 'en')
@@ -370,6 +380,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       end
     end
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     corrected = runtime.call(context: context, session_key: session_key, message: 'na XL Sylhet', language: 'banglish')
@@ -411,6 +422,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       end
     end
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     updated = runtime.call(context: context, session_key: session_key, message: 'dam ar stock?', language: 'banglish')
@@ -461,6 +473,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       end
     end
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     stale = runtime.call(context: context, session_key: session_key, message: '2 Black XL total?', language: 'en')
@@ -480,6 +493,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     end
     provider = scripted_provider(['CLARIFY: location', 'unverified cotton'])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
     quote = runtime.call(context: context, session_key: session_key, message: '২টা রাইস বক্স ডেলিভারিসহ কত? বাদাম আছে?')
     expect(quote[:reply_text]).to include('700', 'অ্যালার্জি')
@@ -502,11 +516,13 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     end
     provider = scripted_provider([item.id, :price, 'Which area?'])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
     runtime.call(context: context, session_key: session_key, message: 'Blue Shirt price?')
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'XL' }, stock: 3, price_bdt: 950)
     end
+    publish_fixture(shop, owner)
     result = runtime.call(context: context, session_key: session_key, message: 'na XL Sylhet e kal pabo?')
     expect(result[:reply_text]).to include('950')
     expect(result[:missing_topics]).to include('delivery_eta')
@@ -521,6 +537,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     end
     provider = scripted_provider([:search, item.id, 'no third call'])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
     result = runtime.call(context: context, session_key: session_key, message: 'Indigo L er dam?')
     expect(result[:reply_text]).to include('950')
@@ -534,6 +551,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     end
     provider = scripted_provider([:search, 'wrong'])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
     result = runtime.call(context: context, session_key: session_key, message: 'Price of COLOR-10?')
     expect(result[:reply_text]).to include('950')
