@@ -1,5 +1,7 @@
 # Plugent system map
 
+Offline selection compares buyer words with published field labels, including limited English suffix variations. A broad routing hint alone cannot select stock or price.
+
 The correction step accepts the same terminal tools as the original reply, without allowing more business lookups. It runs even after nonempty searches with no claim references. Rejection logs contain fixed stage categories and evidence availability. Custom clarification topics use the generic detail category.
 
 From the first round, the model can finish with `report_uncertainty` even if no claim references exist. Empty arguments or rejected uncertainty wording can use a localized Owner referral without a second send. This response carries no shop sources and does not update accepted shopping memory.

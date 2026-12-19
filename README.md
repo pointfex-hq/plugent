@@ -1,5 +1,7 @@
 # Plugent
 
+In Test Chat, expand “What this reply used” to check which published field supplied an offline answer.
+
 See the detailed [True Agentic AI upgrade plan](docs/true-agentic-upgrade-plan-by-orion.md) for B01–B39 and the original design examples.
 
 Plugent helps a shop owner maintain business facts, manage a catalogue and try the assistant in a private text conversation. The current local target is Owner Test Chat. Messenger delivery is a separate integration.

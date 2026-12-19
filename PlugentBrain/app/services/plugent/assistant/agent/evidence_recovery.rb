@@ -54,11 +54,24 @@ class Plugent::Assistant::Agent::EvidenceRecovery
     %w[price stock lookup].include?(@route[:intent]) && @route[:variant_options].blank? && @codes.size <= 1
   end
 
-  def requested_kind
-    router = Plugent::Assistant::Router
-    case @route[:intent]
-    when 'price' then 'price' if router::PRICE.match?(@text)
-    when 'stock' then 'availability' if router::STOCK.match?(@text)
+  # Routing hints such as "hobe" and "koto" are too broad to select a fact.
+  def requested_kind(question)
+    intent = Plugent::Assistant::OfflinePatterns.match(@text)&.dig(:intent)
+    return intent.to_s if %i[price availability].include?(intent)
+
+    price = question.match?(/\b(?:price|dam|daam|taka|tk)\b|দাম|মূল্য/)
+    stock = question.match?(/\bstock\b|স্টক/)
+    return if price == stock
+
+    price ? 'price' : 'availability'
+  end
+
+  # Compare full tokens and limited English word forms, never arbitrary prefixes.
+  def field_tokens(text)
+    text.unicode_normalize(:nfkc).downcase.scan(/[\p{L}\p{M}\p{N}]+/).filter_map do |word|
+      next if word.size < 3
+
+      word.sub(/\A([a-z]{4,}l)(?:y|e|ed|ing)\z/, '\1').sub(/\A([a-z]{4,}[^s])s\z/, '\1')
     end
   end
 
@@ -69,14 +82,12 @@ class Plugent::Assistant::Agent::EvidenceRecovery
 
     # Field titles come from this shop. Ambiguous labels require model selection.
     question = item.values_at('name', 'sku').compact_blank.reduce(@text) { |text, value| text.gsub(value.downcase, ' ') }
-    tokens = question.scan(/[\p{L}\p{M}\p{N}]+/)
-    fields = item['field_labels'].to_h.select do |_, label|
-      words = label.unicode_normalize(:nfkc).downcase.scan(/[\p{L}\p{M}\p{N}]+/)
-      (words & tokens).any? { |word| word.size >= 3 }
-    end
-    return if fields.size > 1 || (fields.any? && requested_kind)
+    tokens = field_tokens(question)
+    fields = item['field_labels'].to_h.select { |_, label| (field_tokens(label) & tokens).any? }
+    basic = requested_kind(question)
+    return if fields.size > 1 || (fields.any? && basic)
 
-    kind = fields.keys.first || requested_kind
+    kind = fields.keys.first || basic
     claim = unique_claim(payload, kind) if kind
     claim['ref'] if claim && claim['id'] == item['id'] && claim['revision'] == item['revision']
   end

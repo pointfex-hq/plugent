@@ -1,5 +1,7 @@
 # Next work
 
+Five focused offline checks covered a Banglish assembly follow-up, explicit price and stock, conflicting attributes and unrelated questions. The frontend regression passed all 94 tests after its resume check was aligned with the current polling budget. Python preflight passed 14 tests. The disposable Rails regression ran 655 examples with 22 failures and 6 pending, including quote, clarification, publication and diagnostics cases. The Option B scorecard ran 29 tests with one failed clarification assertion and one quote-fixture error. Full offline regression and live provider verification remain open.
+
 Offline checks now cover different shop vocabularies, inconclusive searches, typed provider text blocks, and correction with verified references. Semantic screening remains rule-based. Live provider behavior still requires Owner verification.
 
 Offline checks cover first-round uncertainty, one correction after an unsupported reply, and an empty policy lookup followed by a referral. Live provider behavior still requires Owner verification.
