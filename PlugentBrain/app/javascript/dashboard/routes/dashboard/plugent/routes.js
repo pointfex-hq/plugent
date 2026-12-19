@@ -32,3 +32,10 @@ export const testChatRoute = {
   component: () => import('./TestChat.vue'),
   meta: { permissions: ['administrator'] },
 };
+
+export const answerPreviewRoute = {
+  path: 'plugent/answer-preview',
+  name: 'plugent_answer_preview',
+  component: () => import('./AnswerPreview.vue'),
+  meta: { permissions: ['administrator'] },
+};

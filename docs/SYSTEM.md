@@ -9,6 +9,7 @@ The Rails application and Vue dashboard share PostgreSQL, Redis and Sidekiq. All
 | Area | Start in | Responsibility |
 |---|---|---|
 | Shop workspace | app/javascript/dashboard/routes/dashboard/plugent/ | Setup, ShopFields, Catalogue, CatalogueDetails, CatalogueImport, KnowledgeIntake, KnowledgeScope and TestChat |
+| Answer preview | app/services/plugent/published_shop_data.rb and app/javascript/dashboard/routes/dashboard/plugent/AnswerPreview.vue | Owner-only live view of eligible published products and knowledge, with separate private counts and gaps |
 | HTTP access | app/controllers/api/v1/accounts/plugent/ | Session, account scope, revision checks and owner actions |
 | Tenant boundary | app/services/plugent/shop_context.rb and db/plugent/ | Locked membership and account, transaction-local identity, grants and forced row policies |
 | Seller data | app/models/plugent/ and app/services/plugent/ | Setup, products, services, variants, typed fields, import mapping, knowledge scopes and validity |
@@ -23,7 +24,7 @@ Delivery areas use config/plugent_delivery_zones.json. The pilot list is intenti
 
 ## Current engineering boundary
 
-B01–B03 established a fictional offline comparison, preview ownership, replay and interruption controls. B04–B07 added shop vocabulary, private variant identity, flexible setup, editing and CSV mapping. B08 introduced knowledge scopes, validity, fee confirmation and schema restore fixes. Recheck the merged B04/B07 and B08 paths on a fresh database. B09 publication is unfinished.
+B01–B03 established a fictional offline comparison, preview ownership, replay and interruption controls. B04–B07 added shop vocabulary, private variant identity, flexible setup, editing and CSV mapping. B08 introduced knowledge scopes, validity, fee confirmation and schema restore fixes. B09 now has an Owner read-only answer preview backed by the existing live publication scopes. Draft comparison, revision-checked publication, tenant publication versions, publisher credentials and complete writer invalidation remain unfinished; do not treat this preview as a publication transaction.
 
 Owner is an account administrator. Platform Admin uses the separate SuperAdmin area. Existing agent rows remain in storage for compatibility. The transition removes Plugent catalogue access and invitation controls for those roles. Shared inbox internals still need a separate compatibility test. Never treat a platform login alone as a shop membership.
 

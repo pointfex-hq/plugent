@@ -10,6 +10,8 @@ Use `dev-next` for integration and `main` for reviewed releases. The earlier `de
 
 B09 is the next engine task. Option C is a comparison. One candidate writes the full answer, the other uses server-protected statements for consequential facts. Compare both with the same approved evidence, prices, read tools, memory, budgets and language cases. Preserve the existing preview as the control. Server configuration selects the candidate per isolated run. No winner has been chosen.
 
+**B09 progress (2026-12-19):** The Owner can inspect a read-only, live published answer preview with product and knowledge pages, missing values, private counts and edit links. The next schema-owned work is separate draft revisions, a restricted publisher connection, revision-checked commits and a tenant publication version across every writer. Then bind assistant tools and stale-turn invalidation to that version. This page alone does not complete the B09 gate.
+
 | Work | Engineering result | Visible check |
 |---|---|---|
 | B09 publication | Separate restricted publisher connection with no ordinary runtime membership. Revision-checked owner publication and tenant version across edits, imports, hiding and deletion. Invalidate prior evidence on changes. | “What can Plugent answer?” shows permitted facts, gaps and links to edit. Draft differences stay private. Changing or hiding a price suppresses stale answers. |

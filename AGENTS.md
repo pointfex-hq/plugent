@@ -1,6 +1,6 @@
 # Working on Plugent
 
-For engine changes consult the matching step in the [True Agentic AI upgrade plan](docs/true-agentic-upgrade-plan-by-orion.md). B09 is next.
+For engine changes consult the matching step in the [True Agentic AI upgrade plan](docs/true-agentic-upgrade-plan-by-orion.md). B09 is in progress: an Owner read-only answer preview is implemented; draft publication, the publisher role and tenant publication versions are next.
 
 Read the relevant row of [the roadmap](docs/ROADMAP.md) and [system map](docs/SYSTEM.md). Start in the code and tests for that task. The [README](README.md) has startup commands. Consult the [transition log](docs/TRANSITION.md) only for migration work. Historical phases and review branches are not prerequisites.
 

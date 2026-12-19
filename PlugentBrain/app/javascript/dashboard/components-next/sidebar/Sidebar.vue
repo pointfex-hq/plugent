@@ -629,6 +629,13 @@ const menuItems = computed(() => {
             activeOn: ['plugent_test_chat'],
           },
           {
+            name: 'Plugent Answer Preview',
+            label: t('PLUGENT_ANSWER_PREVIEW.title'),
+            icon: 'i-lucide-list-checks',
+            to: accountScopedRoute('plugent_answer_preview'),
+            activeOn: ['plugent_answer_preview'],
+          },
+          {
             name: 'Plugent Catalogue',
             label: t('PLUGENT_CATALOGUE.title'),
             icon: 'i-lucide-package',

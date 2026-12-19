@@ -1,0 +1,90 @@
+# frozen_string_literal: true
+
+# The Owner preview reads the same live catalogue and knowledge scopes as buyer tools.
+class Plugent::PublishedShopData
+  PAGE_SIZE = 50
+
+  def initialize(account_id)
+    @account_id = account_id
+  end
+
+  def preview(item_cursor: 0, knowledge_cursor: 0)
+    items, next_item = page(Plugent::CatalogueItem.visible_to_assistant(@account_id), item_cursor)
+    entries, next_knowledge = page(Plugent::KnowledgeEntry.eligible_for_assistant(@account_id), knowledge_cursor)
+    {
+      published: {
+        items: items.map { |item| public_item(item) },
+        knowledge: entries.map { |entry| public_knowledge(entry) }
+      },
+      owner: owner_summary,
+      meta: { next_item_cursor: next_item, next_knowledge_cursor: next_knowledge }
+    }
+  end
+
+  private
+
+  def page(scope, cursor)
+    rows = scope.where('id > ?', cursor).order(:id).limit(PAGE_SIZE + 1).to_a
+    selected = rows.first(PAGE_SIZE)
+    [selected, rows.size > PAGE_SIZE ? selected.last.id.to_s : nil]
+  end
+
+  def public_item(item)
+    price, stock = published_price_and_stock(item)
+    {
+      id: item.id, revision: item.revision, kind: item.kind, name: item.name, sku: item.sku,
+      description: item.description, category: item.category, price_mode: item.price_mode,
+      price_bdt: (Plugent::Money.format(price) if price),
+      stock_state: Plugent::Assistant::Tools::TextMatching.stock_state(stock),
+      fields: public_fields(item),
+      missing: [('stock' if item.kind == 'product' && stock.nil?), ('price' if item.price_mode == 'fixed' && price.nil?)].compact
+    }
+  end
+
+  def published_price_and_stock(item)
+    variants = Plugent::CatalogueVariant.where(account_id: @account_id, catalogue_item_id: item.id).to_a
+    return [item.price_bdt, item.stock] if variants.empty? || variants.any? { |v| Plugent::CatalogueFields.public_variant_options(v.options).any? }
+
+    [nil, nil]
+  end
+
+  def public_fields(item)
+    fields = Plugent::CatalogueFields.public_item_fields(item)
+    definitions = Plugent::ShopField.where(account_id: @account_id, storage_key: fields.keys, publication: 'published')
+                                    .index_by(&:storage_key)
+    fields.map { |key, value| { label: definitions[key]&.definition&.fetch('label', nil) || key.humanize, value: value } }
+  end
+
+  def public_knowledge(entry)
+    {
+      id: entry.id, revision: entry.revision, kind: entry.kind, title: entry.title,
+      body: entry.body, category: entry.category, catalogue_item_id: entry.catalogue_item_id,
+      starts_at: entry.starts_at&.iso8601, expires_at: entry.expires_at&.iso8601
+    }
+  end
+
+  def delivery_fee_gaps
+    setting = Plugent::BusinessSetting.find_by(account_id: @account_id)
+    return ['general'] unless setting
+    return [] if setting.fulfillment_method == 'pickup'
+
+    case setting.delivery_mode
+    when 'flat' then setting.flat_fee_known? ? [] : ['general']
+    when 'zoned' then %w[inside_dhaka outside_dhaka].select { |area| setting.public_send("delivery_fee_#{area}_bdt").nil? }
+    else ['general']
+    end
+  end
+
+  def owner_summary
+    public_knowledge = Plugent::KnowledgeEntry.eligible_for_assistant(@account_id)
+    {
+      hidden_item_count: Plugent::CatalogueItem.where(account_id: @account_id, status: 'hidden').count,
+      unpublished_knowledge_count: Plugent::KnowledgeEntry.where(account_id: @account_id)
+                                                          .where('active = ? OR private_entry = ?', false, true).count,
+      unavailable_knowledge_count: Plugent::KnowledgeEntry.where(account_id: @account_id, active: true, private_entry: false).count -
+        public_knowledge.count,
+      gaps: Plugent::KnowledgeGap.open.where(account_id: @account_id).order(:id).limit(PAGE_SIZE).pluck(:topic),
+      delivery_fee_gaps: delivery_fee_gaps
+    }
+  end
+end

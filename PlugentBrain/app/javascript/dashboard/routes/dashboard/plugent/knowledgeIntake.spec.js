@@ -4,6 +4,8 @@ import KnowledgeIntake from './KnowledgeIntake.vue';
 import Setup from './Setup.vue';
 import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
 
+const routeState = vi.hoisted(() => ({ query: {} }));
+
 vi.mock('./workspaceApi', () => ({
   createWorkspaceRecord: vi.fn(),
   getWorkspace: vi.fn(),
@@ -16,6 +18,7 @@ vi.mock('dashboard/composables/useAccount', async () => {
     useAccount: () => ({
       accountId: ref(1),
       accountScopedRoute: vi.fn(),
+      route: { query: routeState.query },
     }),
   };
 });
@@ -35,6 +38,7 @@ import {
 describe('knowledge intake', () => {
   beforeEach(() => {
     createWorkspaceRecord.mockReset();
+    routeState.query = {};
   });
   it('preserves the original lines beside editable proposals and highlights dates', () => {
     const rows = proposeKnowledge(
@@ -265,6 +269,41 @@ describe('knowledge intake', () => {
         'PLUGENT_SETUP.knowledgePublished',
         'PLUGENT_SETUP.knowledgePublishedUnavailable',
       ]);
+    } finally {
+      wrapper.unmount();
+      getWorkspace.mockReset();
+    }
+  });
+
+  it('opens a published answer directly from the answer preview link', async () => {
+    routeState.query = { knowledge_id: '99' };
+    getWorkspace.mockImplementation((_account, path, options) => {
+      const row = {
+        id: 99,
+        kind: 'policy',
+        title: 'Returns',
+        body: 'Bring the receipt.',
+        aliases: [],
+      };
+      const data = {
+        setup: { step: 1, template_key: 'blank' },
+        templates: [],
+        settings: { shop_timezone: 'Asia/Dhaka' },
+        knowledge: options?.params?.cursor === '98' ? [row] : [],
+      }[path];
+      return Promise.resolve({ data: { data, meta: { next_cursor: null } } });
+    });
+    const wrapper = shallowMount(Setup, {
+      global: { stubs: { RouterLink: true } },
+    });
+    try {
+      await flushPromises();
+      expect(getWorkspace).toHaveBeenCalledWith(1, 'knowledge', {
+        params: { cursor: '98' },
+      });
+      expect(wrapper.get('#knowledge-editor input').element.value).toBe(
+        'Returns'
+      );
     } finally {
       wrapper.unmount();
       getWorkspace.mockReset();

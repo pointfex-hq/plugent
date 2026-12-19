@@ -1,0 +1,100 @@
+import { flushPromises, RouterLinkStub, shallowMount } from '@vue/test-utils';
+import { ref } from 'vue';
+import AnswerPreview from './AnswerPreview.vue';
+import { getWorkspace } from './workspaceApi';
+
+const state = vi.hoisted(() => ({ accountId: null, isAdmin: null }));
+vi.mock('dashboard/composables/useAccount', () => ({
+  useAccount: () => ({
+    accountId: state.accountId,
+    accountScopedRoute: (name, params) => ({ name, params }),
+  }),
+}));
+vi.mock('dashboard/composables/useAdmin', () => ({
+  useAdmin: () => ({ isAdmin: state.isAdmin }),
+}));
+vi.mock('./workspaceApi', () => ({ getWorkspace: vi.fn() }));
+
+const snapshot = (items = []) => ({
+  data: {
+    data: {
+      published: {
+        items,
+        knowledge: [{ id: 5, title: 'Hours', body: 'Open until 18:00.' }],
+      },
+      owner: {
+        hidden_item_count: 1,
+        unpublished_knowledge_count: 1,
+        unavailable_knowledge_count: 0,
+        gaps: [],
+        delivery_fee_gaps: [],
+      },
+      meta: { next_item_cursor: null, next_knowledge_cursor: null },
+    },
+  },
+});
+
+let wrapper;
+beforeEach(() => {
+  state.accountId = ref(1);
+  state.isAdmin = ref(true);
+});
+afterEach(() => wrapper?.unmount());
+
+it('shows published facts and owner gaps without fetching on lost owner access', async () => {
+  getWorkspace.mockResolvedValueOnce(
+    snapshot([
+      {
+        id: 3,
+        name: 'Lamp',
+        price_bdt: '990.00',
+        stock_state: 'in_stock',
+        fields: [],
+        missing: [],
+      },
+    ])
+  );
+  wrapper = shallowMount(AnswerPreview, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+  await flushPromises();
+  expect(wrapper.text()).toContain('Lamp');
+  expect(wrapper.text()).toContain('990.00');
+  expect(wrapper.text()).toContain('Open until 18:00.');
+  expect(wrapper.text()).toContain('1 hidden items');
+  expect(getWorkspace).toHaveBeenCalledWith(1, 'answer_preview', {
+    params: {},
+  });
+
+  await wrapper.get('select').setValue('bn');
+  expect(wrapper.text()).toContain('Plugent কী উত্তর দিতে পারে?');
+
+  state.isAdmin.value = false;
+  await flushPromises();
+  expect(wrapper.find('main').exists()).toBe(false);
+  expect(getWorkspace).toHaveBeenCalledTimes(1);
+});
+
+it('ignores a previous shop response after account switch', async () => {
+  let finishOld;
+  getWorkspace.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finishOld = resolve;
+      })
+  );
+  getWorkspace.mockResolvedValueOnce(snapshot([]));
+  wrapper = shallowMount(AnswerPreview, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+  state.accountId.value = 2;
+  await flushPromises();
+  finishOld(
+    snapshot([
+      { id: 7, name: 'Old private shop fact', fields: [], missing: [] },
+    ])
+  );
+  await flushPromises();
+  expect(wrapper.text()).not.toContain('Old private shop fact');
+  expect(getWorkspace).toHaveBeenCalledTimes(2);
+});

@@ -20,7 +20,7 @@ import {
 } from './workspaceApi';
 
 const { t } = usePlugentLocale();
-const { accountId, accountScopedRoute } = useAccount();
+const { accountId, accountScopedRoute, route } = useAccount();
 const profile = ref(null);
 const settings = ref(null);
 const shopFields = ref([]);
@@ -77,6 +77,15 @@ function showError(error) {
     error.response?.data?.error?.message || t('PLUGENT_SETUP.requestFailed');
 }
 
+function editEntry(item) {
+  entry.value = {
+    ...item,
+    aliases: (item.aliases || []).join(', '),
+    starts_at: shopTime(item.starts_at, savedZone.value),
+    expires_at: shopTime(item.expires_at, savedZone.value),
+  };
+}
+
 async function load() {
   const shop = accountId.value;
   generation += 1;
@@ -107,6 +116,20 @@ async function load() {
     savedZone.value = settings.value.shop_timezone || 'Asia/Dhaka';
     entries.value = knowledge.data.data;
     nextKnowledgeCursor.value = knowledge.data.meta.next_cursor;
+    const knowledgeId = Number(route?.query?.knowledge_id);
+    if (Number.isSafeInteger(knowledgeId) && knowledgeId > 0) {
+      profile.value.step = 3;
+      let target = entries.value.find(item => item.id === knowledgeId);
+      if (!target) {
+        const { data } = await getWorkspace(shop, 'knowledge', {
+          params: { cursor: String(knowledgeId - 1) },
+        });
+        if (request !== generation) return;
+        target = data.data.find(item => item.id === knowledgeId);
+        if (target) entries.value = [...entries.value, target];
+      }
+      if (target) editEntry(target);
+    }
   } catch (error) {
     if (request === generation) showError(error);
   } finally {
@@ -200,15 +223,6 @@ const saveEntry = () =>
   persistEntry(entry.value, () => {
     entry.value = emptyEntry();
   });
-const editEntry = item => {
-  entry.value = {
-    ...item,
-    aliases: (item.aliases || []).join(', '),
-    starts_at: shopTime(item.starts_at, savedZone.value),
-    expires_at: shopTime(item.expires_at, savedZone.value),
-  };
-};
-
 const loadMore = () =>
   save(async (shop, isCurrent) => {
     const { data } = await getWorkspace(shop, 'knowledge', {
@@ -501,6 +515,7 @@ onBeforeUnmount(() => {
             @publish="persistEntry"
           />
           <form
+            id="knowledge-editor"
             class="grid gap-4"
             @submit.prevent="saveEntry"
             @input="

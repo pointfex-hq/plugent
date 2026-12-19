@@ -1,5 +1,6 @@
 import settings from './settings/settings.routes';
 import {
+  answerPreviewRoute,
   catalogueDetailsRoute,
   catalogueImportRoute,
   catalogueRoute,
@@ -39,6 +40,7 @@ export default {
         catalogueImportRoute,
         catalogueDetailsRoute,
         setupRoute,
+        answerPreviewRoute,
         testChatRoute,
         ...captainRoutes,
         ...copilotRoutes,
