@@ -31,7 +31,7 @@ class Plugent::Assistant::AgentRuntime
       expected_generation: options[:expected_generation], session_lock_key: options[:session_lock_key],
       dispatch_guard: options[:dispatch_guard]
     )
-    checked = revalidate_evidence(context, result)
+    checked = revalidate_evidence(context, bind_publication_version(context, result))
     proposal = build_proposal(snapshot, message, checked, policy_revision)
     proposal = Plugent::Assistant::ConversationMemory.handoff_proposal(snapshot, policy_revision) if !persist && checked[:outcome] == 'would_handoff'
     commit_proposal(context, session_key, proposal) if persist && proposal
@@ -39,6 +39,17 @@ class Plugent::Assistant::AgentRuntime
   end
 
   private
+
+  def bind_publication_version(context, result)
+    return result unless result[:outcome] == 'answer' && (Array(result[:sources]).any? || Array(result[:evidence_dependencies]).any?)
+
+    version = context.with_read_access do |account|
+      Plugent::PublicationVersion.find_by(account_id: account.id)&.version || 0
+    end
+    dependencies = Array(result[:evidence_dependencies])
+    dependencies << { kind: 'publication_version', version: version }
+    result.merge(evidence_dependencies: dependencies)
+  end
 
   def revalidate_evidence(context, result)
     has_evidence = Array(result[:sources]).any? || Array(result[:evidence_dependencies]).any?

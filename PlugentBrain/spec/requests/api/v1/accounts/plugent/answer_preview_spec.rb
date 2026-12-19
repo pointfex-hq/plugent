@@ -10,10 +10,25 @@ RSpec.describe 'Plugent answer preview', type: :request do
   let!(:owner) { create(:user, account: shop, role: :administrator) }
   let!(:other_owner) { create(:user, account: other_shop, role: :administrator) }
   let!(:staff) { create(:user, account: shop, role: :agent) }
+  let(:runtime_role) { "plugent_answer_preview_#{Process.pid}" }
+
+  before do
+    connection = Account.connection
+    connection.execute("CREATE ROLE #{runtime_role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+    connection.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO #{runtime_role}")
+    connection.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO #{runtime_role}")
+    File.foreach(Rails.root.join('../ops/local/phase1-runtime.sql')) do |line|
+      connection.execute(line.gsub('gate1_runtime', runtime_role)) if line.start_with?('GRANT ')
+    end
+  end
 
   after do
-    [Plugent::KnowledgeGap, Plugent::KnowledgeEntry, Plugent::CatalogueVariant, Plugent::ItemFieldValue, Plugent::CatalogueItem,
-     Plugent::BusinessSetting].each { |model| model.where(account_id: [shop.id, other_shop.id]).delete_all }
+    Account.connection.execute("DROP OWNED BY #{runtime_role}")
+    Account.connection.execute("DROP ROLE #{runtime_role}")
+    [Plugent::KnowledgeGap, Plugent::KnowledgeEntry, Plugent::CatalogueVariant, Plugent::ItemFieldValue,
+     Plugent::CatalogueItem, Plugent::BusinessSetting, Plugent::PublicationVersion].each do |model|
+      model.where(account_id: [shop.id, other_shop.id]).delete_all
+    end
     AccountUser.where(account_id: [shop.id, other_shop.id]).delete_all
     [owner, other_owner, staff, shop, other_shop].each(&:destroy!)
   end
@@ -23,8 +38,19 @@ RSpec.describe 'Plugent answer preview', type: :request do
   end
 
   def get_preview(account = shop, actor = owner, params = {})
-    get path(account), params: params, headers: actor.create_new_auth_token
+    as_runtime do
+      get path(account), params: params, headers: actor.create_new_auth_token
+    end
     response.parsed_body['data']
+  end
+
+  def as_runtime
+    Account.connection_pool.with_connection do |connection|
+      connection.execute("SET ROLE #{runtime_role}")
+      yield
+    ensure
+      connection.execute('RESET ROLE')
+    end
   end
 
   # One sequence checks publication, privacy withdrawal and tenant authorization together.
@@ -83,5 +109,27 @@ RSpec.describe 'Plugent answer preview', type: :request do
     expect(get_preview.dig('owner', 'delivery_fee_gaps')).to eq(['outside_dhaka'])
     setting.update!(fulfillment_method: 'pickup')
     expect(get_preview.dig('owner', 'delivery_fee_gaps')).to be_empty
+  end
+
+  it 'bumps the tenant version for restricted runtime writes and exposes only its own version' do
+    headers = owner.create_new_auth_token
+    as_runtime do
+      post "/api/v1/accounts/#{shop.id}/plugent/catalogue",
+           params: { kind: 'product', name: 'Hidden test item', price_mode: 'quote', status: 'hidden' },
+           headers: headers, as: :json
+    end
+    expect(response).to have_http_status(:created)
+    first_version = get_preview.fetch('publication_version')
+    expect(first_version).to be > 0
+
+    as_runtime do
+      patch "/api/v1/accounts/#{shop.id}/plugent/settings",
+            params: { revision: 0, tone: 'friendly' }, headers: headers, as: :json
+    end
+    expect(response).to have_http_status(:ok)
+    expect(get_preview.fetch('publication_version')).to be > first_version
+
+    other_version = get_preview(other_shop, other_owner).fetch('publication_version')
+    expect(other_version).to eq(0)
   end
 end

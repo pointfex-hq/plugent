@@ -2,9 +2,10 @@
 
 # PostgreSQL policy DDL shared by versioned migrations and fresh schema loads.
 module PlugentOwnerTablesV1
-  OWNER_TABLES = %w[setup_profiles business_settings knowledge_entries knowledge_gaps variant_identities shop_fields item_field_values].freeze
+  OWNER_TABLES = %w[setup_profiles business_settings knowledge_entries knowledge_gaps variant_identities shop_fields item_field_values
+                    publication_versions].freeze
 
-  def self.secure(connection, table, actor_column: nil)
+  def self.secure(connection, table, actor_column: nil, on_delete: nil)
     valid = actor_column.nil? && OWNER_TABLES.include?(table)
     raise ArgumentError unless valid || (table == 'import_previews' && actor_column == 'initiator_id')
 
@@ -23,7 +24,7 @@ module PlugentOwnerTablesV1
       )
     SQL
 
-    connection.add_foreign_key(qualified, 'public.accounts')
+    connection.add_foreign_key(qualified, 'public.accounts', on_delete: on_delete)
     connection.execute("ALTER TABLE #{qualified} ENABLE ROW LEVEL SECURITY")
     connection.execute("ALTER TABLE #{qualified} FORCE ROW LEVEL SECURITY")
     connection.execute("CREATE POLICY owner_access ON #{qualified} USING (#{condition}) WITH CHECK (#{condition})")

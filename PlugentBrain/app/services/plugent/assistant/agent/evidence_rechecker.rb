@@ -22,9 +22,8 @@ class Plugent::Assistant::Agent::EvidenceRechecker
   end
 
   def normalize_dependencies(dependencies, records)
-    return legacy_fee_dependencies(records) if dependencies.nil?
-
-    Array(dependencies).filter_map { |dep| dep.stringify_keys if dep.is_a?(Hash) }
+    supplied = Array(dependencies).filter_map { |dep| dep.stringify_keys if dep.is_a?(Hash) }
+    supplied + legacy_fee_dependencies(records).reject { |dependency| supplied.include?(dependency) }
   end
 
   def legacy_fee_dependencies(records)
@@ -39,9 +38,16 @@ class Plugent::Assistant::Agent::EvidenceRechecker
   end
 
   def valid_dependency?(account_id, dep)
-    return false unless dep['kind'] == 'delivery_policy_absent'
+    case dep['kind']
+    when 'delivery_policy_absent'
+      Plugent::Assistant::DeliveryPolicyEligibility.unconditional_fee_allowed?(account_id: account_id, item_ids: dep['item_ids'])
+    when 'publication_version'
+      return false unless dep['version'].is_a?(Integer) && dep['version'] >= 0
 
-    Plugent::Assistant::DeliveryPolicyEligibility.unconditional_fee_allowed?(account_id: account_id, item_ids: dep['item_ids'])
+      (Plugent::PublicationVersion.find_by(account_id: account_id)&.version || 0) == dep['version']
+    else
+      false
+    end
   end
 
   def normalize_sources(sources)

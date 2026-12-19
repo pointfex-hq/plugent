@@ -10,7 +10,7 @@ Use `dev-next` for integration and `main` for reviewed releases. The earlier `de
 
 B09 is the next engine task. Option C is a comparison. One candidate writes the full answer, the other uses server-protected statements for consequential facts. Compare both with the same approved evidence, prices, read tools, memory, budgets and language cases. Preserve the existing preview as the control. Server configuration selects the candidate per isolated run. No winner has been chosen.
 
-**B09 progress (2026-12-19):** The Owner can inspect a read-only, live published answer preview with product and knowledge pages, missing values, private counts and edit links. The next schema-owned work is separate draft revisions, a restricted publisher connection, revision-checked commits and a tenant publication version across every writer. Then bind assistant tools and stale-turn invalidation to that version. This page alone does not complete the B09 gate.
+**B09 progress (2026-12-19):** The Owner can inspect a read-only, live published answer preview with product and knowledge pages, missing values, private counts and edit links. A schema-owned tenant publication version now advances on writes to catalogue items, variants, knowledge, settings, fields and stored field identities. Agent answers carry the version and are rechecked before display. Next: preserve existing published values as separate drafts, publish only after revision and dependency checks, move publication privileges to a restricted identity, and close the race between final evidence checks and durable turn commit. This does not complete the B09 gate.
 
 | Work | Engineering result | Visible check |
 |---|---|---|

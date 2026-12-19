@@ -17,6 +17,7 @@ class Plugent::PublishedShopData
         knowledge: entries.map { |entry| public_knowledge(entry) }
       },
       owner: owner_summary,
+      publication_version: Plugent::PublicationVersion.find_by(account_id: @account_id)&.version || 0,
       meta: { next_item_cursor: next_item, next_knowledge_cursor: next_knowledge }
     }
   end

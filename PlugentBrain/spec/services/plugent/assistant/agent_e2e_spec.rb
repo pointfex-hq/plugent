@@ -465,6 +465,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       )
     end
     rechecker = Plugent::Assistant::Agent::EvidenceRechecker.new
+    version = Plugent::PublicationVersion.find_by(account_id: shop_a.id)&.version || 0
 
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
@@ -479,6 +480,13 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
         .to be(false)
       expect(rechecker.valid?(context: context_a, sources: [{ kind: 'faq', id: foreign_faq.id, revision: foreign_faq.revision }]))
         .to be(false)
+
+      dependency = [{ kind: 'publication_version', version: version }]
+      expect(rechecker.valid?(context: context_a, sources: [], dependencies: dependency)).to be(true)
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        general.update!(body: 'Updated repair policy.')
+      end
+      expect(rechecker.valid?(context: context_a, sources: [], dependencies: dependency)).to be(false)
     end
   end
 

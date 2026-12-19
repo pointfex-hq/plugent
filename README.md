@@ -39,7 +39,7 @@ Open [Plugent](http://localhost:3310) and [Mailpit](http://localhost:3812). Use 
 
 In Setup, save the business settings and enable the assistant for Test Chat. Create a visible fixed-price item AB-1 at 950 BDT with no variants. Ask “AB-1 price?” in Test Chat. Verify the displayed source, change the price and repeat. The offline path covers a limited set of questions. Record the actual reply and any unavailable state. A healthy server alone does not prove answer quality.
 
-The Owner sidebar also has **What can Plugent answer?** at `/app/accounts/:accountId/plugent/answer-preview`. Refresh it to see currently visible products, currently eligible answers, unavailable values and links back to the editors. It reads live published data; it does not stage edits or publish a draft. Complete revision-checked draft publication and the separate publisher role before treating B09 as done.
+The Owner sidebar also has **What can Plugent answer?** at `/app/accounts/:accountId/plugent/answer-preview`. Refresh it to see currently visible products, currently eligible answers, unavailable values and links back to the editors. It reads live published data; it does not stage edits or publish a draft. Seller-data writes advance a tenant publication version and assistant answers are rechecked against it before display. Complete staged drafts, revision-checked publication and the separate publisher role before treating B09 as done.
 
 ## Repeat runs
 
