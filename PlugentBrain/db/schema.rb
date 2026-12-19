@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_19_130000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_20_120000) do
   create_schema "plugent"
 
   # These extensions should be enabled to support this database
@@ -1959,6 +1959,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_19_130000) do
   PlugentOwnerCatalogueV1.install(connection)
   require_relative 'plugent/publication_version_schema_v1'
   PlugentPublicationVersionSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/publication_boundary_v1'
+  PlugentPublicationBoundaryV1.install(connection)
   create_trigger("accounts_after_insert_row_tr", :generated => true, :compatibility => 1).
       on("accounts").
       after(:insert).

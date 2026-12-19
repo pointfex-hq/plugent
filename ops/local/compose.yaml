@@ -42,10 +42,12 @@ services:
     environment:
       POSTGRES_DB: plugent_gate1
       POSTGRES_USER: gate1_migrator
+      GATE1_PUBLISHER_PASSWORD: ${GATE1_PUBLISHER_PASSWORD:?missing publisher credential}
       POSTGRES_PASSWORD: ${GATE1_MIGRATOR_PASSWORD:?generate a sandbox password}
       GATE1_RUNTIME_PASSWORD: ${GATE1_RUNTIME_PASSWORD:?generate a sandbox password}
     volumes:
       - postgres:/var/lib/postgresql/data
+      - ./publisher.sql:/gate1/publisher.sql:ro
       - ./phase1-runtime.sql:/gate1/phase1-runtime.sql:ro
       - ./restricted-runtime.sql:/gate1/restricted-runtime.sql:ro
     healthcheck:
@@ -53,6 +55,18 @@ services:
       interval: 3s
       timeout: 2s
       retries: 25
+
+  publisher:
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    environment:
+      PGUSER: gate1_publisher
+      PGPASSWORD: ${GATE1_PUBLISHER_PASSWORD:?missing publisher credential}
+      PGDATABASE: plugent_gate1
+      PGHOST: postgres
+    entrypoint: ["sh", "-ec", "exec psql -X -q -v ON_ERROR_STOP=1 -f /watch.sql >/dev/null"]
+    volumes:
+      - ./watch.sql:/watch.sql:ro
+    restart: on-failure
 
   redis:
     image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe

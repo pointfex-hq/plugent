@@ -23,5 +23,7 @@ SELECT format('GRANT EXECUTE ON FUNCTION plugent.trim_expired_imports() TO %I', 
 SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.knowledge_gaps TO %I', :'runtime_role') \gexec
 SELECT format('GRANT USAGE ON SEQUENCE plugent.knowledge_gaps_id_seq TO %I', :'runtime_role') \gexec
 SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.item_field_values, plugent.variant_identities, plugent.shop_fields TO %I', :'runtime_role') \gexec
-SELECT format('GRANT SELECT, INSERT, UPDATE ON plugent.publication_versions TO %I', :'runtime_role') \gexec
+SELECT format('REVOKE INSERT, UPDATE ON plugent.publication_versions FROM %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT ON plugent.publication_versions, plugent.live_catalogue_items, plugent.live_catalogue_variants, plugent.live_business_settings, plugent.live_shop_fields, plugent.live_knowledge_entries TO %I', :'runtime_role') \gexec
+SELECT format('GRANT INSERT (account_id, actor_id, expected) ON plugent.publication_requests TO %I', :'runtime_role') \gexec
 SELECT format('GRANT USAGE ON SEQUENCE plugent.item_field_values_id_seq, plugent.variant_identities_id_seq, plugent.shop_fields_id_seq TO %I', :'runtime_role') \gexec

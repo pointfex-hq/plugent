@@ -31,8 +31,7 @@ module ActiveRecord
             ['plugent.catalogue_images', 'catalogue_details_schema_v1', 'PlugentCatalogueDetailsSchemaV1'],
             ['plugent.llm_attempt_ledgers', 'llm_spend_schema_v1', 'PlugentLlmSpendSchemaV1'],
             ['plugent.llm_runtime_controls', 'llm_controls_schema_v1', 'PlugentLlmControlsSchemaV1'],
-            ['plugent.knowledge_gaps', 'knowledge_gaps_schema_v1', 'PlugentKnowledgeGapsSchemaV1'],
-            ['plugent.publication_versions', 'publication_version_schema_v1', 'PlugentPublicationVersionSchemaV1']
+            ['plugent.knowledge_gaps', 'knowledge_gaps_schema_v1', 'PlugentKnowledgeGapsSchemaV1']
           ].each do |table, file, constant|
             emit_plugent_helper(stream, file, constant, force: true) if @connection.data_source_exists?(table)
           end
@@ -73,6 +72,10 @@ module ActiveRecord
           return unless plugent_policy_exists?('catalogue_items', 'owner_catalogue_read')
 
           emit_plugent_helper(stream, 'owner_catalogue_v1', 'PlugentOwnerCatalogueV1')
+          if @connection.data_source_exists?('plugent.publication_versions')
+            emit_plugent_helper(stream, 'publication_version_schema_v1', 'PlugentPublicationVersionSchemaV1', force: true)
+          end
+          emit_plugent_helper(stream, 'publication_boundary_v1', 'PlugentPublicationBoundaryV1') if @connection.data_source_exists?('plugent.publication_requests')
         end
 
         def emit_plugent_helper(stream, file, constant, force: false)

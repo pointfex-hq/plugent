@@ -17,7 +17,9 @@ GRANT EXECUTE ON FUNCTION plugent.trim_expired_imports() TO gate1_runtime;
 GRANT SELECT, INSERT, UPDATE ON plugent.knowledge_gaps TO gate1_runtime;
 GRANT USAGE ON SEQUENCE plugent.knowledge_gaps_id_seq TO gate1_runtime;
 GRANT SELECT, INSERT, UPDATE ON plugent.item_field_values, plugent.variant_identities, plugent.shop_fields TO gate1_runtime;
-GRANT SELECT, INSERT, UPDATE ON plugent.publication_versions TO gate1_runtime;
+REVOKE INSERT, UPDATE ON plugent.publication_versions FROM gate1_runtime;
+GRANT SELECT ON plugent.publication_versions, plugent.live_catalogue_items, plugent.live_catalogue_variants, plugent.live_business_settings, plugent.live_shop_fields, plugent.live_knowledge_entries TO gate1_runtime;
+GRANT INSERT (account_id, actor_id, expected) ON plugent.publication_requests TO gate1_runtime;
 GRANT USAGE ON SEQUENCE plugent.item_field_values_id_seq, plugent.variant_identities_id_seq, plugent.shop_fields_id_seq TO gate1_runtime;
 \else
 \echo This script is for the isolated Phase 1 database.

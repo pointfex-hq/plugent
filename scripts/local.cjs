@@ -35,6 +35,8 @@ async function local() {
     console.log('Private settings directory',state);
   }
   for(const key of Object.keys(settings))if(/^GATE1_(WEB_PORT|MAIL_PORT|SECRET_KEY_BASE|RUNTIME_PASSWORD|MIGRATOR_PASSWORD|REDIS_PASSWORD)$/.test(key))env[key]=String(settings[key]);
+  // Domain-separated per installation. Only postgres and the dedicated client receive this login.
+  env.GATE1_PUBLISHER_PASSWORD=crypto.createHmac('sha256',env.GATE1_MIGRATOR_PASSWORD).update('publisher/v1').digest('hex');
   env.PLUGENT_IMAGE=testing?'plugent-test:'+id:'plugent-local:'+id;
   const flags=['compose','-p',project,'-f','ops/local/compose.yaml'];
   const compose=(...args)=>run('docker',[...flags,...args]);
@@ -44,7 +46,7 @@ async function local() {
   const health=async()=>{
     compose('ps');
     const ids=run('docker',[...flags,'ps','--status','running','--services'],true).trim().split(/\s+/);
-    for(const service of ['rails','sidekiq','redis','postgres','mailpit','loopback'])if(!ids.includes(service))throw Error('Not running: '+service);
+    for(const service of ['rails','sidekiq','publisher','redis','postgres','mailpit','loopback'])if(!ids.includes(service))throw Error('Not running: '+service);
     for(let i=0;i<60;i++){
       try{
         const result=await fetch(url+'/health',{redirect:'manual',signal:AbortSignal.timeout(2500)});
@@ -60,7 +62,7 @@ async function local() {
   if(mode==='check')return health();
   if (mode === 'resume') {
     // Start only the existing services. The setup profile runs migrations on a full start.
-    compose('start', 'postgres', 'redis', 'mailpit', 'rails', 'sidekiq', 'loopback');
+    compose('start', 'postgres', 'redis', 'mailpit', 'rails', 'sidekiq', 'publisher', 'loopback');
     return health();
   }
   // Read this checkout explicitly, even if it was moved from a nested directory.
@@ -124,10 +126,10 @@ async function local() {
     return;
   }
   compose('up','-d','--wait','postgres','redis','mailpit');
-  compose('stop','rails','sidekiq','loopback');
+  compose('stop','rails','sidekiq','publisher','loopback');
   compose('run','--no-deps','--rm','migrate');
-  for(const sql of ['restricted-runtime','phase1-runtime'])compose('exec','-T','postgres','psql','-X','-v','ON_ERROR_STOP=1','-U','gate1_migrator','-d','plugent_gate1','-f','/gate1/'+sql+'.sql');
-  compose('up','-d','--pull','never','rails','sidekiq','loopback');
+  for(const sql of ['restricted-runtime','phase1-runtime','publisher'])compose('exec','-T','postgres','psql','-X','-v','ON_ERROR_STOP=1','-U','gate1_migrator','-d','plugent_gate1','-f','/gate1/'+sql+'.sql');
+  compose('up','-d','--pull','never','rails','sidekiq','publisher','loopback');
   await health();
 }
 
