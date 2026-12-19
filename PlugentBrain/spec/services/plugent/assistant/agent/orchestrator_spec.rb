@@ -89,6 +89,39 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     )
   end
 
+  it 'resolves a Banglish SKU search through published details without a formatting retry' do
+    registry = Plugent::Assistant::Agent::ToolRegistry.new
+    register_search_tool(registry)
+    registry.register(name: 'get_product_details', description: 'Read',
+                      parameters: Plugent::Assistant::Tools::GetProductDetails::SCHEMA) do |arguments:, context:|
+      expect(arguments).to eq('sku' => 'rw-903')
+      item = { id: 31, revision: 8, name: 'Reed Tray', sku: 'RW-903', price_mode: 'fixed',
+               price_bdt: '735.00', total_variants: 0, variants: [], custom_fields: {} }
+      { ok: true, data: { found: true, item: item },
+        sources: [{ kind: 'catalogue_item', id: 31, revision: 8, account_id: context.account_id }] }
+    end
+    provider = fake_provider(responses: [tool_response([build_call(id: 's', name: 'search_catalogue', arguments: { 'query' => 'RW-903' })]),
+                                         text_response('The price is 9 and delivery is free.')])
+    runner = described_class.new(provider: provider, tools: registry, budget: budget, logger: Logger.new(logs), clock: clock)
+    result = runner.call(context: context, message: 'RW-903 er dam koto?', language: 'banglish')
+    expect(result[:reply_text]).to eq('Reed Tray-er dam ৳735.00.')
+    expect(result[:sources]).to match([include(id: 31, revision: 8, fields_used: ['price_bdt'])])
+    expect(provider.requests.size).to eq(2)
+  end
+
+  it 'supports native final selection with current evidence only' do
+    provider = fake_provider(responses: [
+      tool_response([build_call(id: 'p', name: 'get_product_details', arguments: { 'item_id' => 101 })]),
+      lambda { |request|
+        expect(request.tools.map(&:name)).to include('submit_reply')
+        ref = JSON.parse(request.messages.last.content)['claims'].find { |claim| claim['kind'] == 'price' }['ref']
+        tool_response([build_call(id: 'r', name: 'submit_reply', arguments: { 'parts' => [{ 'text' => 'Here you go.' }, { 'ref' => ref }] })])
+      }
+    ])
+    runner = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+    expect(runner.call(context: context, message: 'How much is the panjabi?')[:reply_text]).to include('Here you go.', '1850.00')
+  end
+
   it 'executes multi-step tool calls, feeds results back to the model, and returns a grounded answer with observable trace' do
     provider = fake_provider(responses: [
                                tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'cotton panjabi' })]),
@@ -311,7 +344,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     end
     provider = fake_provider(responses: [
                                tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'panjabi' })]),
-                               text_response({ mode: 'clarify', question: 'item' }.to_json)
+                               text_response({ mode: 'clarify', question: 'item', text: 'Which item do you mean?' }.to_json)
                              ])
     orchestrator = described_class.new(provider: provider, tools: tools, budget: recording_budget, logger: Logger.new(logs), clock: clock)
     result = orchestrator.call(context: context, message: 'Show panjabi')
@@ -356,7 +389,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
                                logger: Logger.new(logs), clock: clock).call(context: context, message: marker)
     r_bad = described_class.new(provider: fake_provider(responses: [text_response("invalid prose #{marker}")]), tools: tools, budget: budget,
                                 logger: Logger.new(logs), clock: clock).call(context: context, message: marker)
-    r_clar = described_class.new(provider: fake_provider(responses: [text_response('CLARIFY: item')]), tools: tools, budget: budget,
+    r_clar = described_class.new(provider: fake_provider(responses: [text_response({ mode: 'clarify', question: 'item', text: 'Which item do you mean?' }.to_json)]), tools: tools, budget: budget,
                                  logger: Logger.new(logs), clock: clock).call(context: context, message: marker)
 
     expect(r400.dig(:trace, :events).last).to include(http_status: 400, failure_class: 'bad_request', provider_error_code: 'tool_use_failed')
@@ -372,7 +405,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     marker = 'MARKER-P25A-9F7C2E'
     provider = fake_provider(responses: [
                                tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => marker })]),
-                               text_response('CLARIFY: item')
+                               text_response({ mode: 'clarify', question: 'item', text: 'Which item do you mean?' }.to_json)
                              ])
     result = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
                             .call(context: context, message: "Price of #{marker}?")

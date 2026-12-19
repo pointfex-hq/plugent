@@ -23,13 +23,14 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     let(:message) { 'XL 2 ta Sylhet e total?' }
 
     it 'asks for the missing product instead of repeating a known locality' do
-      expect(render_raw('CLARIFY: location', tools: 0)).to include(reason_code: 'clarify_item')
+      expect(render({ mode: 'clarify', question: 'location', text: 'Which area?' }, tools: 0)).to be_nil
+      expect(render({ mode: 'clarify', question: 'item', text: 'Which item?' }, tools: 0)).to include(reason_code: 'clarify_item')
     end
 
     it 'does not turn a missing or ambiguous locality into a product question' do
       ['XL 2 ta total?', 'XL 2 ta Savar e total?', 'Delivery fee to Sylhet?', 'XL 2 ta Sylhet or Banani?'].each do |input|
         allow(self).to receive(:message).and_return(input)
-        expect(render_raw('CLARIFY: location', turn: new_turn, tools: 0)).to include(reason_code: 'clarify_location')
+        expect(render({ mode: 'clarify', question: 'location', text: 'Which area?' }, turn: new_turn, tools: 0)).to include(reason_code: 'clarify_location')
       end
     end
   end
@@ -56,6 +57,32 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     end
   end
 
+  it 'uses the selected item and a shop-defined field for a follow-up without trusting model prose' do
+    state = { 'selected_item' => { 'id' => item[:id] } }
+    key = "f_#{'a' * 32}"
+    record = item.merge(total_variants: 0, variants: [], field_labels: { key => 'Surface Finish' }, custom_fields: { key => 'Matte' })
+    reader = Plugent::Assistant::Agent::EvidenceRecovery.new('Eta ki finish?', state)
+    ref = reader.clarification_ref do |calls, messages|
+      expect(calls.first.arguments).to eq('item_id' => 9)
+      data = plan.evidence.attach('get_product_details', details.merge(data: { found: true, item: record }), account_id: 17, byte_limit: 4096)
+      messages << Plugent::Assistant::ProviderContract.tool_message(tool_call_id: 'local', name: 'get_product_details', content: data.to_json)
+      nil
+    end
+    expect(render_raw({ refs: [ref] }.to_json)[:reply_text]).to include('Surface Finish', 'Matte')
+    expect(render_raw({ refs: [ref], text: 'Free delivery' }.to_json)).to be_nil
+    expect(render_raw([ref].to_json, turn: new_turn)).to be_nil
+  end
+
+  it 'keeps model phrasing with a verified fact and rejects unsupported additions' do
+    price = attach.find { |entry| entry['kind'] == 'price' && !entry['item_id'] }
+    parts = [{ ref: price['ref'] }, { text: 'Would you like another option?' }]
+    expect(render({ mode: 'grounded', parts: parts })[:reply_text]).to include('৳80.00', 'Would you like another option?')
+    ['We guarantee free delivery today.', 'Only 5 left.', 'The price is ৳10.'].each do |claim|
+      expect(render({ mode: 'grounded', parts: [parts.first, { text: claim }] })).to be_nil
+    end
+    expect(render({ mode: 'grounded', parts: parts }, turn: new_turn)).to be_nil
+  end
+
   context 'with provider formatting differences' do
     it 'accepts a wrapped verified reference but rejects extra claims or a fabricated reference' do
       ref = attach.first.fetch('ref')
@@ -74,7 +101,7 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
       contract = Plugent::Assistant::ProviderContract
       messages = [contract.system_message('rules'), contract.user_message(message)]
       answer = instance_double(contract::Response, content: "GROUNDED: #{ref}", finish_reason: 'stop', tool_calls?: false)
-      expect(engine).to receive(:execute_model_round).once.with(anything, 5, trace, context, selection_only: true).and_return(answer)
+      expect(engine).to receive(:execute_model_round).once.with(anything, 5, trace, context, final_only: true).and_return(answer)
       expect(engine.send(:repair_output, plan, messages, trace, context)).to include(outcome: 'answer')
       trace.rounds = limits.max_model_rounds
       expect(engine.send(:repair_output, plan, messages, trace, context)).to be_nil
@@ -276,7 +303,7 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(attach(details.merge(ok: false))).to be_empty
     expect(attach(details.merge(sources: [{ kind: 'catalogue_item', id: 9, revision: 3 }]))).to be_empty
     expect(attach(details, tool: 'search_catalogue')).to be_empty
-    expect(render({ mode: 'unavailable' })).to include(outcome: 'safe_fallback', sources: [])
+    expect(render({ mode: 'unavailable', text: 'I am not sure.' })).to include(outcome: 'safe_fallback', sources: [])
   end
 
   it 'keeps a complete published offer and its date together and revokes ambiguous policy evidence' do
@@ -305,7 +332,9 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     attach(payload.merge(data: { entries: [conflicting], coverage_complete: true },
                          sources: [conflicting.slice(:id, :revision).merge(kind: 'faq')]), tool: 'search_shop_knowledge')
     expect(render({ mode: 'grounded', claims: [claims.last] })).to be_nil
-    expect(render_raw('UNAVAILABLE')).to include(outcome: 'clarify', reason_code: 'clarify_policy', sources: [])
+    expect(render({ mode: 'unavailable', text: 'I am not sure.' })).to be_nil
+    clarification = render({ mode: 'clarify', question: 'policy', text: 'Which detail did you mean?' })
+    expect(clarification).to include(outcome: 'clarify', reason_code: 'clarify_policy', sources: [])
     expect(render({ mode: 'grounded', claims: [claims.first] })[:reply_text]).to include('Open Sunday')
   end
 
@@ -406,12 +435,12 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     rendered = render_raw("GROUNDED: #{material['ref']}, #{price['ref']}")
     expect(rendered).to include(outcome: 'answer', reply_text: "Loom shirt — 100% Cotton\nLoom shirt — ৳80.00")
     expect(rendered[:sources]).to match([include(kind: 'catalogue_item', id: 9, revision: 4, fields_used: %w[material price_bdt])])
-    expect(render_raw("GROUNDED:#{price['ref']}")[:reply_text]).to eq('Loom shirt — ৳80.00')
+    expect(render_raw("GROUNDED:#{price['ref']}")[:reply_text]).to eq('Loom shirt costs ৳80.00.')
     expect(render_raw("GROUNDED: #{price['ref']} free delivery today")).to be_nil
     expect(render_raw("GROUNDED: #{price['ref']}\nfree delivery today")).to be_nil
     expect(render_raw('GROUNDED: fabricated-ref')).to be_nil
-    expect(render_raw('CLARIFY: variant')).to include(outcome: 'clarify', reason_code: 'clarify_variant', sources: [])
-    expect(render_raw('UNAVAILABLE')).to include(outcome: 'safe_fallback', reason_code: 'evidence_unavailable', sources: [])
+    expect(render({ mode: 'clarify', question: 'variant', text: 'Which size?' })).to include(outcome: 'clarify', reason_code: 'clarify_variant', sources: [])
+    expect(render({ mode: 'unavailable', text: 'I am not sure.' })).to include(outcome: 'safe_fallback', reason_code: 'evidence_unavailable', sources: [])
   end
 
   context 'when rejecting seller claims inside ordinary Bengali or general replies' do
@@ -437,7 +466,7 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
                            effective_price_bdt: '1950.00', stock_state: 'in_stock' }
       colour_claims = attach.select { |entry| entry['kind'] == 'price' }
       expect(colour_claims.pluck('id')).to eq([11])
-      expect(render_raw("GROUNDED: #{colour_claims.first['ref']}")[:reply_text]).to eq('Loom shirt Black L size — ৳1950.00')
+      expect(render_raw("GROUNDED: #{colour_claims.first['ref']}")[:reply_text]).to eq('Loom shirt Black L size costs ৳1950.00.')
 
       us_plan = new_turn
       item[:variants] = [
@@ -478,7 +507,7 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
 
     it 'keeps seller context off the direct path and asks a bounded question' do
       expect(render({ mode: 'direct', text: 'Linen feels cool.' }, tools: 0)).to be_nil
-      expect(render({ mode: 'clarify', question: 'item' })).to include(reply_text: 'Which product do you mean?', sources: [])
+      expect(render({ mode: 'clarify', question: 'item', text: 'Which product do you mean?' })).to include(reply_text: 'Which product do you mean?', sources: [])
     end
   end
 

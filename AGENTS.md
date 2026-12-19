@@ -4,6 +4,7 @@ For engine changes consult the matching step in docs/true-agentic-upgrade-plan-b
 
 Read the relevant row of [the roadmap](docs/ROADMAP.md) and [system map](docs/SYSTEM.md). Start in the code and tests for that task. The [README](README.md) has startup commands. Consult the [transition log](docs/TRANSITION.md) only for migration work. Historical phases and review branches are not prerequisites.
 
+- Keep the buyer-facing wording model-led. Require current evidence references for seller claims and keep exact quote arithmetic in the quote tool.
 - Work in PlugentBrain. Follow requests from app/javascript/dashboard/routes/dashboard/plugent through app/controllers/api/v1/accounts/plugent to app/services/plugent. Preview jobs live in app/jobs/plugent. Use ops/local for the isolated stack and tools/agent for comparison harnesses.
 - Coordinate migration timestamps and policy changes with the schema owner. Pair db/migrate changes with versioned helpers under db/plugent. Exercise fresh schema load and upgrades on disposable data, then check restricted runtime grants and denied cross-shop reads. Keep the migrator identity out of web and worker processes.
 - Preserve tenant isolation, owner privileges, approved public evidence, exact quote arithmetic, and the accepted-turn boundary. A proposed, interrupted, stale or cancelled turn must never advance durable memory.

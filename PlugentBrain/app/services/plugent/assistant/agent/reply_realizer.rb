@@ -76,6 +76,35 @@ module Plugent::Assistant::Agent::ReplyRealizer
 
   def refusal?(question) = REFUSAL.match?(question)
 
+  # Only realize verified facts. Keep the original record label and value together.
+  def grounded(facts, language)
+    return facts.map(&:text).uniq.join("\n") unless facts.one?
+
+    fact = facts.first
+    label = fact.sources.last[:label]
+    return fact.text unless label && fact.text.start_with?("#{label} — ")
+
+    value = fact.text.delete_prefix("#{label} — ")
+    case fact.claim['kind']
+    when 'price'
+      format(WORDING.fetch(language, WORDING['bn']).first, label: label, price: value)
+    when 'availability'
+      return "#{label} #{value}।" if language == 'bn'
+      return "#{label} #{value}." if language == 'banglish'
+
+      "#{label} is #{value}."
+    when /\Af_[a-f0-9]{32}\z/
+      title, separator, data = value.partition(': ')
+      return fact.text if separator.empty?
+      return "#{label}-এর #{title} #{data}।" if language == 'bn'
+      return "#{label}-er #{title} #{data}." if language == 'banglish'
+
+      "The #{title} for #{label} is #{data}."
+    else
+      fact.text
+    end
+  end
+
   def delivery_summary(facts, language, tone:)
     return unless facts.one?
 

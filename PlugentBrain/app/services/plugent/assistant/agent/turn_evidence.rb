@@ -30,6 +30,8 @@ class Plugent::Assistant::Agent::TurnEvidence
   def observed_for(facts) = Plugent::Assistant::Agent::QuoteReply.merge_observed(observed_records, facts, @fact_observed)
   def evidence_dependencies_for(facts) = Plugent::Assistant::Agent::QuoteReply.merge_dependencies(facts, @fact_dependencies)
 
+  def selectable? = @facts.any?
+
   def budget_unclear? = @recommender.budget_unclear?
 
   def knowledge_unclear? = @policies.ambiguous?

@@ -5,6 +5,13 @@ class Plugent::Assistant::Agent::Orchestrator
   SafetyPolicy = Plugent::Assistant::Agent::SafetyPolicy
   TurnTrace = Plugent::Assistant::Agent::TurnTrace
 
+  SUBMIT = Contract::ToolDefinition.new(
+    'submit_reply', 'Finish using ordered parts. Each part has one current ref or one neutral text, never both.',
+    { type: 'object', properties: { parts: { type: 'array', items: { type: 'object',
+      properties: { ref: { type: 'string' }, text: { type: 'string' } }, additionalProperties: false } } },
+      required: ['parts'], additionalProperties: false }
+  )
+
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
                  tools: Plugent::Assistant::Agent::ToolRegistry.new,
                  limits: Plugent::Assistant::Agent::Limits.from_env,
@@ -59,10 +66,8 @@ class Plugent::Assistant::Agent::Orchestrator
       limits: @limits, context: turn[:context], message: turn[:message], history: history, session_state: turn[:session_state],
       system_instructions: options[:system_instructions], language: turn[:language], persona: options[:persona]
     )
-    persona = options[:persona]
     terminal = Plugent::Assistant::Agent::TerminalPlan.new(
-      context: turn[:context], messages: messages, language: turn[:language], limits: @limits, session_state: turn[:session_state],
-      tone: persona.respond_to?(:tone) ? persona.tone : 'friendly'
+      context: turn[:context], messages: messages, language: turn[:language], limits: @limits, session_state: turn[:session_state]
     )
     run_agent_loop(turn: turn, messages: messages, terminal: terminal)
   end
@@ -80,17 +85,18 @@ class Plugent::Assistant::Agent::Orchestrator
       remaining = trace.remaining_seconds
       return fallback_response('turn_timeout', language, trace, context) unless remaining.positive?
 
-      response = execute_model_round(messages, remaining, trace, context)
+      response = execute_model_round(messages, remaining, trace, context, selectable: terminal.evidence.selectable?)
+      if terminal.evidence.selectable? && response.tool_calls.one? && response.tool_calls.first.name == SUBMIT.name
+        call = response.tool_calls.first
+        completed = %w[tool_calls stop].include?(response.finish_reason)
+        selection = call.arguments if completed && !call.malformed? && call.arguments.is_a?(Hash) && call.arguments.keys == ['parts']
+        response = response.with(content: selection.to_json, finish_reason: 'stop', tool_calls: [])
+      end
       return finish_turn(terminal, response, turn, messages) unless response.tool_calls?
 
       messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
       halt_reason = dispatch_tool_calls(response.tool_calls, messages, context, trace, terminal.evidence)
       return fallback_response(halt_reason, language, trace, context) if halt_reason
-
-      answer = Plugent::Assistant::Agent::EvidenceRecovery.detail_reply(response, turn, messages) do |calls, local|
-        dispatch_tool_calls(calls, local, context, trace, terminal.evidence)
-      end
-      return finish_turn(terminal, answer, turn) if answer
     end
 
     fallback_response('budget_exhausted', language, trace, context)
@@ -107,26 +113,37 @@ class Plugent::Assistant::Agent::Orchestrator
     fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
   end
 
-  def finish_turn(terminal, response, turn, messages = nil)
+  def finish_turn(terminal, response, turn, messages)
     trace, language, context = turn.values_at(:trace, :language, :context)
-    response = Plugent::Assistant::Agent::EvidenceRecovery.apply(response, turn) do |calls, messages|
-      dispatch_tool_calls(calls, messages, context, trace, terminal.evidence)
-    end
     result = terminal.render(response, tool_calls: trace.tool_calls)
-    if trace.tool_calls.zero? && %w[clarify_item clarify_variant].include?(result&.dig(:reason_code))
-      reader = Plugent::Assistant::Agent::EvidenceRecovery.new(turn[:message], turn[:session_state])
-      ref = reader.clarification_ref do |calls, local|
-        dispatch_tool_calls(calls, local, context, trace, terminal.evidence)
-      end
-      result = terminal.render(response.with(content: "GROUNDED: #{ref}"), tool_calls: trace.tool_calls) if ref
-    end
-    unless result
-      record_rejection(terminal, trace)
-      result = repair_output(terminal, messages, trace, context) if messages && trace.tool_calls.positive?
+    if result.nil? || %w[clarify_item clarify_variant evidence_unavailable].include?(result[:reason_code])
+      record_rejection(terminal, trace) unless result
+      result = recover_selection(terminal, messages, turn, response) || result
+      result ||= repair_output(terminal, messages, trace, context)
     end
     return build_result(result.merge(observed: result[:observed] || terminal.evidence.observed_records), trace, context) if result
 
     fallback_response('invalid_output', language, trace, context)
+  end
+
+  # Only use the buyer's question and current reads, never rejected prose.
+  def recover_selection(terminal, messages, turn, response)
+    return unless response.finish_reason == 'stop'
+    return if %i[empty oversized].include?(terminal.rejection)
+
+    context, trace = turn.values_at(:context, :trace)
+    reader = Plugent::Assistant::Agent::EvidenceRecovery.new(turn[:message], turn[:session_state])
+    read = ->(calls, local) { dispatch_tool_calls(calls, local, context, trace, terminal.evidence) }
+    tools = messages.reverse.take_while { |message| message.role != 'user' }.select { |message| message.role == 'tool' }
+    refs = tools.filter_map { |message| reader.detail_ref(message) if message.name == 'get_product_details' }.uniq
+    if tools.one? && tools.first.name == 'search_catalogue'
+      refs = [reader.search_ref(tools.first, &read)].compact
+    elsif tools.empty? && !terminal.rejection
+      refs = [reader.clarification_ref(&read)].compact
+    end
+    return unless refs.one?
+
+    terminal.render(response.with(content: { refs: refs }.to_json), tool_calls: trace.tool_calls)
   end
 
   def record_rejection(terminal, trace)
@@ -134,16 +151,16 @@ class Plugent::Assistant::Agent::Orchestrator
                                round: trace.rounds, tool_calls: trace.tool_calls))
   end
 
-  # One final selection using only this turn's evidence. Never replay rejected prose.
+  # One bounded correction with the same reply contract and current evidence.
   def repair_output(terminal, messages, trace, context)
     return if trace.rounds >= @limits.max_model_rounds || !trace.remaining_seconds.positive?
-    return if terminal.rejection == :unfinished
+    return unless terminal.evidence.selectable?
+    return if %i[empty unfinished].include?(terminal.rejection)
 
-    feedback = "Final selection rejected (#{terminal.rejection}). Recheck the buyer's request and existing tool results. "\
-               'Return only GROUNDED: followed by exact comma-separated claims[].ref strings for supported facts, '\
-               'or the applicable SUMMARY, CLARIFY or UNAVAILABLE directive. No markdown or added prose.'
+    feedback = "Final reply rejected (#{terminal.rejection}). Use the JSON reply contract above. " \
+               'Check the buyer request and current evidence. Put seller facts in refs and keep prose neutral.'
     corrected = [Contract.system_message("#{messages.first.content}\n#{feedback}"), *messages.drop(1)]
-    retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context, selection_only: true)
+    retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context, final_only: true)
     return if retry_response.tool_calls?
 
     result = terminal.render(retry_response, tool_calls: trace.tool_calls)
@@ -151,12 +168,14 @@ class Plugent::Assistant::Agent::Orchestrator
     result
   end
 
-  def execute_model_round(messages, remaining, trace, context, selection_only: false)
+  def execute_model_round(messages, remaining, trace, context, final_only: false, selectable: false)
     trace.ensure_current_claim!
     trace.next_round!
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
-    request = Contract.request(messages: messages, tools: selection_only ? [] : @tools.definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
+    definitions = final_only ? [] : @tools.definitions
+    definitions = definitions + [SUBMIT] if selectable
+    request = Contract.request(messages: messages, tools: definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta

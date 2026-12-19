@@ -49,6 +49,8 @@ For large reviews, load each additional page of 50 records before publishing. If
 
 Publish fictional products, whole variants and knowledge before opening Test Chat. Inspect answer sources and the provider, model and fallback status in the turn details. Reset the chat between unrelated scenarios.
 
+The model writes the conversational wording in Owner Test Chat. Shop facts display from verified published records and quotes.
+
 ### Optional OpenAI-compatible development mode
 
 Start with the running local stack. Run `node scripts/local.cjs live-init` to create a private `live.json` beside `local.json`. Fill in `apiKey`, the HTTPS `baseUrl` including the provider's API version path (the adapter appends `/chat/completions`), `model`, numeric `inputUsdPerMillion` and `outputUsdPerMillion` rates, and a positive `dailyBdt` cap. The proposed Torve model is `laguna-xs-2-1`. The ledger reserves conservatively using 125 BDT per USD by default.

@@ -2,39 +2,28 @@
 
 class Plugent::Assistant::Agent::TerminalPlan
   PROMPT = <<~TEXT
-    When ready to answer without calling another tool, reply in plain text using exactly one of these formats:
-    - Ordinary greeting, chat, or general knowledge (no shop tools needed): start with "DIRECT:" followed by your concise answer. Never mention shop delivery, returns, stock, prices, or offers in a DIRECT reply.
-    - Verified seller facts, recommendations, or comparisons (after calling get_product_details, get_delivery_fee, or search_shop_knowledge; search_catalogue only finds candidates): start with "GROUNDED:" followed by 1 to 6 comma-separated exact ref values from tool results' claims arrays, in order. Never add other text, prices, or explanations. For a recorded material preference, pick material_match when offered. For a verified budget/need recommendation, pick recommendation when offered; for a multi-product comparison, pick price_comparison when offered.
-    - Verified facts plus an unanswered delivery-date question: use "SUMMARY: price_or_quote_ref | delivery_eta" with one exact current price or order_quote ref. Rails writes the uncertainty. Never add prose.
-    - For an unanswered price objection, discount or free-delivery request, use exactly "OBJECTION" once verified options are exhausted. Never invent a discount.
-    - Need clarification: reply with exactly "CLARIFY: item", "CLARIFY: variant", "CLARIFY: location", "CLARIFY: preference", or "CLARIFY: budget" (use "CLARIFY: budget" when a stated budget cap is unclear or ambiguous).
-    - When the buyer explicitly leaves shopping, use "END_SHOPPING" to clear the current selection and acknowledge them.
-    - Fact unavailable or uncertain: reply with exactly "UNAVAILABLE".
+    When ready to answer, return one JSON object. Write naturally in the buyer's language and respond to what they actually asked.
+    For a shop answer use {"mode":"grounded","parts":[{"text":"your optional conversational wording"},{"ref":"an exact claims[].ref"}]}.
+    If submit_reply is available, prefer calling it with these parts instead of printing JSON.
+    Order the parts for this conversation. Each ref displays a complete verified statement as a separate block.
+    Keep seller facts, amounts, policies, availability and commitments in refs. Prose can acknowledge the buyer, state uncertainty
+    or ask a useful next question. Keep those sentences self-contained. Do not add numbers, promises or qualifiers to a verified block.
+    Use only refs from this turn. Search candidates are not facts. Read product details and use quote results for totals.
+    For general conversation use {"mode":"direct","text":"your reply"} without calling shop tools.
+    For a clarification use {"mode":"clarify","question":"item|variant|location|preference|budget|policy","text":"your question"}.
+    The question field takes one value. Ask only for the detail that would let you proceed.
+    Ask about the missing item before asking for a delivery location. If tool results flag an ambiguous budget or policy, clarify it.
+    When evidence is unavailable use {"mode":"unavailable","text":"your explanation"}. State uncertainty without making a promise.
+    When the buyer explicitly ends shopping use {"mode":"end_shopping","text":"your acknowledgement"}.
+    If some facts are confirmed, use grounded parts for those facts. Explain briefly what you could not confirm.
   TEXT
   DIRECT_PATTERN = /\ADIRECT:[ \t]*(.+)\z/m
   GROUNDED_PATTERN = /\AGROUNDED:[ \t]*([A-Za-z0-9:_-]+(?:[ \t]*,[ \t]*[A-Za-z0-9:_-]+){0,5})\z/
   SUMMARY_PATTERN = /\ASUMMARY:[ \t]*([A-Za-z0-9:_-]+)[ \t]*\|[ \t]*delivery_eta\z/
-  CLARIFY_PATTERN = /\ACLARIFY:[ \t]*(item|variant|location|preference|budget)\z/
-  UNAVAILABLE_PATTERN = /\AUNAVAILABLE\z/
   MAX_GROUNDED_ITEMS = 3
-  QUESTIONS = {
-    'item' => ['Which product do you mean?', 'Kon product-er kotha bolchen?', 'কোন পণ্যটির কথা বলছেন?'],
-    'variant' => ['Which size or colour do you mean?', 'Kon size ba color-er kotha bolchen?', 'কোন সাইজ বা রঙটির কথা বলছেন?'],
-    'policy' => ['Which policy detail would you like me to check with the shop?',
-                 'Policy-r kon bishoyta dokaner sathe check korbo?',
-                 'নীতির কোন বিষয়টি দোকানের সঙ্গে যাচাই করব?'],
-    'location' => ['Which area is delivery to?', 'Kon area-te delivery hobe?', 'কোন এলাকায় ডেলিভারি হবে?'],
-    'preference' => [
-      'What style, colour, size, or budget would you prefer?',
-      'Apni kon style, color, size ba budget-er moddhe khujchen?',
-      'আপনি কোন ধরন, রং, সাইজ বা বাজেটের মধ্যে খুঁজছেন?'
-    ],
-    'budget' => [
-      'Could you confirm your maximum budget in BDT (for example, 1500 BDT) before I recommend?',
-      'Recommend korar age apnar maximum budget-ta BDT-te (jemon 1500 taka) confirm korben?',
-      'সাজেস্ট করার আগে আপনার সর্বোচ্চ বাজেটটা টাকায় (যেমন ১,৫০০ টাকা) নিশ্চিত করবেন?'
-    ]
-  }.freeze
+  CLARIFICATION_TOPICS = %w[item variant location preference budget policy].freeze
+  UNSAFE_PROSE = /[\p{Cc}\p{Cf}\p{N}<>\x60\[\]{}]|[[:punct:]]{3,}/
+
   attr_reader :evidence, :rejection
 
   def initialize(context:, language:, messages:, limits:, **options)
@@ -89,8 +78,14 @@ class Plugent::Assistant::Agent::TerminalPlan
   def parse_plan(raw)
     text = raw.strip
     return if text.empty?
-    return { 'mode' => 'end_shopping' } if text == 'END_SHOPPING'
-    return JSON.parse(text, max_nesting: 5, allow_duplicate_key: false) if text.start_with?('{')
+    if text.start_with?('{', '[')
+      value = JSON.parse(text, max_nesting: 5, allow_duplicate_key: false)
+      value = { 'refs' => value } if value.is_a?(Array)
+      return value.merge('mode' => 'grounded') if value.keys == ['refs'] || value.keys == ['parts']
+
+      return value
+    end
+    return { 'mode' => 'grounded', 'refs' => [text] } if text.match?(/\A[\w:-]+\z/) && evidence.resolve_ref(text)
 
     text = text.sub(/\A(direct|grounded|summary|clarify)\s*:/i) { "#{$1.upcase}:" }
     if (match = SUMMARY_PATTERN.match(text))
@@ -107,19 +102,12 @@ class Plugent::Assistant::Agent::TerminalPlan
       { 'mode' => 'direct', 'text' => match[1].strip }
     elsif (match = GROUNDED_PATTERN.match(text))
       { 'mode' => 'grounded', 'refs' => match[1].split(',').map(&:strip) }
-    elsif (match = CLARIFY_PATTERN.match(text))
-      { 'mode' => 'clarify', 'question' => match[1] }
-    elsif UNAVAILABLE_PATTERN.match?(text)
-      { 'mode' => 'unavailable' }
     end
   end
 
   def admit(plan, tool_calls)
     case plan['mode']
-    when 'end_shopping'
-      text = { 'en' => 'Of course. I’m here if you need anything else.', 'bn' => 'ঠিক আছে। আর কিছু জানতে চাইলে বলবেন।',
-               'banglish' => 'Thik ache, ar kichu jante chaile bolben.' }.fetch(@language)
-      payload('answer', 'shopping_ended', text)
+    when 'end_shopping' then nonfactual(plan, 'answer', 'shopping_ended')
     when 'direct' then direct(plan, tool_calls)
     when 'grounded' then grounded(plan)
     when 'summary' then summary(plan)
@@ -138,7 +126,36 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def grounded(plan)
-    render_grounded(plan) { |facts| facts.map(&:text).uniq.join("\n") }
+    unless plan.key?('parts')
+      return render_grounded(plan) { |facts| Plugent::Assistant::Agent::ReplyRealizer.grounded(facts, @language) }
+    end
+
+    parts = plan['parts']
+    return unless plan.size == 2 && parts.is_a?(Array) && parts.size.between?(1, 12)
+    return unless parts.all? { |part| part.is_a?(Hash) && part.size == 1 && part.keys.first.in?(%w[ref text]) }
+
+    refs = parts.select { |part| part.key?('ref') }.map { |part| part['ref'] }
+    return unless refs.size.between?(1, 6) && refs.uniq.size == refs.size
+
+    facts = refs.map { |ref| evidence.resolve_ref(ref) }
+    return if facts.any?(&:nil?) || refused_recommendation?(facts)
+
+    prose = parts.select { |part| part.key?('text') }.map { |part| part['text'] }
+    return unless prose.all? { |text| safe_prose?(text) }
+    return if prose.any? && !safe_prose?(prose.join(' '))
+
+    sources = used_sources(facts)
+    quotes = facts.count { |fact| fact.claim['kind'] == 'order_quote' }
+    return if quotes > 1
+    return if quotes.zero? && sources.count { |source| source[:kind] == 'catalogue_item' } > MAX_GROUNDED_ITEMS
+
+    facts_by_ref = refs.zip(facts).to_h
+    reply = parts.map do |part|
+      next part['text'].strip if part.key?('text')
+
+      Plugent::Assistant::Agent::ReplyRealizer.grounded([facts_by_ref.fetch(part['ref'])], @language)
+    end.join("\n\n")
+    grounded_payload(reply, sources, facts)
   end
 
   def summary(plan)
@@ -211,21 +228,30 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def clarify(plan)
-    question = plan['question']
-    question = 'item' if question == 'location' && Plugent::Assistant::Agent::SessionDetails.missing_quote_item?(@question, @session_state)
-    options = QUESTIONS[question]
-    return unless plan.size == 2 && options
+    topic = plan['question']
+    text = plan['text']
+    return unless plan.size == 3 && CLARIFICATION_TOPICS.include?(topic) && safe_prose?(text)
+    return if topic == 'location' && Plugent::Assistant::Agent::SessionDetails.missing_quote_item?(@question, @session_state)
 
-    payload('clarify', "clarify_#{question}", options.fetch({ 'en' => 0, 'banglish' => 1 }.fetch(@language, 2)))
+    payload('clarify', "clarify_#{topic}", text.strip)
   end
 
   def unavailable(plan)
-    return unless plan.keys == ['mode']
+    return if evidence.budget_unclear? || evidence.knowledge_unclear?
 
-    return clarify({ 'mode' => 'clarify', 'question' => 'budget' }) if evidence.budget_unclear?
-    return clarify({ 'mode' => 'clarify', 'question' => 'policy' }) if evidence.knowledge_unclear?
+    nonfactual(plan, 'safe_fallback', 'evidence_unavailable')
+  end
 
-    payload('safe_fallback', 'evidence_unavailable', Plugent::Assistant::Agent::SafetyPolicy.fallback_reply(@language))
+  def nonfactual(plan, outcome, reason)
+    text = plan['text']
+    return unless plan.size == 2 && safe_prose?(text)
+
+    payload(outcome, reason, text.strip)
+  end
+
+  def safe_prose?(text)
+    text.is_a?(String) && text.present? && !UNSAFE_PROSE.match?(text.strip) &&
+      !Plugent::Assistant::Agent::DirectReplyBoundary.seller_claim?(text)
   end
 
   def payload(outcome, reason, text)

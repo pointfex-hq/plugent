@@ -23,6 +23,8 @@ The Rails application and Vue dashboard share PostgreSQL, Redis and Sidekiq. All
 
 TestChat.vue sends an owner-scoped request to TestChatController. Admission checks identity, retries and replacements before queueing PreviewTurnJob. The job rechecks access and policy and calls AgentRuntime or the limited offline responder. Tools read approved shop data under a restricted assistant context. The host rechecks evidence before committing accepted state. The agent cannot authorize a new price or a private fact.
 
+The provider proposes ordered conversational text and evidence references. Rails screens the text, resolves references from the current turn, and renders the verified statements as separate blocks. Safety stops and outages keep their deterministic fallback. The full semantic verifier remains roadmap work.
+
 Delivery areas use config/plugent_delivery_zones.json. The pilot list is intentionally partial. Require an exact normalized, qualified match. Clarify ambiguous or unmapped locations. Bind quotes to the intended item, variant, quantity, destination and current revision.
 
 The assistant can discover published categories and custom field keys with `list_catalogue_overview`. Structured search can require exact option values, price and stock on a single variant row. Discovery results require detail reads or a quote to support buyer-facing claims.

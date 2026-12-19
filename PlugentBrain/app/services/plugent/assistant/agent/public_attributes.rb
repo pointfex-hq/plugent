@@ -20,7 +20,7 @@ module Plugent::Assistant::Agent::PublicAttributes
       fields['material_match'] = match if match
     end
     details = item.fetch(:custom_fields, {}).to_h.slice(*Plugent::CatalogueFields::PUBLIC_CUSTOM_FIELDS)
-    details.except!('material', 'warranty_months', 'portion')
+    details.except!('material', 'warranty_months', 'portion', 'allergens')
     details.each do |key, value|
       next unless value.is_a?(String) || value.is_a?(Numeric)
       next if Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?(value.to_s)
