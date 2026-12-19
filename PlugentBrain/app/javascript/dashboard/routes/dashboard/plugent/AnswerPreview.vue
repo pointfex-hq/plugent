@@ -16,6 +16,11 @@ const loading = ref(false);
 const loadingMore = ref(false);
 const error = ref('');
 let generation = 0;
+const deliveryAreaLabels = {
+  general: 'PLUGENT_ANSWER_PREVIEW.generalDelivery',
+  inside_dhaka: 'PLUGENT_ANSWER_PREVIEW.insideDhaka',
+  outside_dhaka: 'PLUGENT_ANSWER_PREVIEW.outsideDhaka',
+};
 
 function exampleReply(item) {
   const price =
@@ -30,6 +35,10 @@ function exampleReply(item) {
     price,
     availability: t(`PLUGENT_ANSWER_PREVIEW.${item.stock_state}`),
   });
+}
+
+function deliveryAreaLabel(area) {
+  return t(deliveryAreaLabels[area] || deliveryAreaLabels.general);
 }
 
 async function load(more = '') {
@@ -305,6 +314,39 @@ onBeforeUnmount(() => {
         </section>
 
         <section
+          v-if="published.delivery"
+          aria-labelledby="preview-delivery"
+          class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-4"
+        >
+          <h2
+            id="preview-delivery"
+            class="text-lg font-semibold text-n-slate-12"
+          >
+            {{ t('PLUGENT_ANSWER_PREVIEW.delivery') }}
+          </h2>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+            <template
+              v-for="([area, fee], index) in Object.entries(
+                published.delivery.fees
+              )"
+              :key="index"
+            >
+              <dt>{{ deliveryAreaLabel(area) }}</dt>
+              <dd>{{ fee }}</dd>
+            </template>
+          </dl>
+          <RouterLink
+            :to="{
+              ...accountScopedRoute('plugent_setup'),
+              query: { section: 'settings' },
+              hash: '#business-settings',
+            }"
+            class="inline-block text-sm text-n-brand underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
+            >{{ t('PLUGENT_ANSWER_PREVIEW.editDelivery') }}</RouterLink
+          >
+        </section>
+
+        <section
           aria-labelledby="preview-gaps"
           class="rounded-xl border border-n-weak bg-n-solid-1 p-4"
         >
@@ -325,9 +367,13 @@ onBeforeUnmount(() => {
                 )
               }}
               <RouterLink
-                :to="accountScopedRoute('plugent_setup')"
+                :to="{
+                  ...accountScopedRoute('plugent_setup'),
+                  query: { section: 'settings' },
+                  hash: '#business-settings',
+                }"
                 class="text-n-brand underline"
-                >{{ t('PLUGENT_ANSWER_PREVIEW.editKnowledge') }}</RouterLink
+                >{{ t('PLUGENT_ANSWER_PREVIEW.editDelivery') }}</RouterLink
               >
             </li>
             <li v-if="owner.hidden_item_count">

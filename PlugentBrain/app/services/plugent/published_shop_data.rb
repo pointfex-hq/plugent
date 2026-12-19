@@ -11,12 +11,14 @@ class Plugent::PublishedShopData
   def preview(item_cursor: 0, knowledge_cursor: 0)
     items, next_item = page(Plugent::CatalogueItem.visible_to_assistant(@account_id), item_cursor)
     entries, next_knowledge = page(Plugent::KnowledgeEntry.eligible_for_assistant(@account_id), knowledge_cursor)
+    delivery = delivery_preview
     {
       published: {
         items: items.map { |item| public_item(item) },
-        knowledge: entries.map { |entry| public_knowledge(entry) }
+        knowledge: entries.map { |entry| public_knowledge(entry) },
+        delivery: delivery[:facts]
       },
-      owner: owner_summary,
+      owner: owner_summary(delivery[:gaps]),
       publication_version: Plugent::PublicationVersion.find_by(account_id: @account_id)&.version || 0,
       meta: { next_item_cursor: next_item, next_knowledge_cursor: next_knowledge }
     }
@@ -64,19 +66,43 @@ class Plugent::PublishedShopData
     }
   end
 
-  def delivery_fee_gaps
-    setting = Plugent::BusinessSetting.find_by(account_id: @account_id)
-    return ['general'] unless setting
-    return [] if setting.fulfillment_method == 'pickup'
+  def delivery_preview
+    return { facts: nil, gaps: [] } if Plugent::Assistant::DeliveryPolicyEligibility.qualifying_policies?(account_id: @account_id)
 
+    setting = Plugent::BusinessSetting.find_by(account_id: @account_id)
+    return { facts: nil, gaps: ['general'] } unless setting
+    return { facts: nil, gaps: [] } if setting.fulfillment_method == 'pickup'
+
+    fees = delivery_fees(setting)
+    facts = if fees.any?
+              { revision: setting.revision, mode: setting.delivery_mode,
+                fees: fees.transform_values { |amount| Plugent::Money.format(amount) } }
+            end
+    { facts: facts, gaps: delivery_fee_gaps(setting, fees) }
+  end
+
+  def delivery_fees(setting)
     case setting.delivery_mode
-    when 'flat' then setting.flat_fee_known? ? [] : ['general']
-    when 'zoned' then %w[inside_dhaka outside_dhaka].select { |area| setting.public_send("delivery_fee_#{area}_bdt").nil? }
+    when 'flat'
+      setting.flat_fee_known? ? { 'general' => setting.delivery_fee_bdt } : {}
+    when 'zoned'
+      %w[inside_dhaka outside_dhaka].index_with do |area|
+        setting.public_send("delivery_fee_#{area}_bdt")
+      end.compact
+    else
+      {}
+    end
+  end
+
+  def delivery_fee_gaps(setting, fees)
+    case setting.delivery_mode
+    when 'flat' then fees.empty? ? ['general'] : []
+    when 'zoned' then %w[inside_dhaka outside_dhaka] - fees.keys
     else ['general']
     end
   end
 
-  def owner_summary
+  def owner_summary(delivery_fee_gaps)
     public_knowledge = Plugent::KnowledgeEntry.eligible_for_assistant(@account_id)
     {
       hidden_item_count: Plugent::CatalogueItem.where(account_id: @account_id, status: 'hidden').count,

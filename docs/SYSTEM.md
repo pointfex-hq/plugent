@@ -9,7 +9,7 @@ The Rails application and Vue dashboard share PostgreSQL, Redis and Sidekiq. All
 | Area | Start in | Responsibility |
 |---|---|---|
 | Shop workspace | app/javascript/dashboard/routes/dashboard/plugent/ | Setup, ShopFields, Catalogue, CatalogueDetails, CatalogueImport, KnowledgeIntake, KnowledgeScope and TestChat |
-| Answer preview | app/services/plugent/published_shop_data.rb and app/javascript/dashboard/routes/dashboard/plugent/AnswerPreview.vue | Owner-only live view of eligible published products and knowledge, with separate private counts and gaps |
+| Answer preview | app/services/plugent/published_shop_data.rb and app/javascript/dashboard/routes/dashboard/plugent/AnswerPreview.vue | Owner-only live view of eligible products and knowledge, confirmed delivery fees when no eligible delivery policy takes precedence, private counts, gaps and editor links |
 | Publication version | db/plugent/publication_version_schema_v1.rb and app/services/plugent/assistant/agent/evidence_rechecker.rb | Tenant version bumped by seller-data table writes and checked again before displaying assistant answers |
 | HTTP access | app/controllers/api/v1/accounts/plugent/ | Session, account scope, revision checks and owner actions |
 | Tenant boundary | app/services/plugent/shop_context.rb and db/plugent/ | Locked membership and account, transaction-local identity, grants and forced row policies |
@@ -25,7 +25,7 @@ Delivery areas use config/plugent_delivery_zones.json. The pilot list is intenti
 
 ## Current engineering boundary
 
-B01–B03 established a fictional offline comparison, preview ownership, replay and interruption controls. B04–B07 added shop vocabulary, private variant identity, flexible setup, editing and CSV mapping. B08 introduced knowledge scopes, validity, fee confirmation and schema restore fixes. B09 now has an Owner read-only answer preview and a tenant publication version incremented by catalogue, variant, knowledge, setting and field writes. Assistant answers carry that version as an evidence dependency and are suppressed after a later write. Separate draft comparison, revision-checked publication, publisher credentials and atomic stale-turn fencing remain unfinished; do not treat the preview as a publication transaction.
+B01–B03 established a fictional offline comparison, preview ownership, replay and interruption controls. B04–B07 added shop vocabulary, private variant identity, flexible setup, editing and CSV mapping. B08 introduced knowledge scopes, validity, fee confirmation and schema restore fixes. B09 now has an Owner read-only answer preview for eligible products, knowledge and confirmed delivery fees, plus a tenant publication version incremented by catalogue, variant, knowledge, setting and field writes. A qualifying published delivery policy suppresses generic delivery fees in both assistant retrieval and the preview. Assistant answers carry the version as an evidence dependency and are suppressed after a later write. Separate draft comparison, revision-checked publication, publisher credentials and atomic stale-turn fencing remain unfinished; do not treat the preview as a publication transaction.
 
 Owner is an account administrator. Platform Admin uses the separate SuperAdmin area. Existing agent rows remain in storage for compatibility. The transition removes Plugent catalogue access and invitation controls for those roles. Shared inbox internals still need a separate compatibility test. Never treat a platform login alone as a shop membership.
 

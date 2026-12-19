@@ -110,6 +110,7 @@ async function load() {
     );
     if (request !== generation) return;
     profile.value = setup.data.data;
+    if (route?.query?.section === 'settings') profile.value.step = 2;
     templates.value = available.data.data;
     templateKey.value = profile.value.template_key || 'blank';
     settings.value = preferences.data.data;
@@ -325,7 +326,10 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="profile.step === 2">
-          <h2 class="text-base font-semibold text-n-slate-12">
+          <h2
+            id="business-settings"
+            class="text-base font-semibold text-n-slate-12"
+          >
             {{ t('PLUGENT_SETUP.settings') }}
           </h2>
           <form class="grid gap-4" @submit.prevent="saveSettings">

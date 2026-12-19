@@ -310,6 +310,34 @@ describe('knowledge intake', () => {
     }
   });
 
+  it('opens business settings from the answer preview delivery link', async () => {
+    routeState.query = { section: 'settings' };
+    getWorkspace.mockImplementation((_account, path) => {
+      const data = {
+        setup: { step: 1, template_key: 'blank' },
+        templates: [],
+        settings: {
+          shop_timezone: 'Asia/Dhaka',
+          fulfillment_method: 'delivery',
+          assistant_channel_overrides: { test_chat: {} },
+        },
+        knowledge: [],
+      }[path];
+      return Promise.resolve({ data: { data, meta: { next_cursor: null } } });
+    });
+    const wrapper = shallowMount(Setup, {
+      global: { stubs: { RouterLink: true } },
+    });
+    try {
+      await flushPromises();
+      expect(wrapper.find('#business-settings').exists()).toBe(true);
+      expect(wrapper.text()).toContain('PLUGENT_SETUP.deliveryFee');
+    } finally {
+      wrapper.unmount();
+      getWorkspace.mockReset();
+    }
+  });
+
   it('round trips an explicit shop-local schedule without browser timezone drift', () => {
     const zone = 'Asia/Dhaka';
     const fields = knowledgeFields(

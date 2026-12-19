@@ -15,12 +15,13 @@ vi.mock('dashboard/composables/useAdmin', () => ({
 }));
 vi.mock('./workspaceApi', () => ({ getWorkspace: vi.fn() }));
 
-const snapshot = (items = []) => ({
+const snapshot = (items = [], delivery = null) => ({
   data: {
     data: {
       published: {
         items,
         knowledge: [{ id: 5, title: 'Hours', body: 'Open until 18:00.' }],
+        delivery,
       },
       owner: {
         hidden_item_count: 1,
@@ -128,4 +129,34 @@ it('keeps example replies within the public price and availability projection', 
     'Custom table: Ask for a quote. Availability: Unknown.'
   );
   expect(wrapper.text()).not.toContain('17');
+});
+
+it('shows configured delivery facts and links to the settings editor', async () => {
+  getWorkspace.mockResolvedValueOnce(
+    snapshot([], {
+      revision: 2,
+      mode: 'zoned',
+      fees: { inside_dhaka: '0.00', outside_dhaka: '120.00' },
+    })
+  );
+  wrapper = shallowMount(AnswerPreview, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+  await flushPromises();
+
+  expect(wrapper.text()).toContain('Published delivery fees');
+  expect(wrapper.text()).toContain('Inside Dhaka');
+  expect(wrapper.text()).toContain('0.00');
+  const link = wrapper
+    .findAllComponents(RouterLinkStub)
+    .find(item => item.text() === 'Edit delivery settings');
+  expect(link.props('to')).toMatchObject({
+    name: 'plugent_setup',
+    query: { section: 'settings' },
+    hash: '#business-settings',
+  });
+
+  await wrapper.get('select').setValue('bn');
+  expect(wrapper.text()).toContain('প্রকাশিত ডেলিভারি ফি');
+  expect(wrapper.text()).toContain('ঢাকার ভেতরে');
 });

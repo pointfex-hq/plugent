@@ -106,9 +106,27 @@ RSpec.describe 'Plugent answer preview', type: :request do
   it 'shows only the delivery area whose reviewed fee is missing' do
     setting = Plugent::BusinessSetting.create!(account: shop, delivery_mode: 'zoned', fulfillment_method: 'delivery',
                                                delivery_fee_inside_dhaka_bdt: 0)
+    expect(get_preview.dig('published', 'delivery')).to include(
+      'revision' => setting.revision,
+      'mode' => 'zoned',
+      'fees' => { 'inside_dhaka' => '0.00' }
+    )
     expect(get_preview.dig('owner', 'delivery_fee_gaps')).to eq(['outside_dhaka'])
     setting.update!(fulfillment_method: 'pickup')
+    expect(get_preview.dig('published', 'delivery')).to be_nil
     expect(get_preview.dig('owner', 'delivery_fee_gaps')).to be_empty
+  end
+
+  it 'does not imply generic fees when a published delivery policy applies' do
+    Plugent::BusinessSetting.create!(account: shop, delivery_mode: 'flat', fulfillment_method: 'delivery',
+                                     delivery_fee_bdt: 70)
+    Plugent::KnowledgeEntry.create!(account_id: shop.id, kind: 'delivery', title: 'Free over two XL',
+                                    body: 'Delivery is free for two or more XL items.', active: true, private_entry: false)
+
+    result = get_preview
+    expect(result.dig('published', 'delivery')).to be_nil
+    expect(result.dig('owner', 'delivery_fee_gaps')).to be_empty
+    expect(result.dig('published', 'knowledge').pluck('kind')).to include('delivery')
   end
 
   it 'bumps the tenant version for restricted runtime writes and exposes only its own version' do
