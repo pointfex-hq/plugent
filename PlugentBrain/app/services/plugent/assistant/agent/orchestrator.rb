@@ -224,7 +224,8 @@ class Plugent::Assistant::Agent::Orchestrator
   def repair_output(terminal, messages, trace, context)
     return if trace.rounds >= @limits.max_model_rounds || !trace.remaining_seconds.positive?
     current = messages.reverse.take_while { |entry| entry.role != 'user' }
-    return unless terminal.evidence.selectable? || current.any? { |entry| empty_read?(entry) }
+    first_reply = trace.tool_calls.zero? && @tools.any?
+    return unless first_reply || terminal.evidence.selectable? || current.any? { |entry| empty_read?(entry) }
     return if %i[empty unfinished].include?(terminal.rejection)
 
     feedback = "Final reply rejected (#{terminal.rejection}). Use the JSON reply contract above. " \
@@ -246,7 +247,7 @@ class Plugent::Assistant::Agent::Orchestrator
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
     definitions = final_only ? [] : @tools.definitions
     definitions = definitions + [SUBMIT] if selectable
-    definitions = definitions + [UNCERTAIN] if final_only || trace.tool_calls.positive?
+    definitions = definitions + [UNCERTAIN] if final_only || @tools.any?
     request = Contract.request(messages: messages, tools: definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|

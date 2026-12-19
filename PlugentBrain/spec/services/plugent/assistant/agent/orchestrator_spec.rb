@@ -167,6 +167,30 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       expect(result[:reply_text]).to include('out of stock')
     end
 
+    it 'accepts first-round uncertainty without a catalogue read or another model call' do
+      wording = 'I’m not sure whether we can customize that. Please check with the shop owner.'
+      result = ask('Can you customize the packaging for my wedding?', [lambda { |request|
+        expect(request.tools.map(&:name)).to include('report_uncertainty')
+        text_response(wording)
+      }])
+      expect(result).to include(reply_text: wording, reason_code: 'evidence_unavailable', sources: [])
+      expect(result[:trace]).to include(rounds: 1, tool_calls: 0)
+    end
+
+    it 'repairs an unverified first reply once without treating the rejected claim as evidence' do
+      wording = 'I don’t have enough information. Please ask the owner.'
+      result = ask('Can I request a different finish?', [
+        text_response({ mode: 'direct', text: 'Yes, we offer that for free.' }.to_json),
+        lambda { |request|
+          expect(request.tools.map(&:name)).to eq(['report_uncertainty'])
+          expect(request.messages.map(&:content).join).not_to include('we offer that for free')
+          tool_response([build_call(id: 'end', name: 'report_uncertainty', arguments: { 'text' => wording })])
+        }
+      ])
+      expect(result).to include(reply_text: wording, reason_code: 'evidence_unavailable', sources: [])
+      expect(result[:trace]).to include(rounds: 2, tool_calls: 0)
+    end
+
     it 'accepts an explicit uncertainty tool after a knowledge miss with no repair round' do
       catalogue.register(name: 'search_shop_knowledge', description: 'Read shop policies',
                          parameters: Plugent::Assistant::Tools::SearchShopKnowledge::SCHEMA) do
@@ -469,7 +493,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
                                logger: Logger.new(logs), clock: clock).call(context: context, message: "kapor ki? #{marker}")
     r_to = described_class.new(provider: fake_provider(responses: [->(_req) { raise timeout_err }]), tools: tools, budget: budget,
                                logger: Logger.new(logs), clock: clock).call(context: context, message: marker)
-    r_bad = described_class.new(provider: fake_provider(responses: [text_response("invalid prose #{marker}")]), tools: tools, budget: budget,
+    r_bad = described_class.new(provider: fake_provider(responses: Array.new(2) { text_response("invalid prose #{marker}") }), tools: tools, budget: budget,
                                 logger: Logger.new(logs), clock: clock).call(context: context, message: marker)
     r_clar = described_class.new(provider: fake_provider(responses: [text_response({ mode: 'clarify', question: 'item', text: 'Which item do you mean?' }.to_json)]), tools: tools, budget: budget,
                                  logger: Logger.new(logs), clock: clock).call(context: context, message: marker)

@@ -17,7 +17,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     For unfamiliar requests, use general knowledge only for non-shop questions. If one missing detail would help, ask for it.
     Otherwise acknowledge the gap in the buyer's language and suggest checking with the owner when relevant.
     Never claim to have contacted anyone. Do not invent shop details or repeat tool errors.
-    When a relevant lookup cannot confirm a shop request, finish with report_uncertainty. Do not search unrelated products
+    Use report_uncertainty for an unknown answer, including on the first turn. Look up relevant published facts first when available. Do not search unrelated products
     or repeat searches to prove a negative. Mention what needs checking, without claiming the service is offered or refused.
     If the tool is absent, use {"mode":"unavailable","text":"your explanation"}. State uncertainty without making a promise.
     When the buyer explicitly ends shopping use {"mode":"end_shopping","text":"your acknowledgement"}.
@@ -44,7 +44,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     \b(?:janiyechi|janiye\s+diyechi|janabo)\b
   /ix
 
-  # A plain answer after a tool is never a source of facts. Only recognize
+  # A plain answer at any stage is never a source of facts. Only recognize
   # standalone expressions of uncertainty and referrals, in the buyer's language.
   UNCERTAINTY = /
     \A(?:sorry[,! ]*|unfortunately[, ]*|দুঃখিত[, ]*|dukkhito[, ]*)?
@@ -85,7 +85,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     fence = /\A\x60{3}(?:json|text|plaintext)?[ \t]*\r?\n(.*?)\r?\n\x60{3}\z/im.match(text)
     text = fence[1].strip if fence
     plan = parse_plan(text)
-    plan = uncertainty_plan(plan, text) if tool_calls.positive?
+    plan = uncertainty_plan(plan, text)
     if !plan && tool_calls.zero? && text.match?(/\A[\p{L}\p{N}]/) && !text.match?(/\A[A-Z_]+:/)
       plan = { 'mode' => 'direct', 'text' => text }
     end
@@ -119,7 +119,7 @@ class Plugent::Assistant::Agent::TerminalPlan
                plan['parts'].first['text']
              end
            end
-    return plan unless text.is_a?(String) && safe_prose?(text) && !ADDED_ASSERTION.match?(text)
+    return plan unless text.is_a?(String) && safe_prose?(text) && !added_assertion?(text)
 
     sentences = text.split(/[.!?।]+/).map(&:strip).reject(&:empty?)
     return plan unless sentences.size.between?(1, 2) && UNCERTAINTY.match?(sentences.first)
@@ -298,9 +298,18 @@ class Plugent::Assistant::Agent::TerminalPlan
     payload('clarify', "clarify_#{topic}", text.strip)
   end
 
+  def added_assertion?(text)
+    normalized = text.unicode_normalize(:nfkc)
+    # A dependent question about a capability does not assert that capability.
+    if UNCERTAINTY.match?(normalized)
+      normalized = normalized.sub(/\b(?:if|whether)\s+(?:we|they)\s+can\b/i, 'whether')
+    end
+    ADDED_ASSERTION.match?(normalized)
+  end
+
   def unavailable(plan)
     return if evidence.budget_unclear? || evidence.knowledge_unclear?
-    return if plan['text'].is_a?(String) && ADDED_ASSERTION.match?(plan['text'].unicode_normalize(:nfkc))
+    return if plan['text'].is_a?(String) && added_assertion?(plan['text'])
 
     nonfactual(plan, 'safe_fallback', 'evidence_unavailable')
   end
