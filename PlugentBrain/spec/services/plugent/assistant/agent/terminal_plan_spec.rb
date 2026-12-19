@@ -34,6 +34,38 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     end
   end
 
+  context 'with provider formatting differences' do
+    it 'accepts a wrapped verified reference but rejects extra claims or a fabricated reference' do
+      ref = attach.first.fetch('ref')
+      expect(render_raw("```text\ngrounded: #{ref}\n```")).to include(outcome: 'answer')
+      expect(render_raw("GROUNDED: #{ref} plus free shipping")).to be_nil
+      expect(render_raw('GROUNDED: invented')).to be_nil
+      expect(plan.rejection).to eq(:unverified_plan)
+    end
+
+    it 'repairs a prose-only tool response once using the same evidence and respects the round cap' do
+      ref = attach.first.fetch('ref')
+      expect(render_raw('Unsupported wording')).to be_nil
+      engine = Plugent::Assistant::Agent::Orchestrator.allocate
+      engine.instance_variable_set(:@limits, limits)
+      trace = Struct.new(:rounds, :tool_calls, :remaining_seconds).new(2, 1, 5)
+      contract = Plugent::Assistant::ProviderContract
+      messages = [contract.system_message('rules'), contract.user_message(message)]
+      answer = instance_double(contract::Response, content: "GROUNDED: #{ref}", finish_reason: 'stop', tool_calls?: false)
+      expect(engine).to receive(:execute_model_round).once.with(anything, 5, trace, context, selection_only: true).and_return(answer)
+      expect(engine.send(:repair_output, plan, messages, trace, context)).to include(outcome: 'answer')
+      trace.rounds = limits.max_model_rounds
+      expect(engine.send(:repair_output, plan, messages, trace, context)).to be_nil
+    end
+
+    it 'preserves natural social text but refuses commercial prose after a tool' do
+      allow(self).to receive(:message).and_return('hello')
+      expect(render_raw('Hello there!', tools: 0)).to include(reply_text: 'Hello there!')
+      expect(render_raw('It costs 99 BDT')).to be_nil
+      expect(plan.rejection).to eq(:unrecognized_format)
+    end
+  end
+
   def new_turn
     messages = [Plugent::Assistant::ProviderContract.system_message('test'), *history, Plugent::Assistant::ProviderContract.user_message(message)]
     described_class.new(context: context, language: language, messages: messages, limits: limits, tone: tone)

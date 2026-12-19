@@ -35,7 +35,7 @@ class Plugent::Assistant::Agent::TerminalPlan
       'সাজেস্ট করার আগে আপনার সর্বোচ্চ বাজেটটা টাকায় (যেমন ১,৫০০ টাকা) নিশ্চিত করবেন?'
     ]
   }.freeze
-  attr_reader :evidence
+  attr_reader :evidence, :rejection
 
   def initialize(context:, language:, messages:, limits:, **options)
     @evidence = Plugent::Assistant::Agent::TurnEvidence.new(
@@ -50,20 +50,37 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def render(response, tool_calls:)
+    @rejection = nil
     raw = response.content
-    return unless response.finish_reason == 'stop'
-    return unless bounded_output?(raw)
+    return reject_output(response.finish_reason == 'length' ? :truncated : :unfinished) unless response.finish_reason == 'stop'
+    return reject_output(:empty) if raw.blank?
+    return reject_output(:oversized) unless bounded_output?(raw)
 
-    plan = parse_plan(raw)
-    return unless plan.is_a?(Hash)
+    text = raw.strip
+    fence = /\A\x60{3}(?:json|text|plaintext)?[ \t]*\r?\n(.*?)\r?\n\x60{3}\z/im.match(text)
+    text = fence[1].strip if fence
+    plan = parse_plan(text)
+    if !plan && tool_calls.zero? && text.match?(/\A[\p{L}\p{N}]/) && !text.match?(/\A[A-Z_]+:/)
+      plan = { 'mode' => 'direct', 'text' => text }
+    end
+    return reject_output(:unrecognized_format) unless plan.is_a?(Hash)
 
     result = admit(plan, tool_calls)
-    result if result && result[:reply_text].size <= @limit
+    return reject_output(:direct_after_tool) if plan['mode'] == 'direct' && tool_calls.positive?
+    return reject_output(:unverified_plan) unless result
+    return reject_output(:oversized) if result[:reply_text].size > @limit
+
+    result
   rescue JSON::ParserError
-    nil
+    reject_output(:malformed_json)
   end
 
   private
+
+  def reject_output(reason)
+    @rejection = reason
+    nil
+  end
 
   def bounded_output?(raw)
     raw.is_a?(String) && raw.bytesize <= @limit * 6
@@ -75,6 +92,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     return { 'mode' => 'end_shopping' } if text == 'END_SHOPPING'
     return JSON.parse(text, max_nesting: 5, allow_duplicate_key: false) if text.start_with?('{')
 
+    text = text.sub(/\A(direct|grounded|summary|clarify)\s*:/i) { "#{$1.upcase}:" }
     if (match = SUMMARY_PATTERN.match(text))
       return { 'mode' => 'summary', 'refs' => [match[1]] }
     end

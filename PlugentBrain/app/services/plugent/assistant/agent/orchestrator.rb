@@ -81,7 +81,7 @@ class Plugent::Assistant::Agent::Orchestrator
       return fallback_response('turn_timeout', language, trace, context) unless remaining.positive?
 
       response = execute_model_round(messages, remaining, trace, context)
-      return finish_turn(terminal, response, turn) unless response.tool_calls?
+      return finish_turn(terminal, response, turn, messages) unless response.tool_calls?
 
       messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
       halt_reason = dispatch_tool_calls(response.tool_calls, messages, context, trace, terminal.evidence)
@@ -107,23 +107,49 @@ class Plugent::Assistant::Agent::Orchestrator
     fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
   end
 
-  def finish_turn(terminal, response, turn)
+  def finish_turn(terminal, response, turn, messages = nil)
     trace, language, context = turn.values_at(:trace, :language, :context)
     response = Plugent::Assistant::Agent::EvidenceRecovery.apply(response, turn) do |calls, messages|
       dispatch_tool_calls(calls, messages, context, trace, terminal.evidence)
     end
     result = terminal.render(response, tool_calls: trace.tool_calls)
+    unless result
+      record_rejection(terminal, trace)
+      result = repair_output(terminal, messages, trace, context) if messages && trace.tool_calls.positive?
+    end
     return build_result(result.merge(observed: result[:observed] || terminal.evidence.observed_records), trace, context) if result
 
     fallback_response('invalid_output', language, trace, context)
   end
 
-  def execute_model_round(messages, remaining, trace, context)
+  def record_rejection(terminal, trace)
+    @logger.info(JSON.generate(event: 'plugent_output_rejected', reason: terminal.rejection,
+                               round: trace.rounds, tool_calls: trace.tool_calls))
+  end
+
+  # One final selection using only this turn's evidence. Never replay rejected prose.
+  def repair_output(terminal, messages, trace, context)
+    return if trace.rounds >= @limits.max_model_rounds || !trace.remaining_seconds.positive?
+    return if terminal.rejection == :unfinished
+
+    feedback = "Final selection rejected (#{terminal.rejection}). Recheck the buyer's request and existing tool results. "\
+               'Return only GROUNDED: followed by exact comma-separated claims[].ref strings for supported facts, '\
+               'or the applicable SUMMARY, CLARIFY or UNAVAILABLE directive. No markdown or added prose.'
+    corrected = [Contract.system_message("#{messages.first.content}\n#{feedback}"), *messages.drop(1)]
+    retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context, selection_only: true)
+    return if retry_response.tool_calls?
+
+    result = terminal.render(retry_response, tool_calls: trace.tool_calls)
+    record_rejection(terminal, trace) unless result
+    result
+  end
+
+  def execute_model_round(messages, remaining, trace, context, selection_only: false)
     trace.ensure_current_claim!
     trace.next_round!
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
-    request = Contract.request(messages: messages, tools: @tools.definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
+    request = Contract.request(messages: messages, tools: selection_only ? [] : @tools.definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
