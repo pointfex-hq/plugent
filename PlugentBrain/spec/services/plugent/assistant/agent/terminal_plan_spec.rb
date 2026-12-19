@@ -92,6 +92,17 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     end
   end
 
+  it 'accepts nonfactual uncertainty after reads without admitting appended claims' do
+    text = 'I’m not sure about that. Please check with the owner.'
+    [text, { mode: 'direct', text: text }.to_json, { parts: [{ text: text }] }.to_json].each do |raw|
+      expect(render_raw(raw, tools: 4)).to include(reply_text: text, sources: [], reason_code: 'evidence_unavailable')
+    end
+    expect(render({ mode: 'unavailable', text: 'Yes, we can customize it.' })).to be_nil
+    ['I am not sure. We do this for free.', 'I am not sure, but we can do it.', 'I cannot confirm. It costs 300 BDT.'].each do |reply|
+      expect(render_raw(reply, tools: 4)).to be_nil
+    end
+  end
+
   context 'with provider formatting differences' do
     it 'accepts a wrapped verified reference but rejects extra claims or a fabricated reference' do
       ref = attach.first.fetch('ref')

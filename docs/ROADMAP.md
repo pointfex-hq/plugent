@@ -1,5 +1,7 @@
 # Next work
 
+Offline checks cover a missing shop policy followed by a model-written referral. Live provider behavior still requires Owner verification.
+
 Test Chat timing and recovery passed focused offline checks. Live provider latency, model wording and unfamiliar requests still need Owner evaluation.
 
 Owner CSV import supports suggested mappings, new attributes and bulk visibility. Verify live answers separately after reviewing and publishing shop changes.

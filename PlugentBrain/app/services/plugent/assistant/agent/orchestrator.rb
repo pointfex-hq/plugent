@@ -5,6 +5,12 @@ class Plugent::Assistant::Agent::Orchestrator
   SafetyPolicy = Plugent::Assistant::Agent::SafetyPolicy
   TurnTrace = Plugent::Assistant::Agent::TurnTrace
 
+  UNCERTAIN = Contract::ToolDefinition.new(
+    'report_uncertainty', 'Finish when the shop has no verified answer. Write a brief, natural explanation for the buyer. ' \
+                          'Suggest asking the owner if useful. No shop claims, offers or promises.',
+    { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false }
+  )
+
   SUBMIT = Contract::ToolDefinition.new(
     'submit_reply', 'Finish using ordered parts. Each part has one current ref or one neutral text, never both.',
     { type: 'object', properties: { parts: { type: 'array', items: { type: 'object',
@@ -110,12 +116,7 @@ class Plugent::Assistant::Agent::Orchestrator
       return offline_or_fallback('turn_timeout', turn) unless remaining.positive?
 
       response = execute_model_round(messages, remaining, trace, context, selectable: terminal.evidence.selectable?)
-      if terminal.evidence.selectable? && response.tool_calls.one? && response.tool_calls.first.name == SUBMIT.name
-        call = response.tool_calls.first
-        completed = %w[tool_calls stop].include?(response.finish_reason)
-        selection = call.arguments if completed && !call.malformed? && call.arguments.is_a?(Hash) && call.arguments.keys == ['parts']
-        response = response.with(content: selection.to_json, finish_reason: 'stop', tool_calls: [])
-      end
+      response = terminal_response(response, terminal)
       return finish_turn(terminal, response, turn, messages) unless response.tool_calls?
 
       messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
@@ -136,6 +137,23 @@ class Plugent::Assistant::Agent::Orchestrator
     end
 
     offline_or_fallback('budget_exhausted', turn)
+  end
+
+  # Final selections never execute as business tools. Native calls and text
+  # responses both pass through TerminalPlan, including the bounded retry.
+  def terminal_response(response, terminal)
+    return response unless response.tool_calls.one?
+
+    call = response.tool_calls.first
+    return response unless call.name == UNCERTAIN.name || (call.name == SUBMIT.name && terminal.evidence.selectable?)
+    return response.with(tool_calls: []) unless %w[tool_calls stop].include?(response.finish_reason)
+
+    args = call.arguments
+    if !call.malformed? && args.is_a?(Hash)
+      selection = args.merge('mode' => 'unavailable') if call.name == UNCERTAIN.name && args.keys == ['text']
+      selection = args if call.name == SUBMIT.name && args.keys == ['parts']
+    end
+    response.with(content: selection.to_json, finish_reason: 'stop', tool_calls: [])
   end
 
   def offline_or_fallback(reason_code, turn)
@@ -210,9 +228,10 @@ class Plugent::Assistant::Agent::Orchestrator
     return if %i[empty unfinished].include?(terminal.rejection)
 
     feedback = "Final reply rejected (#{terminal.rejection}). Use the JSON reply contract above. " \
-               'Check the buyer request and current evidence. Put seller facts in refs. Without supporting evidence, ask a useful question or use unavailable with a natural explanation.'
+               'Check the buyer request and current evidence. Put seller facts in refs. If the shop has no answer, call report_uncertainty. Use only a short explanation or owner referral.'
     corrected = [Contract.system_message("#{messages.first.content}\n#{feedback}"), *messages.drop(1)]
     retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context, final_only: true)
+    retry_response = terminal_response(retry_response, terminal) if retry_response.tool_calls?
     return if retry_response.tool_calls?
 
     result = terminal.render(retry_response, tool_calls: trace.tool_calls)
@@ -227,6 +246,7 @@ class Plugent::Assistant::Agent::Orchestrator
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
     definitions = final_only ? [] : @tools.definitions
     definitions = definitions + [SUBMIT] if selectable
+    definitions = definitions + [UNCERTAIN] if final_only || trace.tool_calls.positive?
     request = Contract.request(messages: messages, tools: definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|

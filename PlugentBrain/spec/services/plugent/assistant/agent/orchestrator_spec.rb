@@ -167,6 +167,23 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       expect(result[:reply_text]).to include('out of stock')
     end
 
+    it 'accepts an explicit uncertainty tool after a knowledge miss with no repair round' do
+      catalogue.register(name: 'search_shop_knowledge', description: 'Read shop policies',
+                         parameters: Plugent::Assistant::Tools::SearchShopKnowledge::SCHEMA) do
+        { ok: true, data: { entries: [] }, sources: [] }
+      end
+      wording = 'I’m not sure about custom packaging. Please check with the shop owner.'
+      result = ask('Can you customize the packaging for my wedding?', [
+        tool_response([build_call(id: 'k', name: 'search_shop_knowledge', arguments: { 'query' => 'custom packaging' })]),
+        lambda { |request|
+          expect(request.tools.map(&:name)).to include('report_uncertainty')
+          tool_response([build_call(id: 'end', name: 'report_uncertainty', arguments: { 'text' => wording })])
+        }
+      ])
+      expect(result).to include(reply_text: wording, reason_code: 'evidence_unavailable', sources: [])
+      expect(result.dig(:trace, :rounds)).to eq(2)
+    end
+
     it 'lets the model acknowledge an unfamiliar request without inventing shop facts' do
       wording = 'I’m not sure about that. Could you check with the shop owner?'
       result = ask('Can you customize the packaging?', [text_response({ mode: 'unavailable', text: wording }.to_json)])

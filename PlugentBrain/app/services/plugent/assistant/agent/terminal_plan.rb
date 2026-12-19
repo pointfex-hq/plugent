@@ -17,7 +17,9 @@ class Plugent::Assistant::Agent::TerminalPlan
     For unfamiliar requests, use general knowledge only for non-shop questions. If one missing detail would help, ask for it.
     Otherwise acknowledge the gap in the buyer's language and suggest checking with the owner when relevant.
     Never claim to have contacted anyone. Do not invent shop details or repeat tool errors.
-    When evidence is unavailable use {"mode":"unavailable","text":"your explanation"}. State uncertainty without making a promise.
+    When a relevant lookup cannot confirm a shop request, finish with report_uncertainty. Do not search unrelated products
+    or repeat searches to prove a negative. Mention what needs checking, without claiming the service is offered or refused.
+    If the tool is absent, use {"mode":"unavailable","text":"your explanation"}. State uncertainty without making a promise.
     When the buyer explicitly ends shopping use {"mode":"end_shopping","text":"your acknowledgement"}.
     If some facts are confirmed, use grounded parts for those facts. Explain briefly what you could not confirm.
   TEXT
@@ -41,6 +43,22 @@ class Plugent::Assistant::Agent::TerminalPlan
     (?:জানিয়ে\s+দিয়েছি|জানিয়ে\s+দিয়েছি|যোগাযোগ\s+করেছি|জানাবো|জানাব)\b|
     \b(?:janiyechi|janiye\s+diyechi|janabo)\b
   /ix
+
+  # A plain answer after a tool is never a source of facts. Only recognize
+  # standalone expressions of uncertainty and referrals, in the buyer's language.
+  UNCERTAINTY = /
+    \A(?:sorry[,! ]*|unfortunately[, ]*|দুঃখিত[, ]*|dukkhito[, ]*)?
+    (?:
+      (?:i|we)(?:['’]m|\s+am|\s+are)?\s+(?:not\s+(?:sure|certain)|unsure|cannot\s+confirm|can['’]t\s+confirm|don['’]t\s+know|do\s+not\s+know)|
+      (?:ami\s+)?(?:nishchit\s+noi|sure\s+na|confirm\s+korte\s+parchi\s+na)|
+      (?:আমি\s+)?(?:নিশ্চিত\s+নই|জানি\s+না|নিশ্চিত\s+করতে\s+পারছি\s+না)
+    )
+  /ix
+  REFERRAL = /
+    \A(?:(?:please|you\s+(?:can|could|may)|could\s+you)\s+)?(?:ask|check\s+with|contact|confirm\s+with)\s+(?:the\s+)?(?:shop\s+|store\s+)?owner\b|
+    \A(?:দোকানের\s+মালিক|(?:shop\s+owner|dokaner\s+malik))
+  /ix
+  ADDED_ASSERTION = /[;:]|\b(?:but|however|though|(?:we|they)\s+(?:can|do|will|are|offer|provide|accept)(?!\s+not\b)|confirmed|definitely|kintu)\b|কিন্তু|তবে/i
 
   attr_reader :evidence, :rejection
 
@@ -67,6 +85,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     fence = /\A\x60{3}(?:json|text|plaintext)?[ \t]*\r?\n(.*?)\r?\n\x60{3}\z/im.match(text)
     text = fence[1].strip if fence
     plan = parse_plan(text)
+    plan = uncertainty_plan(plan, text) if tool_calls.positive?
     if !plan && tool_calls.zero? && text.match?(/\A[\p{L}\p{N}]/) && !text.match?(/\A[A-Z_]+:/)
       plan = { 'mode' => 'direct', 'text' => text }
     end
@@ -88,6 +107,26 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   private
+
+  def uncertainty_plan(plan, raw)
+    text = case plan
+           when nil then raw
+           when Hash
+             if plan.keys == ['text'] || (plan['mode'] == 'direct' && plan.size == 2)
+               plan['text']
+             elsif plan.keys.sort == %w[mode parts] && plan['mode'] == 'grounded' && plan['parts'].is_a?(Array) &&
+                   plan['parts'].one? && plan['parts'].first.is_a?(Hash) && plan['parts'].first.keys == ['text']
+               plan['parts'].first['text']
+             end
+           end
+    return plan unless text.is_a?(String) && safe_prose?(text) && !ADDED_ASSERTION.match?(text)
+
+    sentences = text.split(/[.!?।]+/).map(&:strip).reject(&:empty?)
+    return plan unless sentences.size.between?(1, 2) && UNCERTAINTY.match?(sentences.first)
+    return plan if sentences.size == 2 && !REFERRAL.match?(sentences.last)
+
+    { 'mode' => 'unavailable', 'text' => text }
+  end
 
   def reject_output(reason)
     @rejection = reason
@@ -261,6 +300,7 @@ class Plugent::Assistant::Agent::TerminalPlan
 
   def unavailable(plan)
     return if evidence.budget_unclear? || evidence.knowledge_unclear?
+    return if plan['text'].is_a?(String) && ADDED_ASSERTION.match?(plan['text'].unicode_normalize(:nfkc))
 
     nonfactual(plan, 'safe_fallback', 'evidence_unavailable')
   end
