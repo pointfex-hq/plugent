@@ -39,7 +39,7 @@ class Api::V1::Accounts::InboxMembersController < Api::V1::Accounts::BaseControl
     user_ids = params[:user_ids]
     return false unless user_ids.is_a?(Array) && user_ids.all?(Integer)
 
-    (user_ids - Current.account.users.where(id: user_ids).pluck(:id)).empty?
+    (user_ids - Current.account.account_users.administrator.where(user_id: user_ids).pluck(:user_id)).empty?
   end
 
   def fetch_updated_agents

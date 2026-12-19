@@ -35,8 +35,8 @@ class Plugent::ShopContext
     account
   end
 
-  def self.verify_operation!(account, membership, write, owner)
-    raise WriteDenied if (write || owner) && !membership.administrator?
+  def self.verify_operation!(account, membership, write, _owner)
+    raise WriteDenied unless membership.administrator?
     raise DeletionPending if write && account.custom_attributes['marked_for_deletion_at'].present?
   end
 

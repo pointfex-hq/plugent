@@ -69,6 +69,9 @@ module ActiveRecord
           return unless plugent_column?('plugent.knowledge_entries', :topic_revision)
 
           emit_plugent_helper(stream, 'knowledge_scope_schema_v1', 'PlugentKnowledgeScopeSchemaV1')
+          return unless plugent_policy_exists?('catalogue_items', 'owner_catalogue_read')
+
+          emit_plugent_helper(stream, 'owner_catalogue_v1', 'PlugentOwnerCatalogueV1')
         end
 
         def emit_plugent_helper(stream, file, constant, force: false)

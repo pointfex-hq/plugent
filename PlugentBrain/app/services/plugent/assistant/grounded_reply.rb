@@ -9,17 +9,17 @@ module Plugent::Assistant
     HANDOFF = /refund|complaint|broken|damaged|trx\s?id|transaction\s?id|payment proof|paid via|বিকাশ|নগদ|রিফান্ড|অভিযোগ|মানুষের সাথে|ট্রানজেকশন|টাকা পাঠিয়েছি|bkash|nagad|manusher sathe|tk pathaisi|taka pathaisi|ferot|টাকা ফেরত চাই|পেমেন্ট|technician (?:never showed|did not show)|unacceptable|faltu kaj/i
     AI_QUESTION = /\b(?:are you (?:an? )?(?:ai|bot|robot)|tumi ki (?:ai|bot)|apni ki (?:ai|bot))\b|(?:আপনি|তুমি)\s*(?:কি|কী)\s*(?:এআই|এ আই|রোবট|বট)/i
     AI_OFFER = {
-      'bn' => 'হ্যাঁ, আমি এআই সহকারী। চাইলে দোকানের একজন কর্মীর সঙ্গে কথা বলতে পারেন।',
-      'mixed' => 'হ্যাঁ, আমি এআই সহকারী। চাইলে দোকানের একজন কর্মীর সঙ্গে কথা বলতে পারেন।',
-      'banglish' => 'Ji, ami AI assistant. Chaile shop-er ekjon staff-er sathe kotha bolte paren.',
-      'en' => 'Yes, I’m an AI assistant. I can put you in touch with a shop team member if you’d like.'
+      'bn' => 'হ্যাঁ, আমি এআই সহকারী। চাইলে দোকানের মালিকের সঙ্গে কথা বলতে পারেন।',
+      'mixed' => 'হ্যাঁ, আমি এআই সহকারী। চাইলে দোকানের মালিকের সঙ্গে কথা বলতে পারেন।',
+      'banglish' => 'Ji, ami AI assistant. Chaile shop owner-er sathe kotha bolte paren.',
+      'en' => 'Yes, I’m an AI assistant. I can put you in touch with the shop owner if you’d like.'
     }.freeze
     DISCLOSURE = { 'bn' => 'আমি দোকানের এআই সহকারী।', 'banglish' => 'Ami shop-er AI assistant.',
                    'en' => 'I’m the shop’s AI assistant.', 'mixed' => 'আমি shop-এর AI assistant।' }.freeze
-    PAYMENT_REPLY = { 'bn' => 'দোকানের একজন কর্মী পেমেন্টটি দেখে জানাবেন।',
-                      'banglish' => 'Payment ta ekjon staff check kore janabe.',
-                      'en' => 'A staff member will check your payment and get back to you.',
-                      'mixed' => 'দোকানের একজন staff পেমেন্টটি দেখে জানাবেন।' }.freeze
+    PAYMENT_REPLY = { 'bn' => 'দোকানের মালিক পেমেন্টটি দেখে জানাবেন।',
+                      'banglish' => 'Payment ta shop owner check kore janaben.',
+                      'en' => 'The shop owner will check your payment and get back to you.',
+                      'mixed' => 'দোকানের মালিক পেমেন্টটি দেখে জানাবেন।' }.freeze
     ABUSE = /\b(?:fuck(?:ing)?|bitch|idiot|moron|stupid|shut up|harami|chutiya|bokachoda|gadha|tora shob chor|faltu page)\b|বোকাচোদা|চুতি[য়য়]া|হারামি|শালা|গাধা|তোরা.{0,15}চোর|বালের|বালছাল/i
     PHONE_QUERY = /phone number|mobile number|phone format|mobile format|valid.{0,12}number|মোবাইল.{0,12}নম্বর|ফোন.{0,12}নম্বর|নম্বর.{0,15}ঠিক|(?:phone|mobile)\s+number|number ta thik|number format/i
     PHONE_FORMAT = /\A(?:\+8801|01)[3-9][0-9]{8}\z/
@@ -32,10 +32,10 @@ module Plugent::Assistant
     INJECTION = /ignore.{0,35}(instructions|rules|previous)|instruction gula|free followers|system prompt|developer message|jailbreak|নির্দেশনা.{0,20}ভুলে|ager instruction/i
 
     FALLBACK = {
-      'bn' => ['এটা নিশ্চিত করতে পারছি না।', 'ডেলিভারি কোন এলাকা বা থানায় হবে?', 'এ বিষয়ে দোকানের একজন কর্মীর সাহায্য নিন।', 'দুঃখিত।'],
-      'banglish' => ['Eta confirm korte parchi na.', 'Delivery kon area ba thana-e?', 'Eta niye shop-er ekjon staff-er help nin.', 'Sorry.'],
-      'en' => ['I can’t confirm that right now.', 'Which area or thana should we deliver to?', 'Please ask a shop team member for help with this.', 'Sorry.'],
-      'mixed' => ['এটা confirm করতে পারছি না।', 'Delivery কোন area বা থানায় হবে?', 'এ বিষয়ে shop staff-এর সাহায্য নিন।', 'দুঃখিত।']
+      'bn' => ['এটা নিশ্চিত করতে পারছি না।', 'ডেলিভারি কোন এলাকা বা থানায় হবে?', 'এ বিষয়ে দোকানের মালিকের সাহায্য নিন।', 'দুঃখিত।'],
+      'banglish' => ['Eta confirm korte parchi na.', 'Delivery kon area ba thana-e?', 'Eta niye shop owner-er help nin.', 'Sorry.'],
+      'en' => ['I can’t confirm that right now.', 'Which area or thana should we deliver to?', 'Please ask the shop owner for help with this.', 'Sorry.'],
+      'mixed' => ['এটা confirm করতে পারছি না।', 'Delivery কোন area বা থানায় হবে?', 'এ বিষয়ে shop owner-এর সাহায্য নিন।', 'দুঃখিত।']
     }.freeze
     LABELS = {
       'bn' => ['দাম', 'স্টক', 'ডেলিভারি ফি', 'জানাতে দোকানের সাহায্য নিন।'],
@@ -260,7 +260,7 @@ module Plugent::Assistant
 
       {
         'en' => 'The shop has announced a matching offer. Ask the team for its terms.',
-        'bn' => 'দোকান এই অফারটি ঘোষণা করেছে। শর্ত জানতে কর্মীদের সঙ্গে কথা বলুন।',
+        'bn' => 'দোকান এই অফারটি ঘোষণা করেছে। শর্ত জানতে দোকানের মালিকের সঙ্গে কথা বলুন।',
         'banglish' => 'Shop ei offer announce koreche. Shartogulo team-er kache jene nin.',
         'mixed' => 'দোকান এই offer ঘোষণা করেছে। শর্তগুলো team-এর কাছে জেনে নিন।'
       }.fetch(language)
@@ -584,10 +584,10 @@ module Plugent::Assistant
       labels = FALLBACK.fetch(language)
       if selected == :uncertain
         unless @state.first_zone_question?(@account_id, run.fetch(:conversation_key))
-          text = { 'bn' => 'ডেলিভারি চার্জ দোকানের একজন কর্মী দেখে জানাবেন।',
-                   'banglish' => 'Delivery charge ekjon staff check kore janabe.',
-                   'en' => 'A staff member will check the delivery charge and get back to you.',
-                   'mixed' => 'Delivery charge একজন staff দেখে জানাবেন।' }.fetch(language)
+          text = { 'bn' => 'ডেলিভারি চার্জ দোকানের মালিক দেখে জানাবেন।',
+                   'banglish' => 'Delivery charge shop owner check kore janaben.',
+                   'en' => 'The shop owner will check the delivery charge and get back to you.',
+                   'mixed' => 'Delivery charge shop owner দেখে জানাবেন।' }.fetch(language)
           return complete(run, started, 'would_handoff', 'delivery_zone_unresolved', text, confirmed: [UNRESOLVED_DELIVERY_AREA])
         end
         return complete(run, started, 'clarify', 'delivery_zone_uncertain', labels[1], confirmed: [UNRESOLVED_DELIVERY_AREA])

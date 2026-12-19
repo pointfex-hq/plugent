@@ -152,7 +152,8 @@ describe('useGoToCommands', () => {
 
     const ids = goToCommands.value.map(cmd => cmd.id);
     expect(ids).not.toContain('open_automation_settings');
-    expect(ids).toContain('open_agent_settings');
+    expect(ids).toContain('open_inbox_settings');
+    expect(ids).not.toContain('open_agent_settings');
   });
 
   it('should filter commands based on feature flags', () => {
@@ -228,7 +229,6 @@ describe('useGoToCommands', () => {
 
     expect(goToCommands.value.map(cmd => cmd.id).sort()).toEqual([
       'open_account_settings',
-      'open_agent_settings',
       'open_billing_settings',
       'open_inbox_settings',
       'open_security_settings',

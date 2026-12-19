@@ -11,12 +11,12 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::V1::Accounts::Pluge
     cursor = params[:cursor]
     return render_plugent_error(:unprocessable_entity, 'invalid_cursor', ['cursor']) unless valid_cursor?(cursor)
 
-    payload = with_shop(owner: false) { |account| catalogue_page(account, cursor) }
+    payload = with_shop { |account| catalogue_page(account, cursor) }
     render json: payload
   end
 
   def show
-    data = with_shop(owner: false) do |account|
+    data = with_shop do |account|
       item = catalogue_item!(account, params[:id])
       images = images_for(item)
       warnings = item.kind == 'product' && images.empty? ? ['image_missing'] : []

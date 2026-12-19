@@ -286,6 +286,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
 
     human = orchestrator.call(context: context, message: 'Please connect me to a human agent')
     expect(human).to include(outcome: 'would_handoff', reason_code: 'human_requested')
+    expect(human.fetch(:reply_text)).to include('shop owner')
     expect(provider.requests).to be_empty
   end
 

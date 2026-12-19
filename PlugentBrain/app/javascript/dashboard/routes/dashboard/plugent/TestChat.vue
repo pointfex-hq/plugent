@@ -51,6 +51,10 @@ const canPreview = computed(
     !previewReason.value
 );
 const usage = ref(null);
+const photoEnabled = computed(() => usage.value?.photo_enabled === true);
+watch(photoEnabled, enabled => {
+  if (!enabled) photo.value = null;
+});
 const usageUnavailable = ref(false);
 let session = null;
 let generation = 0;
@@ -154,6 +158,24 @@ async function loadSettings() {
   }
 }
 
+async function loadUsage() {
+  if (!isAdmin.value || !accountId.value) return;
+  const shop = accountId.value;
+  const version = generation;
+  try {
+    const response = await getWorkspace(shop, 'test_chat/usage');
+    if (version !== generation || shop !== accountId.value || !isAdmin.value)
+      return;
+    usage.value = response.data.data;
+    usageUnavailable.value = false;
+  } catch {
+    if (version !== generation || shop !== accountId.value || !isAdmin.value)
+      return;
+    usage.value = null;
+    usageUnavailable.value = true;
+  }
+}
+
 async function toggleAssistant(event) {
   const nextValue = Boolean(event.target.checked);
   if (!settingsLoaded.value || savingSettings.value) return;
@@ -171,6 +193,7 @@ async function toggleAssistant(event) {
     if (scope !== settingsScope) return;
     applySettings(response.data);
     if (previewReason.value) reset();
+    loadUsage();
   } catch (failure) {
     if (scope !== settingsScope || lostAccess(failure)) return;
     if (failure.response?.status === 409) {
@@ -182,24 +205,6 @@ async function toggleAssistant(event) {
     settingsError.value = t('PLUGENT_TEST_CHAT.settingsError');
   } finally {
     if (scope === settingsScope) savingSettings.value = false;
-  }
-}
-
-async function loadUsage() {
-  if (!isAdmin.value || !accountId.value) return;
-  const shop = accountId.value;
-  const version = generation;
-  try {
-    const response = await getWorkspace(shop, 'test_chat/usage');
-    if (version !== generation || shop !== accountId.value || !isAdmin.value)
-      return;
-    usage.value = response.data.data;
-    usageUnavailable.value = false;
-  } catch {
-    if (version !== generation || shop !== accountId.value || !isAdmin.value)
-      return;
-    usage.value = null;
-    usageUnavailable.value = true;
   }
 }
 
@@ -432,7 +437,7 @@ function send() {
           <h2 class="font-semibold text-n-slate-12 sm:col-span-2">
             {{ t('PLUGENT_TEST_CHAT.usage', { date: usage.date }) }}
           </h2>
-          <p>
+          <p v-if="photoEnabled">
             {{
               t('PLUGENT_TEST_CHAT.photoUsage', {
                 used: usage.photo_attempts,
@@ -624,7 +629,7 @@ function send() {
             {{ settingsError }}
           </p>
           <label
-            v-if="canPreview"
+            v-if="canPreview && photoEnabled"
             class="grid gap-2 text-sm font-medium text-n-slate-11"
           >
             {{ t('PLUGENT_TEST_CHAT.photo') }}

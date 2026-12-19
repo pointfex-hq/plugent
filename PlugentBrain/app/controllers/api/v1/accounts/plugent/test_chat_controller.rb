@@ -37,7 +37,9 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   def usage
     response.headers['Cache-Control'] = 'private, no-store'
     account_id = preview_account_id
-    render json: { data: ::Plugent::Assistant::ReplyBudget.new.usage(account_id) }
+    usage = ::Plugent::Assistant::ReplyBudget.new.usage(account_id)
+    enabled = ::Plugent::Assistant::PhotoEncoder.configured? && current_policy.photo_enabled?
+    render json: { data: usage.merge(photo_enabled: enabled) }
   end
 
   private

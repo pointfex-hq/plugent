@@ -44,6 +44,7 @@ beforeEach(() => {
         data: {
           data: {
             date: '2026-12-12',
+            photo_enabled: true,
             photo_attempts: 0,
             photo_limit: 100,
             model_reserved_micro_bdt: 0,
@@ -439,6 +440,16 @@ it('retains the request after a failed cancel and releases it on expiry', async 
   expect(view.text()).toContain('unavailable or expired');
   expect(view.find('[data-testid="cancel-preview"]').exists()).toBe(false);
   expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+});
+
+it('hides the photo input when matching is disabled', async () => {
+  getWorkspace.mockResolvedValue({
+    data: { data: { revision: 4, assistant_enabled: true, photo_enabled: false } },
+  });
+  const view = mountTestChat();
+  await flushPromises();
+  expect(view.find('input[type="file"]').exists()).toBe(false);
+  expect(view.get('form').exists()).toBe(true);
 });
 
 it('cancels a paused photo on unmount without uploading it again', async () => {

@@ -4,12 +4,12 @@ const reasons = {
     bn: 'নিরাপত্তাজনিত উদ্বেগ। উত্তরে আগে জরুরি সেবায় ফোন করতে বলা হয়েছে।',
   },
   payment_proof: {
-    en: 'Payment proof needs a staff check.',
-    bn: 'পেমেন্টের প্রমাণ একজন কর্মীকে যাচাই করতে হবে।',
+    en: 'The owner needs to verify the payment proof.',
+    bn: 'পেমেন্টের প্রমাণ মালিককে যাচাই করতে হবে।',
   },
   delivery_zone_unresolved: {
-    en: 'A staff member needs to check the delivery area.',
-    bn: 'ডেলিভারির এলাকা একজন কর্মীকে যাচাই করতে হবে।',
+    en: 'The owner needs to check the delivery area.',
+    bn: 'ডেলিভারির এলাকা মালিককে যাচাই করতে হবে।',
   },
 };
 
@@ -17,10 +17,10 @@ export function handoffText(handoff, locale = 'en') {
   if (handoff?.state !== 'waiting_for_human') return null;
   const language = locale === 'bn' ? 'bn' : 'en';
   const fallback = {
-    en: 'A staff member needs to review this request.',
-    bn: 'একজন কর্মীকে এই অনুরোধটি দেখতে হবে।',
+    en: 'The owner needs to review this request.',
+    bn: 'মালিককে এই অনুরোধটি দেখতে হবে।',
   };
-  const waiting = language === 'bn' ? 'কর্মীর অপেক্ষায়' : 'Waiting for a human';
+  const waiting = language === 'bn' ? 'মালিকের অপেক্ষায়' : 'Waiting for a human';
   return {
     title: handoff.reason === 'safety_emergency' ? 'Would hand off' : waiting,
     reason: Object.hasOwn(reasons, handoff.reason)

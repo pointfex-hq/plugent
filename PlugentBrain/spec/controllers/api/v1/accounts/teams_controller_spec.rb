@@ -52,113 +52,12 @@ RSpec.describe 'Teams API', type: :request do
     end
   end
 
-  describe 'POST /api/v1/accounts/{account.id}/teams' do
-    context 'when it is an unauthenticated user' do
-      it 'returns unauthorized' do
-        post "/api/v1/accounts/#{account.id}/teams"
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context 'when it is an authenticated user' do
-      let(:agent) { create(:user, account: account, role: :agent) }
-      let(:administrator) { create(:user, account: account, role: :administrator) }
-
-      it 'returns unathorized for agent' do
-        params = { name: 'Test Team' }
-
-        post "/api/v1/accounts/#{account.id}/teams",
-             params: params,
-             headers: agent.create_new_auth_token,
-             as: :json
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-
-      it 'creates a new team when its administrator' do
-        params = { name: 'test-team' }
-
-        post "/api/v1/accounts/#{account.id}/teams",
-             params: params,
-             headers: administrator.create_new_auth_token,
-             as: :json
-
-        expect(response).to have_http_status(:success)
-        expect(response).to conform_schema(200)
-        expect(Team.count).to eq(2)
-      end
-    end
-  end
-
-  describe 'PUT /api/v1/accounts/{account.id}/teams/:id' do
-    context 'when it is an unauthenticated user' do
-      it 'returns unauthorized' do
-        put "/api/v1/accounts/#{account.id}/teams/#{team.id}"
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context 'when it is an authenticated user' do
-      let(:agent) { create(:user, account: account, role: :agent) }
-      let(:administrator) { create(:user, account: account, role: :administrator) }
-
-      it 'returns unauthorized for agent' do
-        params = { name: 'new-team' }
-
-        put "/api/v1/accounts/#{account.id}/teams/#{team.id}",
-            params: params,
-            headers: agent.create_new_auth_token,
-            as: :json
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-
-      it 'updates an existing team when its an administrator' do
-        params = { name: 'new-team' }
-
-        put "/api/v1/accounts/#{account.id}/teams/#{team.id}",
-            params: params,
-            headers: administrator.create_new_auth_token,
-            as: :json
-
-        expect(response).to have_http_status(:success)
-        expect(response).to conform_schema(200)
-        expect(team.reload.name).to eq('new-team')
-      end
-    end
-  end
-
-  describe 'DELETE /api/v1/accounts/{account.id}/teams/:id' do
-    context 'when it is an unauthenticated user' do
-      it 'returns unauthorized' do
-        delete "/api/v1/accounts/#{account.id}/teams/#{team.id}"
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-    end
-
-    context 'when it is an authenticated user' do
-      let(:agent) { create(:user, account: account, role: :agent) }
-      let(:administrator) { create(:user, account: account, role: :administrator) }
-
-      it 'return unauthorized for agent' do
-        delete "/api/v1/accounts/#{account.id}/teams/#{team.id}",
-               headers: agent.create_new_auth_token,
-               as: :json
-
-        expect(response).to have_http_status(:unauthorized)
-      end
-
-      it 'destroys the team when its administrator' do
-        delete "/api/v1/accounts/#{account.id}/teams/#{team.id}",
-               headers: administrator.create_new_auth_token,
-               as: :json
-
-        expect(response).to have_http_status(:success)
-        expect(Team.count).to eq(0)
-      end
+  it 'retains only read routes for legacy teams' do
+    collection = "/api/v1/accounts/#{account.id}/teams"
+    expect { Rails.application.routes.recognize_path(collection, method: :post) }.to raise_error(ActionController::RoutingError)
+    %i[put patch delete].each do |method|
+      expect { Rails.application.routes.recognize_path("#{collection}/#{team.id}", method: method) }
+        .to raise_error(ActionController::RoutingError)
     end
   end
 end

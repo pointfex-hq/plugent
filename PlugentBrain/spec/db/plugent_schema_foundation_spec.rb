@@ -59,7 +59,8 @@ RSpec.describe 'Plugent database foundation (P2.1-01)', type: :model do
         'PlugentShopFieldsSchemaV1.install(connection, force: :cascade)',
         'PlugentFeeConfirmationSchemaV1.install(connection)',
         'PlugentOptionOrderSchemaV1.install(connection)',
-        'PlugentKnowledgeScopeSchemaV1.install(connection)'
+        'PlugentKnowledgeScopeSchemaV1.install(connection)',
+        'PlugentOwnerCatalogueV1.install(connection)'
       ]
 
       positions = expected_helpers.map { |helper| dumped.index(helper) }
@@ -68,9 +69,9 @@ RSpec.describe 'Plugent database foundation (P2.1-01)', type: :model do
     end
   end
 
-  describe 'plan/gate-1/phase1-runtime.sql photo embedding grants' do
+  describe 'ops/local/phase1-runtime.sql photo embedding grants' do
     let(:role_name) { "plugent_p21_grant_test_role_#{Process.pid}" }
-    let(:runtime_sql_path) { Rails.root.join('../plan/gate-1/phase1-runtime.sql') }
+    let(:runtime_sql_path) { Rails.root.join('../ops/local/phase1-runtime.sql') }
 
     after do
       connection.execute('RESET ROLE')

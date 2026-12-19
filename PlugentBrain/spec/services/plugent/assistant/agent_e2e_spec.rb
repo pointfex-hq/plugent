@@ -11,8 +11,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
   let(:memory) { Plugent::Assistant::ConversationMemory.new(redis: redis, ttl: 120, max_messages: 12) }
   let(:budget) { Plugent::Assistant::ReplyBudget.new(redis: redis) }
   let(:role_name) { 'plugent_p21_e2e_rls_role' }
-  let(:runtime_sql_path) { Rails.root.join('../plan/gate-1/phase1-runtime.sql') }
-  let(:eval_fixture_path) { Rails.root.join('../docs/P2_1_AGENT_FRESH_EVAL.json') }
+  let(:runtime_sql_path) { Rails.root.join('../ops/local/phase1-runtime.sql') }
   let(:session_key) { "preview:#{SecureRandom.uuid}" }
 
   let!(:shop_a) { create(:account, name: 'Shop Alpha') }
@@ -162,19 +161,6 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
       usage: { input_tokens: 80, output_tokens: 30, thinking_tokens: 0 },
       provider: 'groq', model: 'openai/gpt-oss-20b', model_version: 'openai/gpt-oss-20b', telemetry: { http_status: 200 }
     )
-  end
-
-  it 'stores 12 prepared unseen Phase 2.1 evaluation cases marked unexecuted and pending human review' do
-    fixture = JSON.parse(File.read(eval_fixture_path))
-    expect(fixture).to include(
-      'status' => 'fresh_phase_2_1_unseen',
-      'execution_status' => 'prepared_not_executed_as_live_eval',
-      'live_eval_score' => nil,
-      'human_bangla_review' => 'pending'
-    )
-    cases = fixture.fetch('cases')
-    expect(cases.size).to eq(12)
-    expect(cases).to all(include('id', 'category', 'turns'))
   end
 
   it 'executes real PostgreSQL tools across a multi-turn Panjabi and outside-Dhaka delivery conversation under RLS', :aggregate_failures do

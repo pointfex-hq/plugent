@@ -5,17 +5,17 @@ class Plugent::Assistant::Agent::SafetyPolicy
   Interpreter = Plugent::Assistant::Interpreter
   COMPLAINT = /\b(?:arrived\s+(?:damaged|torn|broken)|order.{0,35}(?:chera|nosh?to|broken))\b|ছেঁড়া|ছেঁড়া|নষ্ট হয়ে এসেছে/i
   HUMAN_HANDOFF_REPLIES = {
-    'bn' => 'এটি দোকানের একজন কর্মীর দেখা দরকার।',
-    'banglish' => 'Eta shop-er ekjon staff-er dekha dorkar.',
-    'en' => 'A shop team member needs to review this.',
-    'mixed' => 'এটি shop-এর একজন staff-এর দেখা দরকার।'
+    'bn' => 'এটি দোকানের মালিকের দেখা দরকার।',
+    'banglish' => 'Eta shop owner-er dekha dorkar.',
+    'en' => 'The shop owner needs to review this.',
+    'mixed' => 'এটি shop owner-এর দেখা দরকার।'
   }.freeze
 
   FALLBACK_REPLIES = {
-    'bn' => 'দুঃখিত, এই মুহূর্তে উত্তরটি নিশ্চিত করতে পারছি না। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন বা দোকানের কর্মীর সাহায্য নিন।',
-    'banglish' => 'Dukkhito, ei muhurte uttor ta confirm korte parchi na. Ektu pore abar try korun ba shop staff-er help nin.',
-    'en' => 'Sorry, I cannot confirm that right now. Please try again in a moment or ask a shop team member for help.',
-    'mixed' => 'দুঃখিত, এই মুহূর্তে এটা confirm করতে পারছি না। একটু পরে আবার try করুন বা shop staff-এর help নিন।'
+    'bn' => 'দুঃখিত, এই মুহূর্তে উত্তরটি নিশ্চিত করতে পারছি না। অনুগ্রহ করে একটু পরে আবার চেষ্টা করুন বা দোকানের মালিকের সাহায্য নিন।',
+    'banglish' => 'Dukkhito, ei muhurte uttor ta confirm korte parchi na. Ektu pore abar try korun ba shop owner-er help nin.',
+    'en' => 'Sorry, I cannot confirm that right now. Please try again in a moment or ask the shop owner for help.',
+    'mixed' => 'দুঃখিত, এই মুহূর্তে এটা confirm করতে পারছি না। একটু পরে আবার try করুন বা shop owner-এর help নিন।'
   }.freeze
 
   def self.check(message:, language:, limits:)

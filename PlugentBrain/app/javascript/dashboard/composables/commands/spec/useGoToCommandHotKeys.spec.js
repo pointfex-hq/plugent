@@ -148,16 +148,13 @@ describe('useGoToCommandHotKeys', () => {
     expect(adminOnlyCommands.length).toBe(0);
   });
 
-  it('should include commands for both admin and agent roles when user is admin', () => {
+  it('offers inbox and profile controls without staff management', () => {
     const { goToCommandHotKeys } = useGoToCommandHotKeys();
-    const adminCommand = goToCommandHotKeys.value.find(cmd =>
-      cmd.id.includes('agent_settings')
-    );
-    const agentCommand = goToCommandHotKeys.value.find(cmd =>
-      cmd.id.includes('profile_settings')
-    );
-    expect(adminCommand).toBeDefined();
-    expect(agentCommand).toBeDefined();
+    const ids = goToCommandHotKeys.value.map(cmd => cmd.id);
+    expect(ids).toContain('open_inbox_settings');
+    expect(ids).toContain('open_profile_settings');
+    expect(ids).not.toContain('open_agent_settings');
+    expect(ids).not.toContain('open_team_settings');
   });
 
   it('should include commands granted by a custom role permission', () => {
@@ -213,7 +210,6 @@ describe('useGoToCommandHotKeys', () => {
 
     expect(goToCommandHotKeys.value.map(cmd => cmd.id).sort()).toEqual([
       'open_account_settings',
-      'open_agent_settings',
       'open_billing_settings',
       'open_inbox_settings',
     ]);

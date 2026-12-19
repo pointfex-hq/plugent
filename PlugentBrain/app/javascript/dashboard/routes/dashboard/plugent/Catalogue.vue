@@ -93,7 +93,7 @@ async function save() {
 }
 
 watch(
-  accountId,
+  [accountId, isAdmin],
   () => {
     generation += 1;
     items.value = [];
@@ -102,7 +102,9 @@ watch(
     saveError.value = '';
     saved.value = false;
     saving.value = false;
-    refresh();
+    loading.value = false;
+    listError.value = '';
+    if (isAdmin.value) refresh();
   },
   { immediate: true, flush: 'sync' }
 );
@@ -116,6 +118,7 @@ const fieldClass = workspaceFieldClass;
 
 <template>
   <main
+    v-if="isAdmin"
     class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
   >
     <div class="mx-auto w-full max-w-6xl space-y-7">

@@ -7,6 +7,8 @@ class Platform::Api::V1::AccountUsersController < PlatformController
   end
 
   def create
+    return head :forbidden unless account_user_params[:role] == 'administrator'
+
     @account_user = @resource.account_users.find_or_initialize_by(user_id: account_user_params[:user_id])
     @account_user.update!(account_user_params)
     render json: @account_user

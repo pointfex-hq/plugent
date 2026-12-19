@@ -23,8 +23,8 @@
         "BODY": "Authenticate your account and create an inbox."
       },
       "AGENT": {
-        "TITLE": "Add Agents",
-        "BODY": "Add agents to the created inbox."
+        "TITLE": "Connect my account",
+        "BODY": "Manage this inbox with your shop owner account."
       },
       "FINISH": {
         "TITLE": "Voilà!",

@@ -10,6 +10,8 @@ class SuperAdmin::AccountUsersController < SuperAdmin::ApplicationController
   end
 
   def create
+    return head :forbidden unless resource_params[:role] == 'administrator'
+
     resource = resource_class.new(resource_params)
     authorize_resource(resource)
 

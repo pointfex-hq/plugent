@@ -38,6 +38,18 @@ RSpec.describe 'Platform Account Users API', type: :request do
     context 'when it is an authenticated platform app' do
       let(:platform_app) { create(:platform_app) }
 
+      it 'rejects explicit and default staff provisioning' do
+        user = create(:user)
+        create(:platform_app_permissible, platform_app: platform_app, permissible: account)
+        [{ role: 'agent' }, {}].each do |attributes|
+          post "/platform/api/v1/accounts/#{account.id}/account_users",
+               params: attributes.merge(user_id: user.id),
+               headers: { api_access_token: platform_app.access_token.token }, as: :json
+          expect(response).to have_http_status(:forbidden)
+          expect(account.account_users.exists?(user_id: user.id)).to be(false)
+        end
+      end
+
       it 'creates a new account user for the account' do
         user = create(:user)
         create(:platform_app_permissible, platform_app: platform_app, permissible: account)

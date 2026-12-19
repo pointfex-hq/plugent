@@ -29,7 +29,6 @@ import InboxReconnectionRequired from './components/InboxReconnectionRequired.vu
 import VoiceConfigurationPage from './settingsPage/VoiceConfigurationPage.vue';
 import WhatsappCallingPage from './settingsPage/WhatsappCallingPage.vue';
 import CustomerSatisfactionPage from './settingsPage/CustomerSatisfactionPage.vue';
-import CollaboratorsPage from './settingsPage/CollaboratorsPage.vue';
 import BotConfiguration from './components/BotConfiguration.vue';
 import AccountHealth from './components/AccountHealth.vue';
 import TwilioHealth from './components/TwilioHealth.vue';
@@ -61,7 +60,6 @@ export default {
     Banner,
     BotConfiguration,
     ChannelName,
-    CollaboratorsPage,
     ConfigurationPage,
     BandwidthConfiguration,
     InboxReconnectionRequired,
@@ -201,10 +199,6 @@ export default {
           key: 'inbox-settings',
           name: this.$t('INBOX_MGMT.TABS.SETTINGS'),
         },
-        {
-          key: 'collaborators',
-          name: this.$t('INBOX_MGMT.TABS.COLLABORATORS'),
-        },
       ];
 
       visibleToAllChannelTabs = [
@@ -331,7 +325,7 @@ export default {
       return getInboxIconByType(type, medium, 'line', voiceEnabled);
     },
     bannerMaxWidth() {
-      const narrowTabs = ['collaborators', 'bot-configuration'];
+      const narrowTabs = ['bot-configuration'];
       const wideIfWebWidget = ['configuration', 'inbox-settings'];
       if (narrowTabs.includes(this.selectedTabKey)) return 'max-w-4xl';
       if (wideIfWebWidget.includes(this.selectedTabKey)) {
@@ -1474,9 +1468,6 @@ export default {
           </div>
         </div>
 
-        <div v-if="selectedTabKey === 'collaborators'" class="mx-6 max-w-4xl">
-          <CollaboratorsPage :inbox="inbox" />
-        </div>
         <div
           v-if="selectedTabKey === 'configuration'"
           class="mx-6"

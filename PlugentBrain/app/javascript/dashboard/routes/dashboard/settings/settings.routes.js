@@ -6,7 +6,6 @@ import {
 
 import account from './account/account.routes';
 import agent from './agents/agent.routes';
-import assignmentPolicy from './assignmentPolicy/assignmentPolicy.routes';
 import agentBot from './agentBots/agentBot.routes';
 import attributes from './attributes/attributes.routes';
 import automation from './automation/automation.routes';
@@ -21,7 +20,6 @@ import macros from './macros/macros.routes';
 import reports from './reports/reports.routes';
 import store from '../../../store';
 import sla from './sla/sla.routes';
-import teams from './teams/teams.routes';
 import customRoles from './customRoles/customRole.routes';
 import profile from './profile/profile.routes';
 import security from './security/security.routes';
@@ -51,7 +49,6 @@ export default {
     },
     ...account.routes,
     ...agent.routes,
-    ...assignmentPolicy.routes,
     ...agentBot.routes,
     ...attributes.routes,
     ...automation.routes,
@@ -66,7 +63,6 @@ export default {
     ...macros.routes,
     ...reports.routes,
     ...sla.routes,
-    ...teams.routes,
     ...customRoles.routes,
     ...profile.routes,
     ...security.routes,

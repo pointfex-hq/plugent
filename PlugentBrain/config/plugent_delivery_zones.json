@@ -47,7 +47,7 @@
       "corporation": null,
       "zone": null,
       "needs_review": true,
-      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+      "source": "Pilot delivery allowlist. See docs/SYSTEM.md"
     },
     {
       "key": "gazipur",
@@ -58,7 +58,7 @@
       "corporation": null,
       "zone": null,
       "needs_review": true,
-      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+      "source": "Pilot delivery allowlist. See docs/SYSTEM.md"
     },
     {
       "key": "narayanganj",
@@ -69,7 +69,7 @@
       "corporation": null,
       "zone": null,
       "needs_review": true,
-      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+      "source": "Pilot delivery allowlist. See docs/SYSTEM.md"
     },
     {
       "key": "keraniganj",
@@ -80,7 +80,7 @@
       "corporation": null,
       "zone": null,
       "needs_review": true,
-      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+      "source": "Pilot delivery allowlist. See docs/SYSTEM.md"
     },
     {
       "key": "tongi",
@@ -91,7 +91,7 @@
       "corporation": null,
       "zone": null,
       "needs_review": true,
-      "source": "P2-01 owner decision; see docs/P2-01_TEST_CHAT_CONTRACT.md"
+      "source": "Pilot delivery allowlist. See docs/SYSTEM.md"
     },
     {
       "zone": "outside",

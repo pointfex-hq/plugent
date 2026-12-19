@@ -9,7 +9,7 @@ RSpec.describe Plugent::Assistant::PreviewIdentity do
   let(:identity) { described_class.new(account_id: shop.id, actor_id: admin.id) }
   let(:store) { Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: admin.id) }
   let(:second) { Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: other.id) }
-  let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379')) }
+  let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence) }
   let(:id) { SecureRandom.uuid }
   let(:keys) { Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: admin.id) }
 

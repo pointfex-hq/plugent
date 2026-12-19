@@ -199,7 +199,7 @@ RSpec.describe Plugent::Assistant::LlmRuntimeControlService do
     conn.execute("CREATE ROLE #{role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS")
     conn.execute("GRANT USAGE ON SCHEMA public TO #{role}")
     conn.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO #{role}")
-    File.readlines(Rails.root.join('../plan/gate-1/phase1-runtime.sql')).map(&:strip).select { |l| l.start_with?('GRANT ') }.each do |stmt|
+    File.readlines(Rails.root.join('../ops/local/phase1-runtime.sql')).map(&:strip).select { |l| l.start_with?('GRANT ') }.each do |stmt|
       conn.execute(stmt.gsub('gate1_runtime', role))
     end
 

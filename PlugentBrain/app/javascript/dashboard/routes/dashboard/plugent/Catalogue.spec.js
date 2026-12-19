@@ -76,7 +76,7 @@ it('submits the decimal price as text and renders the saved item', async () => {
   expect(view.get('tbody').text()).toContain('Cotton shirt');
 });
 
-it('discards a previous shop response and keeps the view read-only for Staff', async () => {
+it('discards a previous shop response and clears the view when owner access is lost', async () => {
   let finishPrevious;
   listCatalogue.mockImplementationOnce(
     () =>
@@ -95,10 +95,19 @@ it('discards a previous shop response and keeps the view read-only for Staff', a
   );
   await flushPromises();
 
-  expect(view.text()).toContain('This shop has no catalogue items yet.');
+  expect(view.find('main').exists()).toBe(false);
   expect(view.text()).not.toContain('Private shop item');
   expect(view.find('form').exists()).toBe(false);
   expect(view.findComponent(RouterLinkStub).exists()).toBe(false);
+});
+
+it('does not fetch a catalogue without owner access', async () => {
+  state.isAdmin.value = false;
+  listCatalogue.mockClear();
+  const view = mountCatalogue();
+  await flushPromises();
+  expect(listCatalogue).not.toHaveBeenCalled();
+  expect(view.find('main').exists()).toBe(false);
 });
 
 it('starts a zero-price draft only after the owner confirms', async () => {

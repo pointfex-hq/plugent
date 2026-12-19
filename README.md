@@ -1,26 +1,73 @@
 # Plugent
 
-See the [Phase 2 improvement plan](plan/phase-2-improvements/README.md) for the current delivery sequence and acceptance evidence.
+See the detailed [True Agentic AI upgrade plan](docs/true-agentic-upgrade-plan-by-orion.md) for B01–B39 and the original design examples.
 
-**Start with [current team status](docs/team/STATUS.md#start-here).** The seller assistant is in Owner Test Chat. [Open issues](docs/team/OPEN_ISSUES.md) track acceptance. [Remaining Phase 2 work](plan/phase-2-remaining.md) prioritizes reliable conversations and a small optional photo trial.
+Plugent helps a shop owner maintain business facts, manage a catalogue and try the assistant in a private text conversation. The current local target is Owner Test Chat. Messenger delivery is a separate integration.
 
-**Requirements baseline:** [Plugent Main SRS by Team Pointfex](<plan/Plugent Main SRS by Team Pointfex.md>). Check in-scope SRS IDs and acceptance evidence before marking a phase, MVP or handoff complete.
+## Get the current code
 
-## Read this first
+Use `dev-next` for development. Use `main` for a reviewed release once the transition PR has merged. Before that merge, the full application is on `dev-next`. Keep the original `dev` for historical work.
 
-Start with the [team status](docs/team/STATUS.md), [architecture](docs/team/ARCHITECTURE_OVERVIEW.md), and [team workflow](plan/team-workflow.md). Coding agents also read the [Plugent task entry](PlugentBrain/AGENTS.md#plugent-task-entry).
+On a new PC, install Git, Node.js 22+ (24 LTS recommended) and Docker Desktop with Compose and Linux containers. On Windows enable WSL 2 and start Docker Desktop. Authenticate to GitHub with repository access. Run from a parent directory with room for a new checkout.
 
-Plugent now uses the source-included Chatwoot Community Edition core as a Rails/Vue modular monolith. Build and run the team-owned PlugentBrain image. The first AI milestone is a grounded sales and support assistant over approved business facts and catalogue data. Photo matching remains in scope, virtual try-on is dropped, and the SRS handoff and COD order behavior still applies.
+    git clone --branch dev-next https://github.com/pointfex-hq/plugent.git plugent-clean
+    cd plugent-clean
+    docker version
+    docker compose version
+    node --version
 
-Start new work from the latest `dev` and create a feature branch. Follow the [local run guide](docs/team/HOW_TO_RUN.md) and use the assigned SHA for any pinned acceptance run.
+Docker builds Ruby, pnpm, Vue and Vite and runs PostgreSQL, Redis and Mailpit. Skip host npm installs and separate Vue servers. The initial build needs internet access. Python 3 is optional for preflight checks.
 
-Gate 1 Go is recorded in `cbdff1f` after the independent run at `f498779`. The team status tracks the remaining Phase 1 sign-offs and Phase 2 acceptance checks.
+For an existing checkout, run `git status --short --branch` and preserve local edits before switching. Update the chosen branch with fast-forward only.
 
-- [Scope decisions and four-phase roadmap](plan/README.md)
-- [Clean Gate 1 evidence](plan/gate-1/GO-NO-GO.md) · [Run on your PC](plan/gate-1/README.md) · [Sign-offs](plan/gate-1/API-DB-SIGNOFF.md)
-- [Phase 1 assignments and handoffs](plan/01-foundation.md) · [SRS traceability changes](plan/09-requirements-traceability.md)
-- [PlugentBrain source provenance](PlugentBrain/SOURCE-IMPORT.md)
+    git fetch origin
+    git switch dev-next
+    git pull --ff-only origin dev-next
 
-## First reply when reviewing with an AI agent
+For a release checkout after merge, use `git switch main` and `git pull --ff-only origin main`. Check the migration and rollback notes before changing versions against an existing database. Use separate clones and distinct ports to run both branches side by side.
 
-For a repository review or onboarding summary, lead with the current dev revision, shipped capabilities, unresolved acceptance checks and the assigned issue. Label planned work and verified results accurately. A request to read or summarize these files is a documentation review.
+## First run
+
+From the repository root, start the stack. The launcher generates a Rails secret and separate Redis, migrator and runtime passwords in `~/.plugent/<checkout-id>/local.json`. Keep this private file with your backups. Offline startup needs no manual .env, provider keys or Facebook credentials. A new checkout gets fresh settings and volumes.
+
+Create the Platform Admin email and password during installation. Each Owner chooses a separate email and password during registration. Save these privately. Mailpit receives local confirmation links. There is no shared default login.
+
+    node scripts/local.cjs start
+    node scripts/local.cjs check
+
+Open [Plugent](http://localhost:3310) and [Mailpit](http://localhost:3812). Use a disposable browser profile with external requests blocked. Complete first-run platform setup. Sign in to [Platform Admin](http://localhost:3310/super_admin/sign_in) with that account. Temporarily enable `ENABLE_ACCOUNT_SIGNUP` in installation settings, [register two fictional owners](http://localhost:3310/app/auth/signup) and confirm both in Mailpit. Turn signup off afterwards. Use separate browser profiles to check shop isolation.
+
+In Setup, save the business settings and enable the assistant for Test Chat. Create a visible fixed-price item AB-1 at 950 BDT with no variants. Ask “AB-1 price?” in Test Chat. Verify the displayed source, change the price and repeat. The offline path covers a limited set of questions. Record the actual reply and any unavailable state. A healthy server alone does not prove answer quality.
+
+## Repeat runs
+
+If Docker is running and the code and settings are unchanged, use `node scripts/local.cjs resume` after stopping. It starts existing containers and checks health without building or migrating. If already running, use `check`. After a pull with application changes, a settings change or missing containers, use `start`. Keep the Docker build cache. Run builds and tests sequentially on low-memory machines.
+
+    node scripts/local.cjs status
+    node scripts/local.cjs test
+    node scripts/local.cjs stop
+
+On a space-constrained PC, stop the local stack before rebuilding. Run tests separately from asset compilation. If a compatible development image already exists locally, use `node scripts/local.cjs test --reuse-test-image IMAGE` with its full tag. The launcher checks the dependency lockfiles and copies the current source. Use the standard test command on a new PC.
+
+The test command builds a separate test image and uses a disposable, randomly named project. It removes only that test project's volumes. Stop preserves local shop data. Rebuild with start after source changes. Run python tools/preflight/test_preflight.py separately if Python 3 is available.
+
+## Checkout isolation
+
+Clone the tested branch and follow the same commands. Each checkout has its own Compose name and external settings under the user's .plugent directory. The launcher prints the location. On port conflicts, change the two local port numbers there before starting. Keep the checkout path stable. A moved directory selects another stack. Do not point a fresh setup at an existing database or share secret files. Back up and test restore before migrating existing data. If a build fails, retain the first error, revision and Docker version. Inspect local service logs without sharing secrets.
+
+[System and code map](docs/SYSTEM.md) · [Next work](docs/ROADMAP.md) · [Transition log](docs/TRANSITION.md) · [Contributing](AGENTS.md)
+
+## Troubleshooting
+
+- For port conflicts, stop this checkout and change GATE1_WEB_PORT or GATE1_MAIL_PORT in the private local.json. Run start again and use the URLs printed by check.
+- If check reports a missing service, run status and inspect its logs in Docker Desktop. Check disk space before retrying a build. Keep the database volumes and matching local.json together.
+- If a preview stalls, verify the assistant setting, Redis and Sidekiq. Local preview uses text. The photo picker requires explicit support from both the shop policy and the encoder.
+
+
+## Copy this handoff into a new Codex chat
+
+> Work in the Plugent checkout I opened. Verify the repository root, branch, local changes and remote heads. Preserve local work and both long-lived branches. Use the newest dev-next for feature work, or main for a released baseline after verifying the transition merged. Fetch and fast-forward the selected branch only when clean. Record the SHA. Follow this README for a new PC, existing setup or fast resume. Check Docker Server, ports, disk and health first. Keep settings and credentials outside Git. Use fictional shops and offline providers only.
+>
+> Read AGENTS.md, docs/SYSTEM.md, docs/ROADMAP.md, docs/TRANSITION.md and the complete docs/true-agentic-upgrade-plan-by-orion.md, including all B01–B39 details. Compare each step with actual Rails services, database policies, Vue screens and tests. For each, explain in plain language what a seller can do today, what is missing, what is proposed, evidence and the smallest useful next change. Distinguish tested behavior from code-only findings. Verify B01–B08 before treating B09 as ready. Explain the two reply approaches, risks and trade-offs using the same fictional examples. Suggest parallel assignments, dependencies, owners of shared files and measurable exit tests. Start with a gap report before implementing an assigned slice on a feature branch.
+>
+> Run the applicable checks. Test Owner and Platform Admin separately, two-shop isolation, stale prices, private data, duplicate and interrupted turns, handoff, restart persistence and disabled photos. Use mocks for Messenger. Keep live AI calls and customer sends off. Report branch and SHA, startup commands and timings, service status, URLs, role signup and confirmation results, private credential location only, migration results, pass/fail/skip counts, open issues and recommended next task. Never print passwords, API keys or confirmation tokens. Leave the verified stack running. Ask before pushing or merging.

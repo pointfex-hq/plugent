@@ -88,13 +88,6 @@ const hasCommandBarV2 = computed(
   () => uiSettings.value.command_bar_v2 === true
 );
 
-const hasAdvancedAssignment = computed(() => {
-  return isFeatureEnabledonAccount.value(
-    accountId.value,
-    FEATURE_FLAGS.ADVANCED_ASSIGNMENT
-  );
-});
-
 const hasConversationUnreadCounts = computed(() => {
   return isFeatureEnabledonAccount.value(
     accountId.value,
@@ -619,29 +612,31 @@ const menuItems = computed(() => {
           },
         ]
       : []),
-    {
-      name: 'Plugent Setup',
-      label: t('PLUGENT_SETUP.title'),
-      icon: 'i-lucide-list-checks',
-      to: accountScopedRoute('plugent_setup'),
-      activeOn: ['plugent_setup'],
-    },
     ...(isAdmin.value
-      ? [{
-          name: 'Plugent Test Chat',
-          label: 'Test Chat',
-          icon: 'i-lucide-message-square',
-          to: accountScopedRoute('plugent_test_chat'),
-          activeOn: ['plugent_test_chat'],
-        }]
+      ? [
+          {
+            name: 'Plugent Setup',
+            label: t('PLUGENT_SETUP.title'),
+            icon: 'i-lucide-list-checks',
+            to: accountScopedRoute('plugent_setup'),
+            activeOn: ['plugent_setup'],
+          },
+          {
+            name: 'Plugent Test Chat',
+            label: 'Test Chat',
+            icon: 'i-lucide-message-square',
+            to: accountScopedRoute('plugent_test_chat'),
+            activeOn: ['plugent_test_chat'],
+          },
+          {
+            name: 'Plugent Catalogue',
+            label: t('PLUGENT_CATALOGUE.title'),
+            icon: 'i-lucide-package',
+            to: accountScopedRoute('plugent_catalogue'),
+            activeOn: ['plugent_catalogue'],
+          },
+        ]
       : []),
-    {
-      name: 'Plugent Catalogue',
-      label: t('PLUGENT_CATALOGUE.title'),
-      icon: 'i-lucide-package',
-      to: accountScopedRoute('plugent_catalogue'),
-      activeOn: ['plugent_catalogue'],
-    },
     {
       name: 'Contacts',
       label: t('SIDEBAR.CONTACTS'),
@@ -856,47 +851,6 @@ const menuItems = computed(() => {
         //   to: accountScopedRoute('captain_settings_index'),
         // },
         {
-          name: 'Settings Agents',
-          label: t('SIDEBAR.AGENTS'),
-          icon: 'i-lucide-square-user',
-          to: accountScopedRoute('agent_list'),
-        },
-        {
-          name: 'Settings Teams',
-          label: t('SIDEBAR.TEAMS'),
-          icon: 'i-lucide-users',
-          activeOn: [
-            'settings_teams_list',
-            'settings_teams_new',
-            'settings_teams_finish',
-            'settings_teams_add_agents',
-            'settings_teams_show',
-            'settings_teams_edit',
-            'settings_teams_edit_members',
-            'settings_teams_edit_finish',
-          ],
-          to: accountScopedRoute('settings_teams_list'),
-        },
-        ...(hasAdvancedAssignment.value
-          ? [
-              {
-                name: 'Settings Agent Assignment',
-                label: t('SIDEBAR.AGENT_ASSIGNMENT'),
-                icon: 'i-lucide-user-cog',
-                activeOn: [
-                  'assignment_policy_index',
-                  'agent_assignment_policy_index',
-                  'agent_assignment_policy_create',
-                  'agent_assignment_policy_edit',
-                  'agent_capacity_policy_index',
-                  'agent_capacity_policy_create',
-                  'agent_capacity_policy_edit',
-                ],
-                to: accountScopedRoute('assignment_policy_index'),
-              },
-            ]
-          : []),
-        {
           name: 'Settings Inboxes',
           label: t('SIDEBAR.INBOXES'),
           icon: 'i-lucide-inbox',
@@ -975,12 +929,6 @@ const menuItems = computed(() => {
           label: t('SIDEBAR.AUDIT_LOGS'),
           icon: 'i-lucide-briefcase',
           to: accountScopedRoute('auditlogs_list'),
-        },
-        {
-          name: 'Settings Custom Roles',
-          label: t('SIDEBAR.CUSTOM_ROLES'),
-          icon: 'i-lucide-shield-plus',
-          to: accountScopedRoute('custom_roles_list'),
         },
         {
           name: 'Settings Sla',

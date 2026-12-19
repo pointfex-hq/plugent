@@ -74,14 +74,25 @@ RSpec.describe 'Inbox Member API', type: :request do
     context 'when it is an administrator' do
       let(:administrator) { create(:user, account: account, role: :administrator) }
       let(:old_agent) { create(:user, account: account, role: :agent) }
-      let(:agent_to_add) { create(:user, account: account, role: :agent) }
+      let(:agent_to_add) { create(:user, account: account, role: :administrator) }
 
       before do
         create(:inbox_member, user: old_agent, inbox: inbox)
       end
 
+      it 'rejects adding a legacy agent and preserves the current inbox' do
+        legacy = create(:user, account: account, role: :agent)
+        post "/api/v1/accounts/#{account.id}/inbox_members",
+              headers: administrator.create_new_auth_token,
+              params: { inbox_id: inbox.id, user_ids: [legacy.id] },
+              as: :json
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(inbox.inbox_members.pluck(:user_id)).to eq([old_agent.id])
+      end
+
       it 'add inbox members' do
-        params = { inbox_id: inbox.id, user_ids: [old_agent.id, agent_to_add.id] }
+        params = { inbox_id: inbox.id, user_ids: [agent_to_add.id] }
 
         post "/api/v1/accounts/#{account.id}/inbox_members",
              headers: administrator.create_new_auth_token,
@@ -185,10 +196,21 @@ RSpec.describe 'Inbox Member API', type: :request do
     context 'when it is an administrator' do
       let(:administrator) { create(:user, account: account, role: :administrator) }
       let(:old_agent) { create(:user, account: account, role: :agent) }
-      let(:agent_to_add) { create(:user, account: account, role: :agent) }
+      let(:agent_to_add) { create(:user, account: account, role: :administrator) }
 
       before do
         create(:inbox_member, user: old_agent, inbox: inbox)
+      end
+
+      it 'rejects adding a legacy agent and preserves the current inbox' do
+        legacy = create(:user, account: account, role: :agent)
+        patch "/api/v1/accounts/#{account.id}/inbox_members",
+              headers: administrator.create_new_auth_token,
+              params: { inbox_id: inbox.id, user_ids: [legacy.id] },
+              as: :json
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(inbox.inbox_members.pluck(:user_id)).to eq([old_agent.id])
       end
 
       it 'modifies inbox members' do

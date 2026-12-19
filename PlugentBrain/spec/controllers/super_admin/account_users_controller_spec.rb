@@ -3,6 +3,27 @@ require 'rails_helper'
 RSpec.describe 'Super Admin Account Users API', type: :request do
   let(:super_admin) { create(:super_admin) }
 
+  describe 'POST /super_admin/account_users' do
+    let(:account) { create(:account) }
+    let(:user) { create(:user) }
+
+    before { sign_in(super_admin, scope: :super_admin) }
+
+    it 'rejects an agent membership even if the caller bypasses the selector' do
+      post '/super_admin/account_users', params: { account_user: { account_id: account.id, user_id: user.id, role: 'agent' } }
+
+      expect(response).to have_http_status(:forbidden)
+      expect(account.account_users.exists?(user_id: user.id)).to be(false)
+    end
+
+    it 'allows an explicit owner membership' do
+      post '/super_admin/account_users', params: { account_user: { account_id: account.id, user_id: user.id, role: 'administrator' } }
+
+      expect(response).to have_http_status(:redirect)
+      expect(account.account_users.find_by!(user_id: user.id)).to be_administrator
+    end
+  end
+
   describe 'GET /super_admin/account_users/new' do
     context 'when it is an unauthenticated super admin' do
       it 'returns unauthorized' do

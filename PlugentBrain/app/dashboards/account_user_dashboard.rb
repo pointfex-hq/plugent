@@ -12,7 +12,7 @@ class AccountUserDashboard < Administrate::BaseDashboard
     user: BelongsToSearchField.with_options(class_name: 'User', searchable: true, searchable_fields: [:name, :email, :id]),
     inviter: BelongsToSearchField.with_options(class_name: 'User', searchable: true, searchable_fields: [:name, :email, :id]),
     id: Field::Number,
-    role: Field::Select.with_options(collection: AccountUser.roles.keys),
+    role: Field::Select.with_options(collection: ['administrator']),
     created_at: Field::DateTime,
     updated_at: Field::DateTime
   }.freeze

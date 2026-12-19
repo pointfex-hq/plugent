@@ -7,7 +7,7 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
 
   let(:connection) { ActiveRecord::Base.connection }
   let(:role_name) { 'plugent_p21_tools_rls_test_role' }
-  let(:runtime_sql_path) { Rails.root.join('../plan/gate-1/phase1-runtime.sql') }
+  let(:runtime_sql_path) { Rails.root.join('../ops/local/phase1-runtime.sql') }
   let(:registry) { described_class.default_registry }
 
   let!(:shop_a) { create(:account, name: 'Shop Alpha') }

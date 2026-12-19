@@ -1,0 +1,14 @@
+ARG BASE
+ARG ASSETS
+FROM ${ASSETS} AS compiled
+FROM ${BASE}
+WORKDIR /app
+ENV RAILS_ENV=test NODE_ENV=test BUNDLE_WITHOUT="" EXECJS_RUNTIME=Node
+# Fail on dependency drift. Only the installed gems and JS modules are reusable.
+COPY pnpm-lock.yaml /tmp/locks/
+RUN diff -w pnpm-lock.yaml /tmp/locks/pnpm-lock.yaml \
+    && test -x node_modules/.bin/vitest \
+    && find . -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +
+COPY . /app
+COPY --from=compiled /app/public/vite/ /app/public/vite-test/
+RUN BUNDLE_FROZEN=true bundle check && mkdir -p log tmp && chmod +x bin/* && sed -i 's/\r$//' bin/*

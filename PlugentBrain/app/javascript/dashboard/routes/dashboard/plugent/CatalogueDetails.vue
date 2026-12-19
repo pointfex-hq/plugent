@@ -195,6 +195,7 @@ function reset() {
   definitions.value = [];
   item.value = null;
   draft.value = null;
+  custom.value = [];
   variant.value = newVariant();
   stagedFile.value = null;
   willArchive.value = false;
@@ -202,6 +203,11 @@ function reset() {
   busy.value = false;
   message.value = '';
   error.value = '';
+  if (!isAdmin.value) {
+    revokeImages();
+    loading.value = false;
+    return;
+  }
   load(accountId.value, path.value, generation);
 }
 
@@ -324,7 +330,7 @@ const archive = () =>
     false
   );
 
-watch([accountId, itemId], reset, { immediate: true, flush: 'sync' });
+watch([accountId, itemId, isAdmin], reset, { immediate: true, flush: 'sync' });
 onBeforeUnmount(() => {
   generation += 1;
   revokeImages();
@@ -333,6 +339,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main
+    v-if="isAdmin"
     class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
   >
     <div class="mx-auto w-full max-w-5xl space-y-7">

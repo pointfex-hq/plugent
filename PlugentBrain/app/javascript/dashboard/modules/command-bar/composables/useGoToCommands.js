@@ -201,21 +201,6 @@ const GO_TO_COMMANDS = [
     params: { navigationPath: 'portals_settings_index' },
   },
   {
-    id: 'open_agent_settings',
-    title: 'COMMAND_BAR.COMMANDS.GO_TO_SETTINGS_AGENTS',
-    section: SECTION_SETTINGS,
-    icon: 'i-lucide-square-user',
-    routeName: 'agent_list',
-    shortcut: 'Alt+KeyS',
-  },
-  {
-    id: 'open_team_settings',
-    title: 'COMMAND_BAR.COMMANDS.GO_TO_SETTINGS_TEAMS',
-    section: SECTION_SETTINGS,
-    icon: 'i-lucide-users',
-    routeName: 'settings_teams_list',
-  },
-  {
     id: 'open_inbox_settings',
     title: 'COMMAND_BAR.COMMANDS.GO_TO_SETTINGS_INBOXES',
     section: SECTION_SETTINGS,
@@ -305,13 +290,6 @@ const GO_TO_COMMANDS = [
     section: SECTION_SETTINGS,
     icon: 'i-lucide-briefcase',
     routeName: 'auditlogs_list',
-  },
-  {
-    id: 'open_custom_role_settings',
-    title: 'COMMAND_BAR.COMMANDS.GO_TO_SETTINGS_CUSTOM_ROLES',
-    section: SECTION_SETTINGS,
-    icon: 'i-lucide-shield-plus',
-    routeName: 'custom_roles_list',
   },
   {
     id: 'open_security_settings',
@@ -421,13 +399,6 @@ const CREATE_COMMANDS = [
     section: SECTION_CREATE,
     icon: 'i-lucide-plus',
     routeName: 'settings_inbox_new',
-  },
-  {
-    id: 'new_team',
-    title: 'COMMAND_BAR.COMMANDS.NEW_TEAM',
-    section: SECTION_CREATE,
-    icon: 'i-lucide-plus',
-    routeName: 'settings_teams_new',
   },
   {
     id: 'new_macro',

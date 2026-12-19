@@ -6,7 +6,7 @@ class Api::V1::Accounts::Plugent::CatalogueImagesController < Api::V1::Accounts:
   before_action :prevent_media_caching
 
   def show
-    bytes = with_shop(owner: false) { |account| image!(account).bytes }
+    bytes = with_shop { |account| image!(account).bytes }
     send_data bytes, type: 'image/webp', disposition: 'inline', filename: 'product.webp'
   end
 

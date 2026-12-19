@@ -16,14 +16,14 @@ export const catalogueDetailsRoute = {
   path: 'plugent/catalogue/:itemId',
   name: 'plugent_catalogue_details',
   component: () => import('./CatalogueDetails.vue'),
-  meta: { permissions: ['administrator', 'agent'] },
+  meta: { permissions: ['administrator'] },
 };
 
 export const catalogueRoute = {
   path: 'plugent/catalogue',
   name: 'plugent_catalogue',
   component: () => import('./Catalogue.vue'),
-  meta: { permissions: ['administrator', 'agent'] },
+  meta: { permissions: ['administrator'] },
 };
 
 export const testChatRoute = {

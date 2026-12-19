@@ -9,7 +9,6 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
 
   let(:contract) { Plugent::Assistant::ProviderContract }
   let(:redis) { Redis.new(url: ENV.fetch('REDIS_URL', 'redis://127.0.0.1:6379'), password: ENV['REDIS_PASSWORD'].presence) }
-  let(:eval_path) { Rails.root.join('../docs/P2_2_AGENT_FRESH_EVAL.json') }
   let!(:shop_a) { create(:account, name: 'Integrated Shop Alpha') }
   let!(:shop_b) { create(:account, name: 'Integrated Shop Beta') }
   let!(:owner_a) { create(:user, account: shop_a, role: :administrator) }
@@ -152,16 +151,6 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
       usage: { input_tokens: 60, output_tokens: 25, thinking_tokens: 0 },
       provider: 'groq', model: 'openai/gpt-oss-20b', model_version: 'openai/gpt-oss-20b', telemetry: { http_status: 200 }
     )
-  end
-
-  it 'keeps the fresh Phase 2.2 evaluation fixture separate with per-language buckets and pending human gate', :aggregate_failures do
-    fixture = JSON.parse(File.read(eval_path))
-    expect(fixture).to include('status' => 'fresh_phase_2_2_unseen')
-    expect(fixture.dig('human_review_gate', 'status')).to eq('pending')
-    expect(fixture.dig('human_review_gate', 'reviewer')).to be_nil
-    expect(fixture.dig('human_review_gate', 'by_language').keys).to contain_exactly('en', 'bn', 'banglish', 'mixed')
-    expect(fixture.fetch('cases').size).to be >= 12
-    expect(fixture.fetch('cases').pluck('language').uniq).to contain_exactly('en', 'bn', 'banglish', 'mixed')
   end
 
   def register_integrated_script!

@@ -30,9 +30,6 @@ export function useSidebarKeyboardShortcuts(toggleShortcutModalFn) {
     'Alt+KeyR': {
       action: () => navigateToRoute('account_overview_reports'),
     },
-    'Alt+KeyS': {
-      action: () => navigateToRoute('agent_list'),
-    },
   };
 
   return useKeyboardEvents(keyboardEvents);

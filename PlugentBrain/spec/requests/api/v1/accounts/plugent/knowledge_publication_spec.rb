@@ -20,7 +20,7 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
     connection.execute("CREATE ROLE #{runtime_role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
     connection.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO #{runtime_role}")
     connection.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO #{runtime_role}")
-    File.foreach(Rails.root.join('../plan/gate-1/phase1-runtime.sql')) do |line|
+    File.foreach(Rails.root.join('../ops/local/phase1-runtime.sql')) do |line|
       connection.execute(line.gsub('gate1_runtime', runtime_role)) if line.start_with?('GRANT ')
     end
   end

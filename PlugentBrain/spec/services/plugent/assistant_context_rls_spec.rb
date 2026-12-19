@@ -7,7 +7,7 @@ RSpec.describe Plugent::AssistantContext, type: :model do
 
   let(:connection) { ActiveRecord::Base.connection }
   let(:role_name) { 'plugent_p21_assistant_rls_test_role' }
-  let(:runtime_sql_path) { Rails.root.join('../plan/gate-1/phase1-runtime.sql') }
+  let(:runtime_sql_path) { Rails.root.join('../ops/local/phase1-runtime.sql') }
 
   let!(:shop_a) { create(:account, name: 'Shop Alpha') }
   let!(:shop_b) { create(:account, name: 'Shop Beta') }
@@ -156,9 +156,16 @@ RSpec.describe Plugent::AssistantContext, type: :model do
         expect(seeded[:visible_a].owner_fields['supplier']).to eq('secret')
         field.storage_key
       end
-      Plugent::ShopContext.with(account_id: shop_a.id, actor: agent_a) do
+      expect { Plugent::ShopContext.with(account_id: shop_a.id, actor: agent_a) { true } }
+        .to raise_error(Plugent::ShopContext::WriteDenied)
+      Account.transaction do
+        connection.execute("SET LOCAL plugent.account_id = '#{shop_a.id}'")
+        connection.execute("SET LOCAL plugent.actor_id = '#{agent_a.id}'")
         expect([Plugent::ItemFieldValue.count, Plugent::VariantIdentity.count]).to eq([0, 0])
         expect(Plugent::ShopField.count).to eq(0)
+        expect(Plugent::CatalogueItem.count).to eq(0)
+        expect(Plugent::CatalogueVariant.count).to eq(0)
+        expect(Plugent::CatalogueImage.count).to eq(0)
       end
       described_class.for_owner_preview(account_id: shop_a.id, actor: owner_a).with_read_access do
         expect(Plugent::ShopField.pluck(:storage_key)).to eq([key])

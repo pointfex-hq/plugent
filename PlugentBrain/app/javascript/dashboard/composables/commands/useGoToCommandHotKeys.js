@@ -150,20 +150,6 @@ const GO_TO_COMMANDS = [
     routeName: 'sla_reports',
   },
   {
-    id: 'open_agent_settings',
-    title: 'COMMAND_BAR.COMMANDS.GO_TO_SETTINGS_AGENTS',
-    section: SECTION_SETTINGS,
-    icon: ICON_SQUARE_USER,
-    routeName: 'agent_list',
-  },
-  {
-    id: 'open_team_settings',
-    title: 'COMMAND_BAR.COMMANDS.GO_TO_SETTINGS_TEAMS',
-    section: SECTION_SETTINGS,
-    icon: ICON_USERS,
-    routeName: 'settings_teams_list',
-  },
-  {
     id: 'open_inbox_settings',
     title: 'COMMAND_BAR.COMMANDS.GO_TO_SETTINGS_INBOXES',
     section: SECTION_SETTINGS,
