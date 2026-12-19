@@ -45,9 +45,14 @@ async function local() {
   const url='http://127.0.0.1:'+settings.GATE1_WEB_PORT;
   const health=async()=>{
     compose('ps');
-    const ids=run('docker',[...flags,'ps','--status','running','--services'],true).trim().split(/\s+/);
-    for(const service of ['rails','sidekiq','publisher','redis','postgres','mailpit','loopback'])if(!ids.includes(service))throw Error('Not running: '+service);
     for(let i=0;i<60;i++){
+      const ids=run('docker',[...flags,'ps','--status','running','--services'],true).trim().split(/\s+/);
+      const missing=['rails','sidekiq','publisher','redis','postgres','mailpit','loopback'].filter(name=>!ids.includes(name));
+      if(missing.length){
+        if(i>=10)throw Error('Not running: '+missing.join(', '));
+        await new Promise(resolve=>setTimeout(resolve,1000));
+        continue;
+      }
       try{
         const result=await fetch(url+'/health',{redirect:'manual',signal:AbortSignal.timeout(2500)});
         if(result.status===200){

@@ -14,7 +14,7 @@ B09 publication is in progress. Option C is a comparison. One candidate writes t
 
 **Local checks on the branch based on PR #118 (`499d3b1`)** · Fresh schema and upgrade, matching SKUs in two shops, changed and revoked Owner approvals, private fields, stale prices, replay and denied runtime grants were checked offline. The Plugent Rails run had 489 examples, zero failures and one live-provider test pending. After adding a second connection to test the final memory lock, the focused suite passed 44 examples. The Vue regression run passed 93 tests. Edge rendered the component with fixture data at desktop width in English and 375 pixels in Bangla. This is local evidence only.
 
-**Before closing B09** · Support review across multiple pages, verify all scheduled and option-scoped facts and field aliases against the exact Owner review, and test withdrawal against pre-existing caches. Exercise the signed-in browser flow on two shops and verify recovery after publisher interruptions. Confirm deployment-specific grants and independent acceptance. Keep the upgrade plan checklist open until these checks have evidence.
+**Local B09 follow-up** · Signed-in Edge checks passed for two isolated Owners sharing an SKU, including 51 products, mobile Bangla and recovery after stopping the publisher. The focused Rails run passed 46 examples, the Owner page passed 6 tests and the expanded isolation run passed 8 examples including a surviving Redis key after alias withdrawal. B10 development can start. Independent acceptance and non-local deployment grants remain unverified.
 
 | Work | Engineering result | Visible check |
 |---|---|---|

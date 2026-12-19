@@ -12,9 +12,9 @@ class Plugent::PublishedShopData
     Plugent::Facts.published { render_page(**options) }
   end
 
-  def render_page(item_cursor: 0, knowledge_cursor: 0)
-    items, next_item = page(Plugent::Facts.source::CatalogueItem.visible_to_assistant(@account_id), item_cursor)
-    entries, next_knowledge = page(Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(@account_id), knowledge_cursor)
+  def render_page(item_cursor: 0, knowledge_cursor: 0, offset: 0)
+    items, next_item = page(Plugent::Facts.source::CatalogueItem.visible_to_assistant(@account_id).offset(offset), item_cursor)
+    entries, next_knowledge = page(knowledge_scope.offset(offset), knowledge_cursor)
     delivery = delivery_preview
     {
       published: {
@@ -29,6 +29,14 @@ class Plugent::PublishedShopData
   end
 
   private
+
+  def knowledge_scope
+    source = Plugent::Facts.source
+    parents = source::CatalogueItem.visible_to_assistant(@account_id).select(:id)
+    rows = source::KnowledgeEntry.where(account_id: @account_id)
+    rows = rows.where(catalogue_item_id: nil).or(rows.where(catalogue_item_id: parents))
+    Plugent::KnowledgeScope.current(rows).or(Plugent::KnowledgeScope.current(rows, variant_id: :any))
+  end
 
   def page(scope, cursor)
     rows = scope.where('id > ?', cursor).order(:id).limit(PAGE_SIZE + 1).to_a
@@ -80,6 +88,7 @@ class Plugent::PublishedShopData
     {
       id: entry.id, revision: entry.revision, kind: entry.kind, title: entry.title,
       body: entry.body, category: entry.category, catalogue_item_id: entry.catalogue_item_id,
+      variant_id: entry.variant_id, topic_id: entry.topic_id, conditions: entry.conditions, exceptions: entry.exceptions,
       starts_at: entry.starts_at&.iso8601, expires_at: entry.expires_at&.iso8601
     }
   end
@@ -121,7 +130,7 @@ class Plugent::PublishedShopData
   end
 
   def owner_summary(delivery_fee_gaps)
-    public_knowledge = Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(@account_id)
+    public_knowledge = knowledge_scope
     {
       hidden_item_count: Plugent::CatalogueItem.where(account_id: @account_id, status: 'hidden').count,
       unpublished_knowledge_count: Plugent::KnowledgeEntry.where(account_id: @account_id)

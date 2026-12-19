@@ -181,3 +181,30 @@ it('keeps drafts separate and requires fresh review after a stale publish', asyn
   expect(wrapper.find('[data-testid="publish"]').exists()).toBe(false);
   expect(wrapper.get('[role="status"]').text()).toMatch(/Refresh|রিফ্রেশ/);
 });
+
+it('requires review of the last page before allowing publication', async () => {
+  const page = name => {
+    const data = snapshot([]);
+    data.data.data.owner.details = { fields: [], scheduled: [] };
+    data.data.data.owner.draft = {
+      items: [{ id: name, name, price_bdt: '22', stock_state: 'in_stock', fields: [] }],
+      knowledge: [],
+    };
+    return data;
+  };
+  const first = page('First item');
+  first.data.data.owner.continuation = 'signed-page';
+  const last = page('Last item');
+  last.data.data.owner.review = 'final-token';
+  getWorkspace.mockResolvedValueOnce(first).mockResolvedValueOnce(last);
+  wrapper = shallowMount(AnswerPreview, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+  await flushPromises();
+  expect(wrapper.find('[data-testid="publish"]').exists()).toBe(false);
+  await wrapper.get('[data-testid="next-review"]').trigger('click');
+  await flushPromises();
+  expect(wrapper.text()).toContain('First item');
+  expect(wrapper.text()).toContain('Last item');
+  expect(wrapper.find('[data-testid="publish"]').exists()).toBe(true);
+});

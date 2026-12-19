@@ -155,11 +155,11 @@ RSpec.describe Plugent::AssistantContext, type: :model do
   it 'isolates owner values, aliases and complete variant identities from staff and the assistant' do
     as_restricted_role do
       key = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do |account|
-        field = Plugent::ShopFieldRegistry.define!(account, label: 'Width', meaning: 'Trim width', type: 'decimal', unit: 'cm')
+        field = Plugent::ShopFieldRegistry.define!(account, label: 'Width', meaning: 'Trim width', aliases: ['Loomspan'], type: 'decimal', unit: 'cm')
         field.update!(publication: 'published')
         Plugent::ShopFieldRegistry.define!(account, label: 'Cost', meaning: 'Internal', type: 'integer')
-        seeded[:visible_a].update!(custom_fields: { field.storage_key => '2.50', 'supplier' => 'secret' })
-        expect(seeded[:visible_a].owner_fields['supplier']).to eq('secret')
+        seeded[:visible_a].update!(custom_fields: { field.storage_key => '2.50', 'supplier' => 'Loomspan secret' })
+        expect(seeded[:visible_a].owner_fields['supplier']).to eq('Loomspan secret')
         field.storage_key
       end
       expect { Plugent::ShopContext.with(account_id: shop_a.id, actor: agent_a) { true } }
@@ -183,6 +183,25 @@ RSpec.describe Plugent::AssistantContext, type: :model do
         expect(Plugent::Facts.source::CatalogueItem.find(seeded[:visible_a].id).custom_fields).to eq(key => '2.5')
         true
       end
+      context = described_class.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      redis = Redis.new(url: ENV.fetch('REDIS_URL'), password: ENV['REDIS_PASSWORD'])
+      cached = "b09:#{SecureRandom.uuid}"
+      version = context.with_read_access do |account|
+        expect(Plugent::Facts.source::ShopField.sole.names).to include('loomspan')
+        Plugent::PublicationVersion.find_by!(account_id: account.id).version
+      end
+      redis.setex(cached, 60, JSON.generate([{ kind: 'publication_version', version: version }]))
+      Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+        Plugent::ShopField.find_by!(storage_key: key).update!(publication: 'private')
+        page = Plugent::PublicationChange.new(shop_a, owner_a).review
+        expect(page.to_json).not_to include('Loomspan', 'secret', key)
+      end
+      old = JSON.parse(redis.get(cached))
+      expect(Plugent::Assistant::Agent::EvidenceRechecker.new.valid?(context: context, sources: [], dependencies: old)).to be(false)
+      result = Plugent::Assistant::Tools::SearchCatalogue.new.call(arguments: { 'query' => 'Loomspan' }, context: context)
+      expect(result.dig(:data, :total_matches)).to eq(0)
+      expect(result.to_json).not_to include('secret', key)
+      redis.del(cached)
     end
   end
 

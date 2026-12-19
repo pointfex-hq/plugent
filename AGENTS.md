@@ -1,6 +1,6 @@
 # Working on Plugent
 
-For engine changes consult the matching step in the [True Agentic AI upgrade plan](docs/true-agentic-upgrade-plan-by-orion.md). B09 is in progress. Keep Owner edits separate from the five snapshot tables. Use explicit publication in fixtures and test both stale approvals and stale turns. Never give the web or worker role snapshot writes, publisher membership or permission to consume requests. Review the outstanding checks in docs/ROADMAP.md before closing B09.
+For engine changes consult the matching step in docs/true-agentic-upgrade-plan-by-orion.md. B10 is next for local development. Preserve the B09 publication and stale-turn checks. Never grant web or worker processes permission to publish snapshots.
 
 Read the relevant row of [the roadmap](docs/ROADMAP.md) and [system map](docs/SYSTEM.md). Start in the code and tests for that task. The [README](README.md) has startup commands. Consult the [transition log](docs/TRANSITION.md) only for migration work. Historical phases and review branches are not prerequisites.
 

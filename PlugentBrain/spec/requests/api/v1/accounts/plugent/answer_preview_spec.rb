@@ -155,6 +155,45 @@ RSpec.describe 'Plugent answer preview', type: :request do
     expect(Plugent::Facts::Published::CatalogueItem.where(account_id: other_shop.id)).to be_empty
   end
 
+  it 'requires the complete reviewed catalogue and rejects a stale or foreign next page' do
+    items = 51.times.map do |number|
+      Plugent::CatalogueItem.create!(account: shop, name: "Lamp #{number}", kind: 'product',
+                                     status: 'visible', price_mode: 'fixed', price_bdt: 100 + number)
+    end
+    first = get_preview.fetch('owner')
+    expect(first.dig('draft', 'items').size).to eq(50)
+    expect(first['review']).to be_nil
+    cursor = first.fetch('continuation')
+    get_preview(other_shop, other_owner, continuation: cursor)
+    expect(response).to have_http_status(:conflict)
+    items.first.update!(price_bdt: 400)
+    get_preview(shop, owner, continuation: cursor)
+    expect(response).to have_http_status(:conflict)
+    cursor = get_preview.dig('owner', 'continuation')
+    last = get_preview(shop, owner, continuation: cursor).fetch('owner')
+    expect(last.dig('draft', 'items').sole['name']).to eq('Lamp 50')
+    submit(shop, owner, last.fetch('review'))
+    expect(response).to have_http_status(:accepted)
+    expect(Account.connection.select_value('SELECT plugent.consume_publication()')).to be(true)
+    expect(Plugent::Facts::Published::CatalogueItem.where(account_id: shop.id).count).to eq(51)
+  end
+
+  it 'reviews future and option-specific facts without exposing future text as a current answer' do
+    item = Plugent::CatalogueItem.create!(account: shop, name: 'Tee', kind: 'product', status: 'visible', price_mode: 'quote')
+    variant = Plugent::CatalogueVariant.create!(account: shop, catalogue_item: item, options: { 'size' => 'XL' })
+    Plugent::KnowledgeEntry.create!(account: shop, kind: 'policy', title: 'XL care', body: 'Cold wash', active: true,
+                                    catalogue_item: item, variant_id: variant.id, variant_revision: variant.revision)
+    Plugent::KnowledgeEntry.create!(account: shop, kind: 'policy', title: 'Summer', body: 'Future hours', active: true,
+                                    starts_at: 1.day.from_now, expires_at: 2.days.from_now)
+    expect(get_preview.dig('owner', 'details', 'scheduled').sole['body']).to eq('Future hours')
+    publish
+    facts = get_preview.fetch('published')
+    expect(facts.fetch('knowledge')).to contain_exactly(include('variant_id' => variant.id, 'body' => 'Cold wash'))
+    expect(facts.to_json).not_to include('Future hours')
+    variant.update!(revision: variant.revision + 1, options: { 'size' => 'L' })
+    expect(get_preview.dig('published', 'knowledge')).to be_empty
+  end
+
   # One sequence checks publication, privacy withdrawal and tenant authorization together.
   # rubocop:disable RSpec/MultipleExpectations
   it 'shows only current published facts and never crosses shops or owner access' do

@@ -58,25 +58,57 @@ function deliveryAreaLabel(area) {
   return t(deliveryAreaLabels[area] || deliveryAreaLabels.general);
 }
 
+function appendPage(first, next) {
+  return {
+    items: [...first.items, ...next.items],
+    knowledge: [...first.knowledge, ...next.knowledge],
+    delivery: next.delivery,
+  };
+}
+
 async function load(more = '') {
   const request = generation;
   notice.value = '';
   const shop = accountId.value;
   const cursor =
-    more === 'items'
-      ? cursors.value.next_item_cursor
-      : cursors.value.next_knowledge_cursor;
+    more === 'review'
+      ? owner.value.continuation
+      : more === 'items'
+        ? cursors.value.next_item_cursor
+        : cursors.value.next_knowledge_cursor;
   if (more && !cursor) return;
   if (more) loadingMore.value = true;
   else loading.value = true;
   error.value = '';
   try {
-    const params = more
-      ? { [more === 'items' ? 'item_cursor' : 'knowledge_cursor']: cursor }
-      : {};
+    const params =
+      more === 'review'
+        ? { continuation: cursor }
+        : more
+          ? { [more === 'items' ? 'item_cursor' : 'knowledge_cursor']: cursor }
+          : {};
     const { data } = await getWorkspace(shop, 'answer_preview', { params });
     if (request !== generation) return;
     const snapshot = data.data;
+    if (more === 'review') {
+      if (!snapshot.owner.draft) throw new Error('stale');
+      published.value = appendPage(published.value, snapshot.published);
+      owner.value = {
+        ...snapshot.owner,
+        draft: appendPage(owner.value.draft, snapshot.owner.draft),
+        details: {
+          fields: [
+            ...owner.value.details.fields,
+            ...snapshot.owner.details.fields,
+          ],
+          scheduled: [
+            ...owner.value.details.scheduled,
+            ...snapshot.owner.details.scheduled,
+          ],
+        },
+      };
+      return;
+    }
     published.value = more
       ? {
           ...published.value,
@@ -84,6 +116,10 @@ async function load(more = '') {
         }
       : snapshot.published;
     owner.value = snapshot.owner;
+    if (snapshot.owner.draft) {
+      cursors.value = {};
+      return;
+    }
     cursors.value = more
       ? {
           ...cursors.value,
@@ -157,31 +193,66 @@ onBeforeUnmount(() => {
             :key="label"
             class="min-w-0 space-y-3 rounded-xl border border-n-weak p-4 text-sm text-n-slate-12 [overflow-wrap:anywhere]"
           >
-            <h2 class="font-semibold">{{ t(`PLUGENT_ANSWER_PREVIEW.${label}`) }}</h2>
-            <p v-if="!facts.items.length && !facts.knowledge.length && !facts.delivery">
+            <h2 class="font-semibold">
+              {{ t(`PLUGENT_ANSWER_PREVIEW.${label}`) }}
+            </h2>
+            <p
+              v-if="
+                !facts.items.length &&
+                !facts.knowledge.length &&
+                !facts.delivery
+              "
+            >
               {{ t('PLUGENT_ANSWER_PREVIEW.emptyFacts') }}
             </p>
             <div v-for="item in facts.items" :key="item.id">
               <strong>{{ item.name }} {{ item.sku }}</strong>
               <p>{{ exampleReply(item) }}</p>
               <p>{{ item.category }} {{ item.description }}</p>
-              <p v-for="field in item.fields" :key="field.label">{{ field.label }} · {{ field.value }}</p>
+              <p v-for="field in item.fields" :key="field.label">
+                {{ field.label }} · {{ field.value }}
+              </p>
               <p v-for="variant in item.variants" :key="variant.id">
-                <span v-for="option in variant.options" :key="option.label">{{ option.label }} · {{ option.value }} </span>
-                {{ variant.price_bdt }} {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
+                <span v-for="option in variant.options" :key="option.label"
+                  >{{ option.label }} · {{ option.value }}
+                </span>
+                {{ variant.price_bdt }}
+                {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
               </p>
             </div>
             <div v-for="entry in facts.knowledge" :key="entry.id">
               <strong>{{ entry.title }}</strong>
               <p>{{ entry.body }}</p>
-              <p>{{ entry.category }} {{ entry.catalogue_item_id }} {{ entry.starts_at }} {{ entry.expires_at }}</p>
+              <p>{{ entry.conditions }} {{ entry.exceptions }}</p>
+              <p>
+                {{ entry.category }} {{ entry.catalogue_item_id }}
+                {{ entry.variant_id }} {{ entry.topic_id }}
+                {{ entry.starts_at }} {{ entry.expires_at }}
+              </p>
             </div>
             <p v-for="(fee, area) in facts.delivery?.fees" :key="area">
               {{ deliveryAreaLabel(area) }} · {{ fee }}
             </p>
           </article>
         </div>
-        <p v-if="notice" role="status">{{ t(`PLUGENT_ANSWER_PREVIEW.${notice}`) }}</p>
+        <div
+          v-if="owner.details"
+          class="space-y-2 text-sm [overflow-wrap:anywhere]"
+        >
+          <p v-for="field in owner.details.fields" :key="field.id">
+            <strong>{{ field.label }}</strong> · {{ field.meaning }}
+            {{ field.aliases?.join(', ') }}
+          </p>
+          <p v-for="entry in owner.details.scheduled" :key="entry.id">
+            <strong>{{ entry.title }}</strong> · {{ entry.starts_at }}
+            {{ entry.expires_at }} · {{ entry.body }}
+            {{ entry.catalogue_item_id }} {{ entry.variant_id }}
+            {{ entry.topic_id }}
+          </p>
+        </div>
+        <p v-if="notice" role="status">
+          {{ t(`PLUGENT_ANSWER_PREVIEW.${notice}`) }}
+        </p>
         <button
           v-else-if="owner.review"
           type="button"
@@ -191,6 +262,16 @@ onBeforeUnmount(() => {
           @click="publish"
         >
           {{ t('PLUGENT_ANSWER_PREVIEW.publish') }}
+        </button>
+        <button
+          v-else-if="owner.continuation"
+          type="button"
+          data-testid="next-review"
+          class="rounded-lg border border-n-weak px-4 py-2"
+          :disabled="loadingMore"
+          @click="load('review')"
+        >
+          {{ t('PLUGENT_ANSWER_PREVIEW.more') }}
         </button>
         <p v-else>{{ t('PLUGENT_ANSWER_PREVIEW.incomplete') }}</p>
       </section>
@@ -264,8 +345,11 @@ onBeforeUnmount(() => {
                 </div>
               </dl>
               <p v-for="variant in item.variants" :key="variant.id">
-                <span v-for="option in variant.options" :key="option.label">{{ option.label }} · {{ option.value }} </span>
-                {{ variant.price_bdt }} {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
+                <span v-for="option in variant.options" :key="option.label"
+                  >{{ option.label }} · {{ option.value }}
+                </span>
+                {{ variant.price_bdt }}
+                {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
               </p>
               <div class="mt-3 rounded-lg bg-n-alpha-2 p-3">
                 <p class="text-xs font-medium text-n-slate-11">

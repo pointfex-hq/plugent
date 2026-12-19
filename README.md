@@ -43,7 +43,7 @@ The Owner sidebar also has **What can Plugent answer?** at `/app/accounts/:accou
 
 The local stack now runs a separate PostgreSQL publisher client. Run `node scripts/local.cjs start` once after upgrading, then use `resume` on unchanged installs. The launcher derives an installation-specific publisher password separately from the runtime login. Keep backups private. The migration preserves source records and requires initial Owner approval. Do not roll back to readers that treat drafts as public. Restore a matching pre-upgrade backup in an isolated database if needed.
 
-Publication currently requires the whole review to fit one page (50 products and 50 knowledge entries). Larger shops can browse but cannot publish through this screen yet. See [the system map](docs/SYSTEM.md) for verification limits.
+For large reviews, load each additional page of 50 records before publishing. If the shop changes mid-review, refresh and start again.
 
 ## Repeat runs
 

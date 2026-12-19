@@ -7,7 +7,10 @@ class Api::V1::Accounts::Plugent::AnswerPreviewController < Api::V1::Accounts::P
     item_cursor = cursor!(:item_cursor)
     knowledge_cursor = cursor!(:knowledge_cursor)
     data = with_shop do |account|
-      ::Plugent::PublicationChange.new(account, current_user).review(item_cursor: item_cursor, knowledge_cursor: knowledge_cursor)
+      invalid!('continuation') if params.key?(:continuation) && !params[:continuation].is_a?(String)
+      ::Plugent::PublicationChange.new(account, current_user).review(
+        item_cursor: item_cursor, knowledge_cursor: knowledge_cursor, continuation: params[:continuation]
+      )
     end
     render json: { data: data }
   end
