@@ -1,6 +1,7 @@
 import { flushPromises, shallowMount } from '@vue/test-utils';
 import { ref } from 'vue';
 import TestChat from './TestChat.vue';
+import { PREVIEW_MAX_POLLS, PREVIEW_POLL_INTERVAL_MS } from './previewPolling';
 import {
   createWorkspaceRecord,
   deleteWorkspaceRecord,
@@ -352,7 +353,7 @@ it('checks the original ID after a lost POST response and blocks duplicate submi
   expect(view.text()).toContain('Current answer');
 });
 
-it('pauses after 90 polls and resumes with a read', async () => {
+it('pauses when the polling budget runs out and resumes with a read', async () => {
   const view = mountTestChat();
   await flushPromises();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -364,7 +365,7 @@ it('pauses after 90 polls and resumes with a read', async () => {
       path.endsWith('/turn') ? Promise.resolve(running) : defaultGet(shop, path)
     );
     await submitPreview(view);
-    await vi.advanceTimersByTimeAsync(45000);
+    await vi.advanceTimersByTimeAsync(PREVIEW_MAX_POLLS * PREVIEW_POLL_INTERVAL_MS);
     expect(view.get('#plugent-preview-text').element.disabled).toBe(true);
     getWorkspace.mockResolvedValueOnce(completed);
     await view.get('[data-testid="resume-preview"]').trigger('click');
