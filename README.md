@@ -6,23 +6,29 @@ Plugent helps a shop owner maintain business facts, manage a catalogue and try t
 
 ## Get the current code
 
-Use `dev-next` for development. Use `main` for a reviewed release once the transition PR has merged. Before that merge, the full application is on `dev-next`. Keep the original `dev` for historical work.
+Use `main` for the reviewed release and `dev-next` for ongoing development. The [two-part showcase plan](docs/AI-UPGRADE-TWO-PARTS.md) summarizes the upgrade.
 
-On a new PC, install Git, Node.js 22+ (24 LTS recommended) and Docker Desktop with Compose and Linux containers. On Windows enable WSL 2 and start Docker Desktop. Authenticate to GitHub with repository access. Run from a parent directory with room for a new checkout.
+For a new PC, install Node.js 22+ (24 LTS recommended) and Docker Desktop with Compose and Linux containers. On Windows enable WSL 2 and start Docker Desktop. Use a short, writable folder owned by your current account. The initial build needs internet access.
 
-    git clone --branch dev-next https://github.com/pointfex-hq/plugent.git plugent-clean
+- **Download ZIP** from your chosen GitHub branch, extract it and open a terminal in the folder containing `scripts/local.cjs`. No host Git installation is needed for ZIP startup. Skip Git update commands below.
+- **Git clone** for ongoing work requires Git and repository access. To use the reviewed release after merge, run the following from a parent directory. Substitute `dev-next` for `main` to try the proposed version before merge.
+
+    git clone --branch main https://github.com/pointfex-hq/plugent.git plugent-clean
     cd plugent-clean
+
+Run these checks in the extracted or cloned project folder.
+
     docker version
     docker compose version
     node --version
 
-Docker builds Ruby, pnpm, Vue and Vite and runs PostgreSQL, Redis and Mailpit. Skip host npm installs and separate Vue servers. The initial build needs internet access. Python 3 is optional for preflight checks.
+Docker builds Ruby, pnpm, Vue and Vite and runs PostgreSQL, Redis and Mailpit. Skip host npm installs and separate Vue servers. Python 3 is optional for preflight checks.
 
 For an existing checkout, run `git status --short --branch` and preserve local edits before switching. Update the chosen branch with fast-forward only.
 
     git fetch origin
-    git switch dev-next
-    git pull --ff-only origin dev-next
+    git switch main
+    git pull --ff-only origin main
 
 For a release checkout after merge, use `git switch main` and `git pull --ff-only origin main`. Check the migration and rollback notes before changing versions against an existing database. Use separate clones and distinct ports to run both branches side by side.
 

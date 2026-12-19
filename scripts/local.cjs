@@ -121,8 +121,10 @@ async function local() {
   }
   // Read this checkout explicitly, even if it was moved from a nested directory.
   const git = (...args) => run('git', ['--git-dir=.git', '--work-tree=.', ...args], true).trim();
-  const sha = git('rev-parse', 'HEAD');
-  const dirty = git('status', '--porcelain', '--', 'PlugentBrain');
+  // GitHub ZIP downloads have no Git metadata. Never use a parent repository.
+  const checkout = fs.existsSync(path.join(root, '.git'));
+  const sha = checkout ? git('rev-parse', 'HEAD') : 'source-archive';
+  const dirty = checkout && git('status', '--porcelain', '--', 'PlugentBrain');
   const build=['build','-f','PlugentBrain/docker/Dockerfile','-t',env.PLUGENT_IMAGE,'--build-arg','PLUGENT_REVISION='+sha+(dirty?'-modified':'')];
   if(testing)for(const arg of ['RAILS_ENV=test','BUNDLE_WITHOUT=','EXECJS_RUNTIME=Node'])build.push('--build-arg',arg);
   compose('config','--quiet');
