@@ -83,13 +83,17 @@ async function local() {
       try {
         profile = JSON.parse(fs.readFileSync(privateFile, 'utf8').replace(/^\uFEFF/, ''));
         const endpoint = new URL(profile.baseUrl);
+        const freeLaguna = profile.baseUrl === 'https://api.torveai.com/v1' &&
+          profile.model === 'laguna-xs-2-1' && profile.inputUsdPerMillion === 0 && profile.outputUsdPerMillion === 0;
+        const validRates = freeLaguna || [profile.inputUsdPerMillion, profile.outputUsdPerMillion]
+          .every(value => Number.isFinite(value) && value > 0 && value <= 100000);
         if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
             !/^[\w./:-]{1,100}$/.test(profile.model) || typeof profile.apiKey !== 'string' ||
-            !/^\S+$/.test(profile.apiKey) || ![profile.inputUsdPerMillion, profile.outputUsdPerMillion, profile.dailyBdt]
-              .every(value => Number.isFinite(value) && value > 0 && value <= 100000) ||
+            !/^\S+$/.test(profile.apiKey) || !validRates ||
+            !Number.isFinite(profile.dailyBdt) || profile.dailyBdt > 100000 ||
             !Number.isSafeInteger(profile.dailyBdt * 1e6) || profile.dailyBdt * 1e6 < 1) throw Error();
       } catch {
-        throw Error('Run live-init and complete live.json with an HTTPS API root, model, key, positive USD rates and daily BDT cap.');
+        throw Error('Run live-init and complete live.json with an HTTPS API root, model, key, valid USD rates and daily BDT cap.');
       }
       env.PLUGENT_PROFILE_FILE = privateFile;
       env.PLUGENT_PROFILE_MODEL = profile.model;
