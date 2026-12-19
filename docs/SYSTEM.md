@@ -25,7 +25,17 @@ Delivery areas use config/plugent_delivery_zones.json. The pilot list is intenti
 
 ## Current engineering boundary
 
-B01–B03 established a fictional offline comparison, preview ownership, replay and interruption controls. B04–B07 added shop vocabulary, private variant identity, flexible setup, editing and CSV mapping. B08 introduced knowledge scopes, validity, fee confirmation and schema restore fixes. B09 now has an Owner read-only answer preview for eligible products, knowledge and confirmed delivery fees, plus a tenant publication version incremented by catalogue, variant, knowledge, setting and field writes. A qualifying published delivery policy suppresses generic delivery fees in both assistant retrieval and the preview. Assistant answers carry the version as an evidence dependency and are suppressed after a later write. Separate draft comparison, revision-checked publication, publisher credentials and atomic stale-turn fencing remain unfinished; do not treat the preview as a publication transaction.
+B01–B03 established a fictional offline comparison, preview ownership, replay and interruption controls. B04–B07 added shop vocabulary, private variant identity, flexible setup, editing and CSV mapping. B08 introduced knowledge scopes, validity, fee confirmation and schema restore fixes. B09 adds an Owner comparison page and a separate publication process.
+
+### B09 publication
+
+The original seller tables hold edits. The five `plugent.live_*` tables hold the last approved snapshot. AssistantContext and legacy retrieval select snapshot models through Plugent::Facts. A restrictive database policy blocks assistant reads of draft tables. Public response builders select fields separately from Owner warnings and draft data. Snapshot rows are internal records, never model input or API payloads in their entirety.
+
+`PublicationChange` signs the actor, shop, versions and both preview projections. The API recomputes the review under a shared transaction lock and returns HTTP 409 for stale confirmations. A successful POST queues one request per shop. The dedicated publisher checks active Owner membership, a five-minute expiry and the expected version under an exclusive lock before replacing the snapshot in one transaction. The SQL function trusts a request submitted by the authenticated application. It does not independently verify the HTTP signature. Protect the runtime database credentials and the application authentication boundary.
+
+Source triggers advance the revision for imports, bulk edits and deletes. Hiding or withdrawing data can invalidate the live copy immediately. Test Chat captures the version before generation, checks evidence again under a shared lock through Redis acceptance, and rechecks on replay. Live AI and photo matching remain disabled locally.
+
+The Compose publisher receives only a restricted database login. Only that role and the database owner can consume requests locally. For other deployments provision an equivalent separate identity with schema usage and execute on `plugent.consume_publication()`. Keep the migrator out of web, worker and publisher services. After upgrading, run the full startup command and have each Owner publish the initial draft.
 
 Owner is an account administrator. Platform Admin uses the separate SuperAdmin area. Existing agent rows remain in storage for compatibility. The transition removes Plugent catalogue access and invitation controls for those roles. Shared inbox internals still need a separate compatibility test. Never treat a platform login alone as a shop membership.
 

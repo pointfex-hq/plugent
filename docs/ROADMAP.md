@@ -8,9 +8,13 @@ Use `dev-next` for integration and `main` for reviewed releases. The earlier `de
 
 ## True Agentic AI
 
-B09 is the next engine task. Option C is a comparison. One candidate writes the full answer, the other uses server-protected statements for consequential facts. Compare both with the same approved evidence, prices, read tools, memory, budgets and language cases. Preserve the existing preview as the control. Server configuration selects the candidate per isolated run. No winner has been chosen.
+B09 publication is in progress. Option C is a comparison. One candidate writes the full answer, the other uses server-protected statements for consequential facts. Compare both with the same approved evidence, prices, read tools, memory, budgets and language cases. Preserve the existing preview as the control. Server configuration selects the candidate per isolated run. No winner has been chosen.
 
-**B09 progress (2026-12-19):** The Owner can inspect a read-only, live published answer preview with product and knowledge pages, confirmed delivery fees, missing values, private counts and direct edit links. A qualifying published delivery policy suppresses generic fees, matching assistant retrieval behavior. A schema-owned tenant publication version advances on writes to catalogue items, variants, knowledge, settings, fields and stored field identities. Agent answers carry the version and are rechecked before display. Next: preserve existing published values as separate drafts, publish only after revision and dependency checks, move publication privileges to a restricted identity, and close the race between final evidence checks and durable turn commit. This does not complete the B09 gate.
+**B09 progress** · The Owner can compare draft and published items, variant options, knowledge and delivery fees. An isolated publisher processes revision-checked requests and Test Chat checks for stale facts at acceptance and replay. The migration starts with an empty snapshot. Owners must approve the first publication.
+
+**Local checks on the branch based on PR #118 (`499d3b1`)** · Fresh schema and upgrade, matching SKUs in two shops, changed and revoked Owner approvals, private fields, stale prices, replay and denied runtime grants were checked offline. The Plugent Rails run had 489 examples, zero failures and one live-provider test pending. After adding a second connection to test the final memory lock, the focused suite passed 44 examples. The Vue regression run passed 93 tests. Edge rendered the component with fixture data at desktop width in English and 375 pixels in Bangla. This is local evidence only.
+
+**Before closing B09** · Support review across multiple pages, verify all scheduled and option-scoped facts and field aliases against the exact Owner review, and test withdrawal against pre-existing caches. Exercise the signed-in browser flow on two shops and verify recovery after publisher interruptions. Confirm deployment-specific grants and independent acceptance. Keep the upgrade plan checklist open until these checks have evidence.
 
 | Work | Engineering result | Visible check |
 |---|---|---|
