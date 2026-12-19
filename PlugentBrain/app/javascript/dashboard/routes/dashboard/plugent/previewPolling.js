@@ -1,0 +1,24 @@
+export const PREVIEW_POLL_INTERVAL_MS = 500;
+export const PREVIEW_MAX_POLLS = 90;
+
+export async function pollPreviewTurn(
+  turn,
+  { readTurn, isCurrent, remaining = PREVIEW_MAX_POLLS }
+) {
+  if (!isCurrent()) return null;
+  if (['completed', 'failed'].includes(turn.status) || remaining === 0) {
+    return turn;
+  }
+
+  await new Promise(resolve => {
+    setTimeout(resolve, PREVIEW_POLL_INTERVAL_MS);
+  });
+  if (!isCurrent()) return null;
+
+  const next = await readTurn(turn.turn_id);
+  return pollPreviewTurn(next, {
+    readTurn,
+    isCurrent,
+    remaining: remaining - 1,
+  });
+}

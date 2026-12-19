@@ -1,0 +1,7 @@
+services:
+  rails:
+    volumes:
+      - type: bind
+        source: ${PLUGENT_SHOWCASE_ASSETS:?}
+        target: /app/public/vite
+        read_only: true

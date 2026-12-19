@@ -1,0 +1,209 @@
+{
+  "archived": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "action",
+      "language",
+      "reply_text",
+      "cited_refs"
+    ],
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "answer",
+          "clarify",
+          "handoff",
+          "unavailable",
+          "direct_chat"
+        ]
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "bn",
+          "banglish",
+          "en",
+          "mixed"
+        ]
+      },
+      "reply_text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1500,
+        "description": "Natural, polite reply in the customer's language matching shop tone."
+      },
+      "cited_refs": {
+        "type": "array",
+        "maxItems": 12,
+        "items": {
+          "type": "string"
+        },
+        "description": "Exact evidence ref IDs from tool results supporting every shop fact in reply_text."
+      },
+      "unanswered_topics": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "warranty",
+            "allergens",
+            "delivery_eta",
+            "return_policy"
+          ]
+        }
+      },
+      "handoff_reason": {
+        "type": "string",
+        "enum": [
+          "complaint",
+          "human_requested",
+          "custom_request",
+          "unresolved_policy"
+        ]
+      },
+      "selected_item_id": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "selected_variant_id": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      }
+    }
+  },
+  "full": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "action",
+      "language",
+      "reply_text",
+      "claims",
+      "question_kind",
+      "handoff_reason",
+      "unresolved_refs"
+    ],
+    "properties": {
+      "action": {
+        "type": "string",
+        "enum": [
+          "answer",
+          "clarify",
+          "direct_chat",
+          "handoff",
+          "uncertain",
+          "unavailable"
+        ]
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "bn",
+          "banglish",
+          "en",
+          "mixed"
+        ]
+      },
+      "reply_text": {
+        "type": "string",
+        "maxLength": 1500
+      },
+      "claims": {
+        "type": "array",
+        "minItems": 0,
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "statement",
+            "occurrence",
+            "role",
+            "ref"
+          ],
+          "properties": {
+            "statement": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500
+            },
+            "occurrence": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1500
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "identity",
+                "attribute",
+                "description",
+                "availability",
+                "unit_price",
+                "quantity",
+                "subtotal",
+                "fee",
+                "total",
+                "offer",
+                "dispatch",
+                "arrival",
+                "policy",
+                "aggregate",
+                "comparison",
+                "recommendation"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{8,64}$"
+            }
+          }
+        }
+      },
+      "question_kind": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "item",
+          "variant",
+          "budget",
+          "preference",
+          "location",
+          "policy",
+          "attribute",
+          null
+        ]
+      },
+      "handoff_reason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "complaint",
+          "human_requested",
+          "custom_request",
+          "unresolved_policy",
+          null
+        ]
+      },
+      "unresolved_refs": {
+        "type": "array",
+        "maxItems": 12,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{8,64}$"
+        }
+      }
+    }
+  }
+}

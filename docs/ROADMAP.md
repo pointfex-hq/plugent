@@ -1,0 +1,64 @@
+# Next work
+
+Owner CSV import supports suggested mappings, new attributes and bulk visibility. Verify live answers separately after reviewing and publishing shop changes.
+
+The [full upgrade plan](true-agentic-upgrade-plan-by-orion.md) contains the B01–B39 contracts, examples and failure cases.
+
+## First finish the transition
+
+Use `dev-next` for integration and `main` for reviewed releases. The earlier `dev` branch preserves the pre-cleanup baseline. Review [the transition checks](TRANSITION.md) before merging. Keep both product roles and a functioning UI through every step. Final branding and visual redesign come after the engine.
+
+## True Agentic AI
+
+B09 publication is in progress. Option C is a comparison. One candidate writes the full answer, the other uses server-protected statements for consequential facts. Compare both with the same approved evidence, prices, read tools, memory, budgets and language cases. Preserve the existing preview as the control. Server configuration selects the candidate per isolated run. No winner has been chosen.
+
+**B09 progress** · The Owner can compare draft and published items, variant options, knowledge and delivery fees. An isolated publisher processes revision-checked requests and Test Chat checks for stale facts at acceptance and replay. The migration starts with an empty snapshot. Owners must approve the first publication.
+
+**Local checks on the branch based on PR #118 (`499d3b1`)** · Fresh schema and upgrade, matching SKUs in two shops, changed and revoked Owner approvals, private fields, stale prices, replay and denied runtime grants were checked offline. The Plugent Rails run had 489 examples, zero failures and one live-provider test pending. After adding a second connection to test the final memory lock, the focused suite passed 44 examples. The Vue regression run passed 93 tests. Edge rendered the component with fixture data at desktop width in English and 375 pixels in Bangla. This is local evidence only.
+
+**Local B09 follow-up** · Signed-in Edge checks passed for two isolated Owners sharing an SKU, including 51 products, mobile Bangla and recovery after stopping the publisher. The focused Rails run passed 46 examples, the Owner page passed 6 tests and the expanded isolation run passed 8 examples including a surviving Redis key after alias withdrawal. Part 1 development adds published catalogue discovery and exact whole-variant filters. The local showcase includes itemized quotes, accepted cart follow-ups, scoped policies, a timed percentage rule, sample CSV and opt-in live routing. Real provider behavior awaits an authorized pilot. Independent acceptance and non-local deployment grants remain unverified.
+
+| Work | Engineering result | Visible check |
+|---|---|---|
+| B09 publication | Separate restricted publisher connection with no ordinary runtime membership. Revision-checked owner publication and tenant version across edits, imports, hiding and deletion. Invalidate prior evidence on changes. | “What can Plugent answer?” shows permitted facts, gaps and links to edit. Draft differences stay private. Changing or hiding a price suppresses stale answers. |
+| B10–B12 discovery | Public field projection, exact SKU and unit matching, whole variant identity, browse and narrow. Never merge private identities from identical public labels. | Search and detail cards identify the exact option. Show a clarification when two choices still fit. |
+| B13–B15 accuracy | One quote calculator. Bind SKU, quantity, location and seller conditions. Validate scopes, validity instants and uncertainty at retrieval, verification and display. | Show item total, fee, source and unresolved conditions. Two AB-1 units at 950 plus 120 must total 2,020. A numerically identical AB-2 is still wrong. |
+| B16–B20 reliability | Durable limits, deadlines, accepted state, corrections, deduplication and suppression after ownership changes. | Owner sees retry, waiting, cancel and resume. Platform Admin sees usage and failures without private content. |
+| B21–B24 responses | One terminal contract, bounded tool use, semantic checks and one repair. Compare candidates separately using fictional Bangla, Banglish, English and mixed conversations. | Test Chat explains the answer source, clarification or reason for handoff. Keep unsupported claims out of the answer. |
+| B25–B26 correction | Turn gaps into owner tasks, edit the source and recheck. | Jump from the answer to the exact seller field, correct it and retry. |
+| B27 onward | Integrate, run concurrent workers, outages, restore, replay and performance tests. Record failures and compare quality. Live runs require separate written authorization and caps. | Demonstrate a whole shop journey on two machines, including narrow screens and recovery. |
+
+The Part 1 preview now uses model-written conversational wording with protected evidence blocks. The B15 and B22 semantic checks and independent language evaluation remain pending.
+
+Keep ordinary Rails migrations and versioned PostgreSQL policy helpers aligned. At each step isolate host-specific account, inbox, provider and job dependencies behind narrow interfaces as they are replaced. Remove a dependency only after proving a replacement on both fresh and upgraded databases.
+
+## Parallel work after cleanup
+
+1. The integration owner publishes a small versioned interface and fictional cases for the next step. One person owns shared schema, route and lockfile edits. Everyone starts from the same dev-next revision.
+2. Seller-data work owns publication and revision change events. Agent work consumes the public projection and builds matching, quoting and verification against fixtures. UI work owns the owner preview, setup, source cards and correction flow using the same interface. Platform work owns usage controls, job lifecycle, recovery and test automation.
+3. Each branch supplies focused tests and a visible demonstration where applicable. Integrate the contract and migration first, then consumers and UI. Re-run the combined suite on a fresh checkout after merging. Fix failures on the integration line before promoting to main. Keep old dev unchanged.
+4. A separate Messenger branch can run alongside this work or afterwards. Use a mock transport while the engine is changing. Keep changes out of the owner-preview state store.
+
+## Messenger later
+
+Retain facebookScopes.js, useFacebookPageConnect.js, config/initializers/facebook_messenger.rb, FacebookEventsJob, Integrations::Facebook::MessageCreator and Facebook::SendOnFacebookService. Test signature and Page mapping, duplicate events, echoes and manual replies first. Validate inbound HTTPS and outbound connectivity separately on an authorized test Page. Before enabling automation, add per-inbox opt-in, durable conversation state, outbox, retries, last-second suppression, owner takeover and explicit resume. Never use preview sessions for real recipients.
+
+## Final polish
+
+After the new agent works end to end, revisit branding and navigation. Keep Owner focused on shop, knowledge, conversations, connections and answer quality. Keep Platform Admin focused on service health, providers and spend. No staff workspace. Test desktop and mobile, keyboard navigation, English and Bangla, and loading, empty and failure states.
+
+## Parallel branch contracts
+
+| Track | Owns | First dependency and independent check |
+|---|---|---|
+| A · Publication | db/migrate, db/plugent, publisher and seller writes | Define B09 data and version semantics. Test upgrades, grants and deletion invalidation. |
+| B · Agent | Assistant runtime, tools and language | Consume A’s projection and C’s quotes. Check factual claims against evidence. |
+| C · Discovery | Matching, variant resolution and quotes | Use A’s fixtures. Reject ambiguous options and stale prices. |
+| D · Product | Vue workspace, locales and owner API presentation | Build against agreed JSON. Exercise desktop, mobile and denied access. |
+| E · Reliability | Preview jobs, provider controls, memory and ops/local | Agree on the turn lifecycle with B. Exercise retries and cancellation. |
+| F · Messenger | Page connection, webhook handlers and send services | Mock transport. Integrate after E defines durable delivery state. |
+| G · Integration | tools/agent, regression fixtures and launcher | Run with fresh and upgraded fictional shops. |
+
+Before parallel coding, G records agreed requests, responses and errors as fixtures beside the tests. A’s proposed public record carries shop, item and variant identity, publication revision, allowed fields and validity. C returns quantity, currency, component amounts, evidence revision and unresolved conditions. B and E agree on request and turn IDs, terminal state, evidence and retries. D handles missing, forbidden, conflicting and expired results. Keep private drafts out of every agent response.
+
+Use the README setup on each PC. Assign each route, lockfile and migration to one contributor per integration window. Split contracts, migrations and consumers into separate PRs. Keep unfinished features behind disabled server flags. Rebase consumers after the contract merges. Resolve conflicts with the interface owner and rerun focused checks before G runs the combined suite.

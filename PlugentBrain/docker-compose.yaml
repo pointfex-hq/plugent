@@ -1,0 +1,136 @@
+version: '3'
+
+services:
+  base: &base
+    build:
+      context: .
+      dockerfile: ./docker/Dockerfile
+      args:
+        PLUGENT_REVISION: ${PLUGENT_REVISION:-}
+        BUNDLE_WITHOUT: ''
+        EXECJS_RUNTIME: 'Node'
+        RAILS_ENV: 'development'
+        RAILS_SERVE_STATIC_FILES: 'false'
+    tty: true
+    stdin_open: true
+    image: ${PLUGENT_DEV_IMAGE:-plugentbrain:development}
+    pull_policy: never
+    env_file: .env
+
+  rails:
+    <<: *base
+    build:
+      context: .
+      dockerfile: ./docker/dockerfiles/rails.Dockerfile
+      additional_contexts:
+        plugent-development-base: service:base
+    image: plugentbrain-rails:development
+    volumes:
+      - ./:/app:delegated
+      - node_modules:/app/node_modules
+      - packs:/app/public/packs
+      - cache:/app/tmp/cache
+      - bundle:/usr/local/bundle
+    depends_on:
+      - postgres
+      - redis
+      - vite
+      - mailhog
+      - sidekiq
+    ports:
+      - 3000:3000
+    env_file: .env
+    environment:
+      - VITE_RUBY_HOST=vite
+      - NODE_ENV=development
+      - RAILS_ENV=development
+      - POSTGRES_USERNAME=${POSTGRES_RUNTIME_USERNAME:-plugent_runtime}
+      - POSTGRES_PASSWORD=${POSTGRES_RUNTIME_PASSWORD:-plugent_runtime_dev}
+    entrypoint: docker/entrypoints/rails.sh
+    command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
+
+  sidekiq:
+    image: ${PLUGENT_DEV_IMAGE:-plugentbrain:development}
+    pull_policy: never
+    tty: true
+    stdin_open: true
+    env_file: .env
+    volumes:
+      - ./:/app:delegated
+      - node_modules:/app/node_modules
+      - packs:/app/public/packs
+      - cache:/app/tmp/cache
+      - bundle:/usr/local/bundle
+    depends_on:
+      - postgres
+      - redis
+      - mailhog
+    environment:
+      - NODE_ENV=development
+      - RAILS_ENV=development
+      - POSTGRES_USERNAME=${POSTGRES_RUNTIME_USERNAME:-plugent_runtime}
+      - POSTGRES_PASSWORD=${POSTGRES_RUNTIME_PASSWORD:-plugent_runtime_dev}
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+
+  vite:
+    <<: *base
+    build:
+      context: .
+      dockerfile: ./docker/dockerfiles/vite.Dockerfile
+      additional_contexts:
+        plugent-development-base: service:base
+    image: plugentbrain-vite:development
+    volumes:
+      - ./:/app:delegated
+      - node_modules:/app/node_modules
+      - packs:/app/public/packs
+      - cache:/app/tmp/cache
+      - bundle:/usr/local/bundle
+    ports:
+      - "3036:3036" # Vite dev server
+    environment:
+      - VITE_RUBY_HOST=0.0.0.0
+      - __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=vite
+      - NODE_ENV=development
+      - RAILS_ENV=development
+    entrypoint: docker/entrypoints/vite.sh
+    command: bin/vite dev
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: always
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres:/data/postgres
+      - ./docker/postgres/init-plugent-runtime.sh:/docker-entrypoint-initdb.d/10-plugent-runtime.sh:ro
+    environment:
+      - POSTGRES_DB=chatwoot
+      - POSTGRES_USER=${POSTGRES_MIGRATOR_USERNAME:-plugent_migrator}
+      - POSTGRES_PASSWORD=${POSTGRES_MIGRATOR_PASSWORD:-plugent_migrator_dev}
+      - POSTGRES_RUNTIME_USERNAME=${POSTGRES_RUNTIME_USERNAME:-plugent_runtime}
+      - POSTGRES_RUNTIME_PASSWORD=${POSTGRES_RUNTIME_PASSWORD:-plugent_runtime_dev}
+
+  redis:
+    image: redis:alpine
+    restart: always
+    command: ["sh", "-c", "redis-server --requirepass \"$REDIS_PASSWORD\""]
+    env_file: .env
+    volumes:
+      - redis:/data/redis
+    ports:
+      - '6379:6379'
+
+  mailhog:
+    image: mailhog/mailhog
+    ports:
+      - 1025:1025
+      - 8025:8025
+
+volumes:
+  postgres:
+  redis:
+  packs:
+  node_modules:
+  cache:
+  bundle:
