@@ -13,6 +13,13 @@ For a new PC, install Node.js 22+ (24 LTS recommended) and Docker Desktop with C
 - **Download ZIP** from your chosen GitHub branch, extract it and open a terminal in the folder containing `scripts/local.cjs`. No host Git installation is needed for ZIP startup. Skip Git update commands below.
 - **Git clone** for ongoing work requires Git and repository access. To use the reviewed release after merge, run the following from a parent directory. Substitute `dev-next` for `main` to try the proposed version before merge.
 
+On Windows, use the Windows certificate store for this clone. This also avoids a missing Git CA bundle on some installations and keeps certificate verification enabled.
+
+    git clone -c http.sslBackend=schannel --branch main https://github.com/pointfex-hq/plugent.git plugent-clean
+    cd plugent-clean
+
+On macOS or Linux, use the default Git certificate configuration.
+
     git clone --branch main https://github.com/pointfex-hq/plugent.git plugent-clean
     cd plugent-clean
 
@@ -30,7 +37,7 @@ For an existing checkout, run `git status --short --branch` and preserve local e
     git switch main
     git pull --ff-only origin main
 
-For a release checkout after merge, use `git switch main` and `git pull --ff-only origin main`. Check the migration and rollback notes before changing versions against an existing database. Use separate clones and distinct ports to run both branches side by side.
+To update a development checkout instead, substitute `dev-next` for `main` in both commands. If an existing Windows clone reports a missing CA bundle, run `git config --local http.sslBackend schannel` in that clone and retry. Check the migration and rollback notes before changing versions against an existing database. Use separate clones and distinct ports to run both branches side by side.
 
 ## First run
 
