@@ -530,7 +530,7 @@ RSpec.describe 'Phase 2.1 agent end-to-end integration (P2.1-08)', type: :model 
         before_answer&.call
         parsed = JSON.parse(request.messages.last.content)
         variant_claims = Array(parsed['claims']).select { |claim| claim['item_id'] }
-        reply = variant_claims.any? ? "GROUNDED: #{variant_claims.map { |c| c.fetch('ref') }.join(', ')}" : 'CLARIFY: variant'
+        reply = variant_claims.any? ? "GROUNDED: #{variant_claims.map { |c| c.fetch('ref') }.join(', ')}" : '{"mode":"clarify","question":"variant","text":"Which variant would you prefer?"}'
         text_reply(reply)
       else
         tool_reply('v1', 'get_product_details', { 'sku' => sku, 'variant_query' => variant_query })

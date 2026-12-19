@@ -72,7 +72,7 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
 
   it 'asks one focused clarification for underspecified gifts and parses mixed-script SKU and informal spelling', :aggregate_failures do
     gift_turn = build_turn('Suggest something for my sister', language: 'en')
-    expect(render_raw(gift_turn, 'CLARIFY: preference', tools: 0)).to include(
+    expect(render_raw(gift_turn, '{"mode":"clarify","question":"preference","text":"What style, colour, size, or budget would you prefer?"}', tools: 0)).to include(
       outcome: 'clarify', reason_code: 'clarify_preference',
       reply_text: 'What style, colour, size, or budget would you prefer?', sources: []
     )
@@ -149,8 +149,8 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
       enriched = turn.evidence.attach('get_product_details', details_for(fit_item), account_id: 17, byte_limit: 4096)
       expect(enriched[:budget_clarification_required]).to be(true)
       expect(enriched.fetch(:claims, []).pluck('kind')).not_to include('recommendation')
-      expect(render_raw(turn, 'CLARIFY: budget')).to include(outcome: 'clarify', reason_code: 'clarify_budget', sources: [])
-      expect(render_raw(turn, 'UNAVAILABLE')).to include(outcome: 'clarify', reason_code: 'clarify_budget', sources: [])
+      expect(render_raw(turn, '{"mode":"clarify","question":"budget","text":"What is your budget?"}')).to include(outcome: 'clarify', reason_code: 'clarify_budget', sources: [])
+      expect(render_raw(turn, '{"mode":"unavailable"}')).to be_nil
     end
   end
 

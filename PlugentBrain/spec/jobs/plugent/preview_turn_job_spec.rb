@@ -261,7 +261,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       allow(provider).to receive(:complete) do |_req, &reserve|
         reserve.call(BigDecimal(100))
         Plugent::Assistant::ProviderContract::Response.new(
-          content: 'CLARIFY: item', tool_calls: [], finish_reason: 'stop',
+          content: '{"mode":"clarify","question":"item","text":"কোন পণ্য সম্পর্কে জানতে চান?"}', tool_calls: [], finish_reason: 'stop',
           usage: { input_tokens: 10, output_tokens: 5, thinking_tokens: 0 },
           provider: 'groq', model: 'scripted', model_version: 'scripted', telemetry: { http_status: 200 }
         )

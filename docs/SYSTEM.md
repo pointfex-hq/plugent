@@ -35,7 +35,7 @@ TestChat.vue sends an owner-scoped request to TestChatController. Admission chec
 
 The provider proposes ordered conversational text and evidence references. Rails screens the text, resolves references from the current turn, and renders the verified statements as separate blocks. Safety stops and outages keep their deterministic fallback. The full semantic verifier remains roadmap work.
 
-Delivery areas use config/plugent_delivery_zones.json. The pilot list is intentionally partial. Require an exact normalized, qualified match. Clarify ambiguous or unmapped locations. Bind quotes to the intended item, variant, quantity, destination and current revision.
+Delivery areas use config/plugent_delivery_zones.json. The pilot list is intentionally partial. Require an exact normalized, qualified match. Clarify ambiguous or unmapped locations. Bind quotes to the intended item, variant, quantity, destination and current revision. A size-only variant can inherit a verified product colour when no published variant for the item has a colour option. An ambiguous budget or policy triggers a clarification repair before an Owner referral.
 
 The assistant can discover published categories and custom field keys with `list_catalogue_overview`. Structured search can require exact option values, price and stock on a single variant row. Discovery results require detail reads or a quote to support buyer-facing claims.
 

@@ -63,7 +63,7 @@ RSpec.describe Plugent::ReconcileLlmAttemptsJob do
     # Late worker trying to dispatch the reconciled pre-crash attempt is fenced.
     expect(past_ledger.mark_dispatching!(account_id: shop.id, attempt_id: pre_crash.attempt_id, claim_token: 'tok-1')).to be(false)
     # Only the uncertain post-dispatch spend (2500) remains retained; unused pre-dispatch 1000 was refunded.
-    expect(Plugent::Assistant::SpendLedger.new(redis: redis).shop_daily_usage(shop.id)[:reserved_micro_bdt]).to eq(2500)
+    expect(past_ledger.shop_daily_usage(shop.id)[:reserved_micro_bdt]).to eq(2500)
   end
 
   it 'classifies 401/403 as provider_auth_failed and never repeats 400 or repairs malformed tool calls' do

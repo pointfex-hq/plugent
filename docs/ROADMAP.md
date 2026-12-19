@@ -1,6 +1,8 @@
 # Next work
 
-Five focused offline checks covered a Banglish assembly follow-up, explicit price and stock, conflicting attributes and unrelated questions. The frontend regression passed all 94 tests after its resume check was aligned with the current polling budget. Python preflight passed 14 tests. The disposable Rails regression ran 655 examples with 22 failures and 6 pending, including quote, clarification, publication and diagnostics cases. The Option B scorecard ran 29 tests with one failed clarification assertion and one quote-fixture error. Full offline regression and live provider verification remain open.
+The regression follow-up corrects size-only variant quotes, rejects competing delivery destinations, and keeps selected-item material and published assembly answers grounded. Rails ran 657 examples with zero failures and six pending. All 94 frontend tests, 29 Option B checks and 14 preflight checks passed. Torve returned HTTP 429 on the assembly request. Plugent used its local fallback and the cooldown blocked the quote request. Both live checks remain open.
+
+Earlier run at b4e68ff. Five focused offline checks covered a Banglish assembly follow-up, explicit price and stock, conflicting attributes and unrelated questions. The frontend regression passed all 94 tests after its resume check was aligned with the current polling budget. Python preflight passed 14 tests. The disposable Rails regression ran 655 examples with 22 failures and 6 pending, including quote, clarification, publication and diagnostics cases. The Option B scorecard ran 29 tests with one failed clarification assertion and one quote-fixture error. The regression results above supersede these counts.
 
 Offline checks now cover different shop vocabularies, inconclusive searches, typed provider text blocks, and correction with verified references. Semantic screening remains rule-based. Live provider behavior still requires Owner verification.
 

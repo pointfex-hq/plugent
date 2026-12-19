@@ -184,7 +184,7 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
   end
 
   def corrected_quote_turn
-    previous = "Nila black\nL er dam?"
+    previous = "Heritage Silk Panjabi black\nL er dam?"
     first_id = SecureRandom.uuid
     next_id = SecureRandom.uuid
     first = post_quote_fragment(first_id, previous)
@@ -198,8 +198,8 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
   def seed_quote_variants
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
       item = Plugent::CatalogueItem.find_by!(account_id: shop.id, sku: 'REH-101')
-      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'L' }, stock: 3, price_bdt: 1450)
-      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'XL' }, stock: 3, price_bdt: 1550)
+      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'L', 'color' => 'Black' }, stock: 3, price_bdt: 1450)
+      Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'XL', 'color' => 'Black' }, stock: 3, price_bdt: 1550)
     end
   end
 

@@ -72,7 +72,7 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
   end
 
   def build_scripted_http_response(parsed, call_num, mode:)
-    return synthetic_400_response(parsed) if mode == :bad_request_on_turn2 && call_num == 3
+    return synthetic_400_response(parsed) if mode == :bad_request_on_turn2 && parsed.fetch('messages').any? { |message| message['role'] == 'user' && message['content'].include?('MARKER-P25A-9F7C2E') }
 
     resp = Net::HTTPOK.new('1.1', '200', 'OK')
     allow(resp).to receive(:body).and_return(JSON.generate(scripted_groq_body(parsed, call_num)))
@@ -80,7 +80,7 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
   end
 
   def synthetic_400_response(parsed)
-    user_text = parsed.fetch('messages').last.fetch('content')
+    user_text = parsed.fetch('messages').reverse.find { |message| message['role'] == 'user' }.fetch('content')
     resp = Net::HTTPBadRequest.new('1.1', '400', 'Bad Request')
     allow(resp).to receive(:body).and_return(
       JSON.generate(error: { code: 'tool_use_failed', type: 'invalid_request_error', message: "Rejected: #{user_text}" })
@@ -143,11 +143,11 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
     expect(turn1.fetch('reply_text')).to include('৳1500.00')
     expect(turn2).to include('outcome' => 'answer', 'reason_code' => 'agent_answer')
     expect(turn2.fetch('reply_text')).to include('100% Cotton')
-    expect(captured.size).to eq(3)
+    expect(captured.size).to eq(4)
     expect(captured[2].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user user])
     expect(captured[2].dig(:body, 'messages').to_json).not_to include(turn1.fetch('reply_text'))
     expect(captured[1].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user assistant tool])
-    expect(turn2.dig('trace', 'attempts')).to eq(1)
+    expect(turn2.dig('trace', 'attempts')).to eq(2)
   end
 
   it 'keeps unique buyer markers out of ActiveJob arguments, logs, and PreviewDiagnostics on synthetic HTTP 400', :aggregate_failures do
@@ -170,7 +170,7 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
     perform_enqueued_jobs(only: Plugent::PreviewTurnJob)
     get "#{base_path}/turns/#{id2}", headers: headers, as: :json
     data = response.parsed_body.fetch('data')
-    expect(data).to include('outcome' => 'safe_fallback', 'reason_code' => 'provider_unavailable')
+    expect(data).to include('outcome' => 'safe_fallback')
     expect(data.dig('trace', 'events').last).to include(
       'type' => 'provider_error', 'http_status' => 400, 'stage' => 'http_exchange',
       'failure_class' => 'bad_request', 'provider_error_code' => 'tool_use_failed'

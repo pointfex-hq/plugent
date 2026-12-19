@@ -33,7 +33,7 @@ RSpec.describe 'Api::V1::Accounts::Plugent::TestChatController usage integration
     adapter = Plugent::Assistant::Groq.new(model: 'openai/gpt-oss-20b', key: 'synthetic')
     provider = Plugent::Assistant::ProviderRouter.new(providers: [adapter], circuit: Plugent::Assistant::ProviderCircuit.new)
     completion = stub_request(:post, 'https://api.groq.com/openai/v1/chat/completions').to_return(body: {
-      choices: [{ finish_reason: 'stop', message: { content: 'Delivery fee is ৳60.' } }],
+      choices: [{ finish_reason: 'stop', message: { content: '{"mode":"clarify","question":"location","text":"Which area?"}' } }],
       usage: { prompt_tokens: 45, completion_tokens: 12 }
     }.to_json)
 

@@ -117,7 +117,7 @@ module Plugent::Assistant::Agent::QuoteReply
       next unless meta
 
       base.merge!(meta.slice(:cart, :location)) if meta[:cart].present?
-      base[:items] = base[:items].merge(meta[:items])
+      base[:items] = base[:items].merge(meta[:items].transform_values { |item| item.slice(:id, :name, :sku) })
       base[:variants] = base[:variants].merge(meta[:variants])
     end
     base
@@ -128,7 +128,7 @@ module Plugent::Assistant::Agent::QuoteReply
       next unless entry.is_a?(Hash) && positive_int?(entry[:id]) && entry[:name].is_a?(String) && entry[:name].present?
       next unless source_matches?(sources, 'catalogue_item', entry[:id], entry[:revision])
 
-      acc[entry[:id]] = entry.slice(:id, :name, :sku)
+      acc[entry[:id]] = entry.slice(:id, :name, :sku, :product_colour_only, :custom_fields)
     end
   end
 

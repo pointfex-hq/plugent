@@ -1,6 +1,6 @@
 # Working on Plugent
 
-Check ambiguous follow-ups against published attributes before accepting a recovered price or stock answer.
+Check ambiguous follow-ups against published attributes before accepting a recovered price or stock answer. Keep item-level colour on a quote only when its published variants have no colour option. Treat competing delivery areas as unresolved.
 
 Keep quote recovery tied to current calculator references and explicit buyer quantities. Test rejected uncertainty and provider timeouts offline with scripted responses. Owner referrals must never invent contact details or update cart memory.
 

@@ -73,6 +73,22 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(render_raw([ref].to_json, turn: new_turn)).to be_nil
   end
 
+  it 'recovers the published assembly field for the accepted item rather than returning stock' do
+    key = "f_#{'b' * 32}"
+    record = item.merge(total_variants: 0, variants: [], field_labels: { key => 'Assembly' },
+                        custom_fields: { key => 'Fully assembled' })
+    payload = plan.evidence.attach('get_product_details', details.merge(data: { found: true, item: record }),
+                                   account_id: 17, byte_limit: 4096)
+    read = Plugent::Assistant::ProviderContract.tool_message(tool_call_id: 'local', name: 'get_product_details', content: payload.to_json)
+    state = { 'selected_item' => { 'id' => item[:id] } }
+    reader = Plugent::Assistant::Agent::EvidenceRecovery.new('Eta assemble korte hobe?', state)
+    ref = reader.detail_ref(read)
+
+    reply = plan.verified_selection([ref])
+    expect(reply[:reply_text]).to include('Assembly', 'Fully assembled')
+    expect(reply[:sources]).to contain_exactly(hash_including(fields_used: [key]))
+  end
+
   it 'keeps model phrasing with a verified fact and rejects unsupported additions' do
     price = attach.find { |entry| entry['kind'] == 'price' && !entry['item_id'] }
     parts = [{ ref: price['ref'] }, { text: 'Would you like another option?' }]

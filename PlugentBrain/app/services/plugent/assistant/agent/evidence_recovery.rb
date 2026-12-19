@@ -57,13 +57,11 @@ class Plugent::Assistant::Agent::EvidenceRecovery
   # Routing hints such as "hobe" and "koto" are too broad to select a fact.
   def requested_kind(question)
     intent = Plugent::Assistant::OfflinePatterns.match(@text)&.dig(:intent)
-    return intent.to_s if %i[price availability].include?(intent)
-
-    price = question.match?(/\b(?:price|dam|daam|taka|tk)\b|দাম|মূল্য/)
-    stock = question.match?(/\bstock\b|স্টক/)
-    return if price == stock
-
-    price ? 'price' : 'availability'
+    kinds = []
+    kinds << 'price' if intent == :price || question.match?(/\b(?:price|dam|daam|taka|tk)\b|দাম|মূল্য/)
+    kinds << 'availability' if intent == :availability || question.match?(/\bstock\b|স্টক/)
+    kinds << 'material' if question.match?(/\b(?:material|fabric|kapor|kapor-er)\b|কাপড়|কাপড়|উপাদান/)
+    kinds.first if kinds.one?
   end
 
   # Compare full tokens and limited English word forms, never arbitrary prefixes.
@@ -77,7 +75,8 @@ class Plugent::Assistant::Agent::EvidenceRecovery
 
   def verified_ref(payload, args)
     item = payload.dig('data', 'item')
-    return unless payload['ok'] && item && item['total_variants'] == 0 && simple_lookup?
+    return unless payload['ok'] && item && @codes.size <= 1
+    return if payload['variant_clarification_required']
     return unless args['sku'] ? item['sku'].to_s.downcase == args['sku'] : item['id'] == args['item_id']
 
     # Field titles come from this shop. Ambiguous labels require model selection.
@@ -89,7 +88,12 @@ class Plugent::Assistant::Agent::EvidenceRecovery
 
     kind = fields.keys.first || basic
     claim = unique_claim(payload, kind) if kind
-    claim['ref'] if claim && claim['id'] == item['id'] && claim['revision'] == item['revision']
+    return unless claim
+    if claim.key?('item_id')
+      claim['ref'] if claim.values_at('item_id', 'item_revision') == item.values_at('id', 'revision')
+    elsif claim.values_at('id', 'revision') == item.values_at('id', 'revision')
+      claim['ref']
+    end
   end
 
   def initialize(message, state)

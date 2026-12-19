@@ -123,7 +123,18 @@ class Plugent::Assistant::Tools::CalculateQuote
     sources << source(variant, 'variant', %w[options price_bdt stock]) if variant
     { line: { item_id: item.id, variant_id: variant&.id, quantity: quantity, unit_price_bdt: Plugent::Money.format(unit_price),
               subtotal_bdt: Plugent::Money.format(subtotal) }, subtotal: subtotal, sources: sources,
-      item_meta: { id: item.id, revision: item.revision, name: item.name, sku: item.sku }, variant_meta: variant_meta_for(item, variant) }
+      item_meta: item_meta_for(item, variant), variant_meta: variant_meta_for(item, variant) }
+  end
+
+  def item_meta_for(item, variant)
+    meta = { id: item.id, revision: item.revision, name: item.name, sku: item.sku }
+    return meta unless variant
+
+    options = Plugent::Facts.source::CatalogueVariant.where(account_id: item.account_id, catalogue_item_id: item.id).pluck(:options)
+    return meta if options.any? { |entry| Plugent::CatalogueFields.public_variant_options(entry).keys.intersect?(%w[color colour]) }
+
+    fields = Plugent::CatalogueFields.public_custom_fields(item.custom_fields).slice('color', 'colour')
+    meta.merge(product_colour_only: true, custom_fields: fields)
   end
 
   def variant_meta_for(item, variant)

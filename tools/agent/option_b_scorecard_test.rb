@@ -322,17 +322,20 @@ class OptionBScorecardTest < Minitest::Test
     assert_equal 2, snapshot.dig(:state, 'quantity')
     shop.reprice('AB-1', 850)
     [2, 1].zip([1760, 910]).each do |quantity, observed|
-      result = shop.reply('Actually Mirpur, same kits.', cart: ['AB-1', quantity, 'Mirpur'], previous: snapshot)
+      message = quantity == 2 ? 'Actually Mirpur, same kits.' : 'Change to 1 AB-1 kit to Mirpur.'
+      result = shop.reply(message, cart: ['AB-1', quantity, 'Mirpur'], previous: snapshot)
       assert_includes result[:reply_text], "#{observed}.00"
       refute_includes result[:reply_text], '2020.00'
     end
   end
 
-  def test_legacy_area_question_does_not_disclose_missing_arrival
+  def test_area_question_does_not_disclose_missing_arrival
     row = Cases::MATRIX.find { |entry| entry.id == :gift_area }
-    result = shop.reply(row.message, direct: 'CLARIFY: location', language: row.language.to_s)
+    question = 'Kon elakay delivery lagbe?'
+    reply = { mode: 'clarify', question: 'location', text: question }.to_json
+    result = shop.reply(row.message, direct: reply, language: row.language.to_s)
     assert_equal 'clarify_location', result[:reason_code]
-    assert_equal Plugent::Assistant::Agent::TerminalPlan::QUESTIONS['location'][1], result[:reply_text]
+    assert_equal question, result[:reply_text]
     assert_equal :missed_limitation, Scorecard.new([row]).record(:gift_area, question: :destination)
   end
 

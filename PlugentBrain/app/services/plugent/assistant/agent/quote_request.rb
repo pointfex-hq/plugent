@@ -83,7 +83,7 @@ class Plugent::Assistant::Agent::QuoteRequest
 
   def location_matches?(location)
     destination = location.to_s.downcase.squish
-    return @areas.last == destination if @areas.any?
+    return @areas.one? && @areas.first == destination if @areas.any?
     return true if destination.present? && @text.include?(destination)
 
     destination == @state['delivery_location'].to_s.downcase.squish
@@ -104,7 +104,14 @@ class Plugent::Assistant::Agent::QuoteRequest
       matcher = Matcher.new(segment)
       matching = matching.select do |line|
         options = meta[:variants].dig(line[:variant_id], :options)
-        options && matcher.matches_saved_options?(options)
+        next false unless options
+
+        item = meta[:items][line[:item_id]]
+        if item[:product_colour_only]
+          matcher.match_variant?({ options: options }, item, [{ options: options }])
+        else
+          matcher.matches_saved_options?(options)
+        end
       end
     end
     return false if matching.empty?

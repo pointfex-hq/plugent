@@ -368,11 +368,11 @@ class Plugent::Assistant::Agent::TerminalPlan
 
   def unavailable(plan)
     @uncertainty_requested = true
-    return self.class.referral(@language) if plan.keys == ['mode']
-
     if evidence.budget_unclear? || evidence.knowledge_unclear?
+      @uncertainty_requested = false
       return reject_at(:needs_clarification)
     end
+    return self.class.referral(@language) if plan.keys == ['mode']
     return reject_at(:assertion) if plan['text'].is_a?(String) && added_assertion?(plan['text'])
 
     nonfactual(plan, 'safe_fallback', 'evidence_unavailable')

@@ -14,8 +14,19 @@ RSpec.describe Plugent::Assistant::Agent::QuoteRequest do
       expect(request.matches?(quote.merge(cart: [line.merge(item_id: 9)]))).to be(false)
     end
     expect(described_class.new('AA-93 Mirpur', nil).matches?(quote)).to be(false)
+    expect(described_class.new('Total for 2 AA-93 to Mirpur or Sylhet?', nil).matches?(quote)).to be(false)
     expect(described_class.new('AA-93 ২টা', nil).matches?(quote)).to be(false)
     expect(described_class.new('AA-93 ২টা', nil).matches?(quote.merge(location: nil))).to be(true)
+  end
+
+  it 'binds size-only variants to an explicitly published product colour' do
+    cart = [line.merge(variant_id: 5)]
+    variants = { 5 => { options: { 'size' => 'XL' } } }
+    items = { 8 => { sku: 'AA-93', name: 'Black Shirt', product_colour_only: true } }
+    data = quote.merge(cart: cart, items: items, variants: variants)
+    expect(described_class.new('2 Black XL AA-93 to Sylhet', nil).matches?(data)).to be(true)
+    expect(described_class.new('2 Blue XL AA-93 to Sylhet', nil).matches?(data)).to be(false)
+    expect(described_class.new('2 Black L AA-93 to Sylhet', nil).matches?(data)).to be(false)
   end
 
   it 'rejects swapped quantities and preserves unchanged lines on a destination correction' do

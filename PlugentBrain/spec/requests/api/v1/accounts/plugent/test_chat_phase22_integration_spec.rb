@@ -195,7 +195,7 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
 
   def isolation_steps
     [
-      ->(_) { text_response('CLARIFY: preference') },
+      ->(_) { text_response('{"mode":"clarify","question":"preference","text":"What style, colour, size, or budget would you prefer?"}') },
       ->(_) { tool_response('b1', 'get_product_details', { 'item_id' => seeded[:beta_item].id }) },
       ->(_) { text_response('UNAVAILABLE') }
     ]
@@ -255,7 +255,8 @@ RSpec.describe 'Phase 2.2 integrated Owner Test Chat verification (P2.2-04)', ty
     expect(foreign[:reply_text]).not_to include('Beta Velvet', '999')
 
     outage = submit_turn(account: shop_b, owner: owner_b, text: 'Price of BET-VLV-01?')
-    expect(outage).to include(outcome: 'safe_fallback', reason_code: 'provider_quota', sources: [])
+    expect(outage).to include(outcome: 'answer', reason_code: 'offline_verified_answer')
+    expect(outage.fetch(:sources)).to all(include(kind: 'catalogue_item'))
 
     emergency = submit_turn(account: shop_b, owner: owner_b, text: 'I smell gas leak in the kitchen!')
     expect(emergency).to include(outcome: 'would_handoff', reason_code: 'safety_emergency')

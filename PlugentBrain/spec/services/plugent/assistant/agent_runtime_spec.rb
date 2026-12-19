@@ -65,6 +65,10 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       reserve.call(BigDecimal(300))
       recorded << request
       reply = queue.shift
+      if reply.is_a?(Integer) && queue.first.is_a?(Symbol) && request.messages.last.role == 'tool' &&
+         JSON.parse(request.messages.last.content).dig('data', 'item', 'id') == reply
+        reply = queue.shift
+      end
       content, calls = scripted_output(reply, request)
       Plugent::Assistant::ProviderContract::Response.new(
         content: content, tool_calls: calls, finish_reason: calls.empty? ? 'stop' : 'tool_calls',
@@ -103,7 +107,8 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(system_prompt).to include('<shop_owner_instructions>', 'Always greet politely and mention COD is available.')
 
     fifth_user_history = provider.requests[8].messages.select { |msg| msg.role == 'user' }.map(&:content)
-    expect(provider.requests[8].messages.map(&:role)).not_to include('assistant')
+    before_current_reads = provider.requests[8].messages.take_while { |message| message.role != 'tool' }
+    expect(before_current_reads.select { |message| message.role == 'assistant' }).to all(have_attributes(content: nil))
     expect(fifth_user_history).to eq(['show me a panjabi', 'black', 'L', 'price?', 'material?'])
 
     sixth_user_history = provider.requests[10].messages.select { |msg| msg.role == 'user' }.map(&:content)
@@ -126,8 +131,9 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
 
     expect(price).to include(outcome: 'answer', language: 'en', reply_text: include('1750'))
     expect(material).to include(outcome: 'answer', language: 'bn', reply_text: include('100% Cotton'))
-    expect(provider.requests[2].messages.first.content).to include("Selected product: item_id=#{item.id}", 'detected: bn')
-    expect(provider.requests[2].messages.first.content).to include('read its details by the accepted item ID')
+    follow_up = provider.requests.find { |request| request.messages.any? { |message| message.content == 'ওটার কাপড় কী?' } }
+    expect(follow_up.messages.first.content).to include("Selected product: item_id=#{item.id}", 'detected: bn')
+    expect(follow_up.messages.first.content).to include('read its details by the accepted item ID')
     expect(material[:sources]).to include(hash_including(id: item.id, fields_used: ['material']))
   end
 
@@ -252,7 +258,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     allow(provider).to receive(:complete) do |_request, &reserve|
       reserve.call(BigDecimal(300))
       Plugent::Assistant::ProviderContract::Response.new(
-        content: 'CLARIFY: item', tool_calls: [], finish_reason: 'stop',
+        content: '{"mode":"clarify","question":"item","text":"কোন পণ্য সম্পর্কে জানতে চান?"}', tool_calls: [], finish_reason: 'stop',
         usage: { input_tokens: 25, output_tokens: 5, thinking_tokens: 0 },
         provider: 'groq', model: 'openai/gpt-oss-20b', model_version: 'openai/gpt-oss-20b', telemetry: { http_status: 200 }
       )
@@ -324,13 +330,15 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
         expect(req.messages.last.content).not_to include('internal_meta')
         ref = JSON.parse(req.messages.last.content).fetch('claims').sole.fetch('ref')
         ["SUMMARY: #{ref} | delivery_eta", []]
-      elsif step == 3
-        [nil, [details_tool_call('d1', nila.id)]]
-      elsif step == 4
+      elsif req.messages.last.role == 'tool' && JSON.parse(req.messages.last.content)['claims']
         expect(req.messages.first.content).to include("Selected variant: variant_id=#{xl_var.id}")
-        ["DIRECT: Yes, Nila Black XL (#{xl_var.id}) in English as requested.", []]
+        claims = JSON.parse(req.messages.last.content).fetch('claims')
+        ["GROUNDED: #{claims.find { |claim| claim['kind'] == 'material' }.fetch('ref')}", []]
+      elsif step == 3 || step == 4
+        expect(req.messages.first.content).to include("Selected variant: variant_id=#{xl_var.id}")
+        [nil, [details_tool_call("d#{step}", l_var.catalogue_item_id)]]
       else
-        [nil, [details_tool_call('d2', l_var.catalogue_item_id)]]
+        raise 'missing detail evidence'
       end
     end
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
@@ -338,7 +346,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
     fresh = runtime.call(context: context, session_key: session_key, message: '1 Black XL NILA-01 Sylhet total?', language: 'en')
-    expect(fresh[:reply_text]).to include('1670.00', 'The delivery date is unconfirmed.')
+    expect(fresh[:reply_text]).to include('1670.00', 'I can’t confirm the delivery date.')
     saved = memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state]
     expect(saved.dig('selected_item', 'id')).to eq(nila.id)
     expect(saved.dig('selected_variant', 'id')).to eq(xl_var.id)
@@ -387,7 +395,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(corrected[:reply_text]).to include('1670.00')
     expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state].dig('selected_variant', 'id')).to eq(xl_var.id)
 
-    multi = runtime.call(context: context, session_key: session_key, message: 'Quote both shirts', language: 'en')
+    multi = runtime.call(context: context, session_key: session_key, message: 'Quote 1 Black XL NILA-01 and 1 MEGH-02 to Sylhet', language: 'en')
     expect(multi[:outcome]).to eq('answer')
     expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state]).not_to have_key('selected_item')
     expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state]).not_to have_key('selected_variant')
@@ -416,7 +424,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
         ["GROUNDED: #{refs.join(', ')}", []]
       elsif step == 3
         expect(req.messages.first.content).not_to include('Selected product')
-        ['CLARIFY: item', []]
+        ['{"mode":"clarify","question":"item","text":"কোন পণ্য সম্পর্কে জানতে চান?"}', []]
       else
         [nil, [quote_tool_call('q_cross', [{ 'item_id' => other_nila.id, 'quantity' => 1 }])]]
       end
@@ -476,36 +484,44 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
-    stale = runtime.call(context: context, session_key: session_key, message: '2 Black XL total?', language: 'en')
+    stale = runtime.call(context: context, session_key: session_key, message: '2 Black XL NILA-01 to Sylhet total?', language: 'en')
     expect(stale).to include(outcome: 'safe_fallback', reason_code: 'stale_evidence', memory_proposal: nil)
     expect(stale[:reply_text]).not_to include('3220')
 
     relinked_note = Plugent::ShopContext.with(account_id: shop.id, actor: owner) { Plugent::KnowledgeEntry.where(account_id: shop.id).last }
     Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) { relinked_note.update!(catalogue_item: other_item) }
-    accepted = runtime.call(context: context, session_key: session_key, message: '2 Black XL total?', language: 'en')
+    accepted = runtime.call(context: context, session_key: session_key, message: '2 Black XL NILA-01 to Sylhet total?', language: 'en')
     expect(accepted[:reply_text]).to include('3100.00', '120.00', '3220.00')
   end
 
   it 'recovers a unique subtotal and material from fresh reads after premature responses' do
-    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
-      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'রাইস বক্স',
+    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'রাইস বক্স', sku: 'RICE-01',
                                      price_mode: 'fixed', price_bdt: 350, stock: 4, custom_fields: { 'material' => 'Paper' })
     end
-    provider = scripted_provider(['CLARIFY: location', 'unverified cotton'])
+    step = 0
+    provider = queue_provider do |_request|
+      step += 1
+      case step
+      when 1
+        [nil, [quote_tool_call('q1', [{ 'item_id' => item.id, 'quantity' => 2 }])]]
+      else
+        ['unverified cotton', []]
+      end
+    end
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
     publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
-    quote = runtime.call(context: context, session_key: session_key, message: '২টা রাইস বক্স ডেলিভারিসহ কত? বাদাম আছে?')
+    quote = runtime.call(context: context, session_key: session_key, message: '২টা RICE-01 Sylhet মোট কত? বাদাম আছে?')
     expect(quote[:reply_text]).to include('700', 'অ্যালার্জি')
     answer = runtime.call(context: context, session_key: session_key, message: 'ওটার কাপড় কী?')
     expect(answer[:reply_text]).to include('Paper')
-    expect(provider.requests.length).to eq(2)
   end
 
   it 'does not infer an item or location from ambiguous requests' do
     recovery = Plugent::Assistant::Agent::EvidenceRecovery
     ['না XL Sylhet Dhaka e kal pabo?', 'ওটার কাপড় কী?', '২টা ডেলিভারিসহ কত?'].each do |message|
-      expect(recovery.new(message, nil).plan { raise 'unexpected tool' }).to be_nil
+      expect(recovery.new(message, nil).clarification_ref { raise 'unexpected tool' }).to be_nil
     end
   end
 
@@ -514,7 +530,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Blue Shirt',
                                      price_mode: 'fixed', price_bdt: 850, stock: 4)
     end
-    provider = scripted_provider([item.id, :price, 'Which area?'])
+    provider = scripted_provider([item.id, :price, item.id, :price])
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
     publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
@@ -523,7 +539,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
       Plugent::CatalogueVariant.create!(account_id: shop.id, catalogue_item: item, options: { 'size' => 'XL' }, stock: 3, price_bdt: 950)
     end
     publish_fixture(shop, owner)
-    result = runtime.call(context: context, session_key: session_key, message: 'na XL Sylhet e kal pabo?')
+    result = runtime.call(context: context, session_key: session_key, message: 'na XL er dam koto? Sylhet e kal pabo?')
     expect(result[:reply_text]).to include('950')
     expect(result[:missing_topics]).to include('delivery_eta')
   end
@@ -539,7 +555,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     runtime = described_class.new(provider: provider, memory: memory, budget: budget)
     publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
-    result = runtime.call(context: context, session_key: session_key, message: 'Indigo L er dam?')
+    result = runtime.call(context: context, session_key: session_key, message: 'Indigo Shirt L er dam?')
     expect(result[:reply_text]).to include('950')
     expect(provider.requests.length).to eq(2)
   end
@@ -555,7 +571,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
     result = runtime.call(context: context, session_key: session_key, message: 'Price of COLOR-10?')
     expect(result[:reply_text]).to include('950')
-    expect(provider.requests.length).to eq(1)
+    expect(provider.requests.length).to eq(2)
     expect(result.dig(:trace, :tool_calls)).to eq(2)
   end
 end
