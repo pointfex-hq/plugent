@@ -83,6 +83,15 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(render({ mode: 'grounded', parts: parts }, turn: new_turn)).to be_nil
   end
 
+  it 'accepts owner referrals but rejects invented commitments and completed handoffs' do
+    ['Please ask the shop owner.', 'Dokaner malik-er sathe check korun.', 'দোকানের মালিকের সাথে কথা বলুন।'].each do |text|
+      expect(render({ mode: 'unavailable', text: text })).to include(reply_text: text, sources: [])
+    end
+    ['I contacted the shop owner.', 'I will notify the owner.', 'The shop owner guarantees free delivery.'].each do |text|
+      expect(render({ mode: 'unavailable', text: text })).to be_nil
+    end
+  end
+
   context 'with provider formatting differences' do
     it 'accepts a wrapped verified reference but rejects extra claims or a fabricated reference' do
       ref = attach.first.fetch('ref')

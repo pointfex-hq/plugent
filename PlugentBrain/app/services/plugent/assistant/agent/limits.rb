@@ -8,8 +8,8 @@ class Plugent::Assistant::Agent::Limits
     max_history_messages: [12, 0..30, 'PLUGENT_AGENT_MAX_HISTORY_MESSAGES', :int],
     max_output_chars: [1_500, 100..4_000, 'PLUGENT_AGENT_MAX_OUTPUT_CHARS', :int],
     max_tool_result_bytes: [4_096, 256..16_384, 'PLUGENT_AGENT_MAX_TOOL_RESULT_BYTES', :int],
-    per_call_timeout_seconds: [10.0, 1.0..60.0, 'PLUGENT_AGENT_CALL_TIMEOUT_SECONDS', :float],
-    total_turn_timeout_seconds: [25.0, 2.0..120.0, 'PLUGENT_AGENT_TURN_TIMEOUT_SECONDS', :float],
+    per_call_timeout_seconds: [20.0, 1.0..60.0, 'PLUGENT_AGENT_CALL_TIMEOUT_SECONDS', :float],
+    total_turn_timeout_seconds: [60.0, 2.0..120.0, 'PLUGENT_AGENT_TURN_TIMEOUT_SECONDS', :float],
     max_identical_tool_calls: [1, 1..3, 'PLUGENT_AGENT_MAX_IDENTICAL_TOOL_CALLS', :int]
   }.freeze
 

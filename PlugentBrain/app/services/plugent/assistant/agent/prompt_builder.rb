@@ -4,8 +4,8 @@ module Plugent::Assistant::Agent::PromptBuilder
   Contract = Plugent::Assistant::ProviderContract
 
   PRODUCT_RULES = [
-    'Look up an explicit SKU with get_product_details before asking which item or option. ' \
-    'For a follow-up about the selected product, read its current details by item_id. Only ask for options if they affect the answer.',
+    'Use the current get_product_details result when supplied. Look up an explicit SKU only if not yet read. ' \
+    'For a follow-up, use the selected item’s current details or fetch them by item_id if missing. Only ask for options if they affect the answer.',
     'For a named product without an ID or SKU, first call search_catalogue using just the product name. ' \
     'Use native tool calls, never print tool syntax. Read get_product_details for price, size or material.',
     'For totals, call calculate_quote with verified item and variant IDs, quantity and any supplied locality. ' \

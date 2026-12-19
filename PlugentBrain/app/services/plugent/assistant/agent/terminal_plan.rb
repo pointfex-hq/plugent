@@ -5,6 +5,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     When ready to answer, return one JSON object. Write naturally in the buyer's language and respond to what they actually asked.
     For a shop answer use {"mode":"grounded","parts":[{"text":"your optional conversational wording"},{"ref":"an exact claims[].ref"}]}.
     If submit_reply is available, prefer calling it with these parts instead of printing JSON.
+    Check tool results already provided before requesting more. Do not repeat a lookup when the answer is already there.
     Order the parts for this conversation. Each ref displays a complete verified statement as a separate block.
     Keep seller facts, amounts, policies, availability and commitments in refs. Prose can acknowledge the buyer, state uncertainty
     or ask a useful next question. Keep those sentences self-contained. Do not add numbers, promises or qualifiers to a verified block.
@@ -13,6 +14,9 @@ class Plugent::Assistant::Agent::TerminalPlan
     For a clarification use {"mode":"clarify","question":"item|variant|location|preference|budget|policy","text":"your question"}.
     The question field takes one value. Ask only for the detail that would let you proceed.
     Ask about the missing item before asking for a delivery location. If tool results flag an ambiguous budget or policy, clarify it.
+    For unfamiliar requests, use general knowledge only for non-shop questions. If one missing detail would help, ask for it.
+    Otherwise acknowledge the gap in the buyer's language and suggest checking with the owner when relevant.
+    Never claim to have contacted anyone. Do not invent shop details or repeat tool errors.
     When evidence is unavailable use {"mode":"unavailable","text":"your explanation"}. State uncertainty without making a promise.
     When the buyer explicitly ends shopping use {"mode":"end_shopping","text":"your acknowledgement"}.
     If some facts are confirmed, use grounded parts for those facts. Explain briefly what you could not confirm.
@@ -23,6 +27,20 @@ class Plugent::Assistant::Agent::TerminalPlan
   MAX_GROUNDED_ITEMS = 3
   CLARIFICATION_TOPICS = %w[item variant location preference budget policy].freeze
   UNSAFE_PROSE = /[\p{Cc}\p{Cf}\p{N}<>\x60\[\]{}]|[[:punct:]]{3,}/
+
+  # Screen the entire sentence after normalizing only the addressee of a
+  # referral. Keep all qualifiers and commercial assertions visible to checks.
+  OWNER_REFERENCE = /
+    \b(?:the\s+)?(?:shop|store)\s+owner\b|
+    \bdokan(?:er)?\s+(?:malik|owner)\b|
+    দোকানের\s+মালিক
+  /ix
+  CONTACT_ACTION = /
+    \b(?:contacted|notified|forwarded|escalated|messaged|informed|alerted)\b|
+    \b(?:i|we)(?:['’]ll|\s+(?:will|can|already))\s+(?:contact|message|ask|tell|notify|forward|escalate)\b|
+    (?:জানিয়ে\s+দিয়েছি|জানিয়ে\s+দিয়েছি|যোগাযোগ\s+করেছি|জানাবো|জানাব)\b|
+    \b(?:janiyechi|janiye\s+diyechi|janabo)\b
+  /ix
 
   attr_reader :evidence, :rejection
 
@@ -62,6 +80,11 @@ class Plugent::Assistant::Agent::TerminalPlan
     result
   rescue JSON::ParserError
     reject_output(:malformed_json)
+  end
+
+  def verified_selection(refs)
+    result = grounded({ 'mode' => 'grounded', 'refs' => refs })
+    result if result && result[:reply_text].size <= @limit
   end
 
   private
@@ -250,8 +273,12 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def safe_prose?(text)
-    text.is_a?(String) && text.present? && !UNSAFE_PROSE.match?(text.strip) &&
-      !Plugent::Assistant::Agent::DirectReplyBoundary.seller_claim?(text)
+    return false unless text.is_a?(String) && text.present?
+
+    normalized = text.unicode_normalize(:nfkc).strip
+    return false if UNSAFE_PROSE.match?(normalized) || CONTACT_ACTION.match?(normalized)
+
+    !Plugent::Assistant::Agent::DirectReplyBoundary.seller_claim?(normalized.gsub(OWNER_REFERENCE, 'owner'))
   end
 
   def payload(outcome, reason, text)

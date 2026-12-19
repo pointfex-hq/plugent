@@ -109,6 +109,71 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(provider.requests.size).to eq(2)
   end
 
+  context 'with a published catalogue' do
+    let(:catalogue) do
+      registry = Plugent::Assistant::Agent::ToolRegistry.new
+      registry.register(name: 'search_catalogue', description: 'Search', parameters: Plugent::Assistant::Tools::SearchCatalogue::SCHEMA) do
+        { ok: true, data: { items: [{ id: 32, name: 'Pear Tray' }, { id: 31, name: 'Reed Tray', sku: 'RW-903' }], total_matches: 2, coverage_complete: true } }
+      end
+      registry.register(name: 'get_product_details', description: 'Read',
+                        parameters: Plugent::Assistant::Tools::GetProductDetails::SCHEMA) do |arguments:, context:|
+        expect(arguments).to satisfy { |args| args['sku'] == 'rw-903' || args['item_id'] == 31 }
+        item = { id: 31, revision: 8, name: 'Reed Tray', sku: 'RW-903', price_mode: 'fixed', stock_state: 'out_of_stock',
+                 price_bdt: '735.00', total_variants: 0, variants: [], custom_fields: {} }
+        { ok: true, data: { found: true, item: item },
+          sources: [{ kind: 'catalogue_item', id: 31, revision: 8, account_id: context.account_id }] }
+      end
+      registry
+    end
+
+    def ask(prompt, responses, state = {})
+      provider = fake_provider(responses: responses)
+      runner = described_class.new(provider: provider, tools: catalogue, budget: budget, logger: Logger.new(logs), clock: clock)
+      runner.call(context: context, message: prompt, language: 'en', session_state: state)
+    end
+
+    it 'lets the model answer an explicit SKU in one round and keeps its safe wording' do
+      result = ask('RW-903 price?', [lambda { |request|
+        expect(request.timeout_seconds).to eq(20.0)
+        ref = JSON.parse(request.messages.last.content).fetch('claims').find { |claim| claim['kind'] == 'price' }['ref']
+        text_response({ mode: 'grounded', parts: [{ text: 'Here you go.' }, { ref: ref }] }.to_json)
+      }])
+      expect(result[:reply_text]).to include('Here you go.', '735.00')
+      expect(result.dig(:trace, :rounds)).to eq(1)
+    end
+
+    it 'keeps an exact named read on a second-round outage' do
+      result = ask('Reed Tray er dam koto?', [
+        tool_response([build_call(id: 's', name: 'search_catalogue', arguments: { 'query' => 'Reed Tray' })]),
+        lambda { |request|
+          expect(request.messages.last.name).to eq('get_product_details')
+          raise Plugent::Assistant::ProviderAdapter::Error.new('provider_timeout', {})
+        }
+      ])
+      expect(result).to include(outcome: 'answer', reason_code: 'offline_verified_answer')
+      expect(result[:sources]).to match([include(id: 31, revision: 8, fields_used: ['price_bdt'])])
+      expect(result[:reply_text]).to include('735.00')
+    end
+
+    it 'stops a repeated detail lookup when the original read answers the question' do
+      call = build_call(id: 'again', name: 'get_product_details', arguments: { 'sku' => 'rw-903' })
+      result = ask('RW-903 price?', [tool_response([call])])
+      expect(result[:reply_text]).to include('735.00')
+      expect(result.dig(:trace, :rounds)).to eq(1)
+    end
+
+    it 'reads the selected item again for a short stock follow-up' do
+      result = ask('Stock e ache?', [text_response('It is available.')], { 'selected_item' => { 'id' => 31 } })
+      expect(result[:reply_text]).to include('out of stock')
+    end
+
+    it 'lets the model acknowledge an unfamiliar request without inventing shop facts' do
+      wording = 'I’m not sure about that. Could you check with the shop owner?'
+      result = ask('Can you customize the packaging?', [text_response({ mode: 'unavailable', text: wording }.to_json)])
+      expect(result).to include(reply_text: wording, sources: [], reason_code: 'evidence_unavailable')
+    end
+  end
+
   it 'supports native final selection with current evidence only' do
     provider = fake_provider(responses: [
       tool_response([build_call(id: 'p', name: 'get_product_details', arguments: { 'item_id' => 101 })]),
@@ -271,7 +336,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
 
     slow_provider = fake_provider(responses: [
                                     lambda { |_req|
-                                      now[0] += 30.0
+                                      now[0] += 61.0
                                       tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'a' })])
                                     }
                                   ])

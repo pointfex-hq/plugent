@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::ProviderConfig
-  DEFAULT_TIMEOUT_SECONDS = 10.0
+  DEFAULT_TIMEOUT_SECONDS = 20.0
   DEFAULT_MAX_OUTPUT_TOKENS = 512
   MIN_TIMEOUT_SECONDS = 1.0
   MAX_TIMEOUT_SECONDS = 60.0

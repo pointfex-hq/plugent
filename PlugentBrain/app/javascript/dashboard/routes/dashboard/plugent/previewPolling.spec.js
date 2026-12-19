@@ -41,7 +41,7 @@ describe('preview polling', () => {
       readTurn,
       isCurrent: () => true,
     });
-    await vi.advanceTimersByTimeAsync(45_000);
+    await vi.advanceTimersByTimeAsync(PREVIEW_MAX_POLLS * 500);
 
     expect(await pending).toEqual(queued);
     expect(readTurn).toHaveBeenCalledTimes(PREVIEW_MAX_POLLS);

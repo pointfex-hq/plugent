@@ -20,19 +20,20 @@ class Plugent::Assistant::Agent::EvidenceRecovery
 
   # Search results are candidates only. Resolve the buyer's identifier against
   # the published detail tool, never an identifier parsed from generated text.
-  def search_ref(message, &)
+  def search_identity(message)
     result = JSON.parse(message.content)
     return unless result['ok']
 
     data = result['data']
     args = requested_identity
     if !args && data.is_a?(Hash) && @codes.empty?
-      row = data['items']&.first
-      args = { 'item_id' => row['id'] } if row && unique_item?(data, row) && named?(row)
-    end
-    return unless args && simple_lookup?
+      rows = Array(data['items'])
+      return unless data['coverage_complete'] && !data['truncated'] && data['total_matches'] == rows.size
 
-    verified_ref(self.class.read('get_product_details', args, &), args)
+      matches = rows.select { |row| named?(row) }
+      args = { 'item_id' => matches.first['id'] } if matches.one?
+    end
+    args if simple_lookup?
   end
 
   def requested_identity
@@ -85,6 +86,9 @@ class Plugent::Assistant::Agent::EvidenceRecovery
     @item = state.to_h.dig('selected_item', 'id')
     @codes = Plugent::Assistant::Agent::VariantMatcher.extract_skus(@text)
     @route = Plugent::Assistant::Router.new.call(@text, context: { item_id: @item })
+    # A bare follow-up can refer to an accepted selection even without a pronoun.
+    follow_up = Plugent::Assistant::OfflinePatterns.match(@text)
+    @route = @route.merge(item_id: @item) if follow_up&.dig(:use_selected) && @codes.empty?
   end
 
   def detail_ref(message)
@@ -95,10 +99,6 @@ class Plugent::Assistant::Agent::EvidenceRecovery
     identity = requested_identity
     identity ||= { 'item_id' => item['id'] } if @codes.empty? && named?(item)
     verified_ref(payload, identity) if identity
-  end
-
-  def unique_item?(data, item)
-    data['coverage_complete'] && data['total_matches'] == 1 && data.dig('items', 0, 'id') == item['id']
   end
 
   def unique_claim(payload, kind)

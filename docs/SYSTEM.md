@@ -1,5 +1,7 @@
 # Plugent system map
 
+Owner Test Chat can supply fresh product detail evidence before generation or after a complete search with one exact name match. Calls default to 20 seconds within a 60-second turn. Browser polling covers the queue and the turn. Recovery resolves current references through the same verifier and leaves publication and accepted-turn checks intact.
+
 Catalogue import matches normalized headers and shop aliases. Only accepted preview rows can be selected for visibility. The shop publisher still controls assistant access to approved fields.
 
 See the [True Agentic AI upgrade plan](true-agentic-upgrade-plan-by-orion.md) for proposed interfaces and the two reply contracts under comparison.

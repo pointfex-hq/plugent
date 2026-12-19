@@ -1,5 +1,7 @@
 # Next work
 
+Test Chat timing and recovery passed focused offline checks. Live provider latency, model wording and unfamiliar requests still need Owner evaluation.
+
 Owner CSV import supports suggested mappings, new attributes and bulk visibility. Verify live answers separately after reviewing and publishing shop changes.
 
 The [full upgrade plan](true-agentic-upgrade-plan-by-orion.md) contains the B01–B39 contracts, examples and failure cases.
