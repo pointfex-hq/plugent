@@ -13,6 +13,14 @@ class Plugent::Assistant::Tools::SearchCatalogue
       category: { type: 'string', maxLength: 100 },
       kind: { type: 'string', enum: %w[product service] },
       max_price_bdt: { type: 'integer', minimum: 1, maximum: 9_999_999 },
+      variant_options: {
+        type: 'array', maxItems: 6,
+        items: {
+          type: 'object',
+          properties: { field: { type: 'string', maxLength: 80 }, value: { type: 'string', maxLength: 120 } },
+          required: %w[field value]
+        }
+      },
       in_stock_only: { type: 'boolean' },
       limit: { type: 'integer', minimum: 1, maximum: MAX_LIMIT }
     },
@@ -38,11 +46,24 @@ class Plugent::Assistant::Tools::SearchCatalogue
 
   def load_candidates(account_id, kind:, category:, query:, filters:)
     scope = base_scope(account_id, kind: kind, category: category)
+    filters = filters.merge('variant_options' => resolve_options(account_id, filters['variant_options']))
     Plugent::Assistant::Tools::CatalogueSearchQuery.new(
       base_scope: Plugent::Assistant::Tools::CatalogueEligibility.apply(scope, filters),
       max_scan: MAX_SCAN,
       exact_limit: MAX_LIMIT
     ).fetch(query)
+  end
+
+  def resolve_options(account_id, options)
+    return [] if options.blank?
+
+    definitions = Plugent::Facts.source::ShopField.where(account_id: account_id, publication: 'published')
+    options.map do |option|
+      field = Matching.normalize(option.fetch('field'))
+      key = Plugent::CatalogueFields::PUBLIC_VARIANT_OPTIONS.find { |entry| Matching.normalize(entry) == field }
+      key ||= definitions.find_by(storage_key: field)&.storage_key if field.start_with?('f_')
+      [key, Matching.normalize(option.fetch('value'))]
+    end
   end
 
   def base_scope(account_id, kind:, category:)

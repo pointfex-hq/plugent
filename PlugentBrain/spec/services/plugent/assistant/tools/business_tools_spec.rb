@@ -509,6 +509,21 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, context)[:data]).to include(mode: 'flat', fee_bdt: '80.00')
   end
 
+  it 'binds variant option and availability filters to the same published row' do
+    publish_fixture(shop_a, owner_a)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+    panjabi = seeded.fetch(:panjabi)
+    filters = {
+      'query' => panjabi.sku,
+      'variant_options' => [{ 'field' => 'color', 'value' => 'BLACK' }, { 'field' => 'size', 'value' => 'XL' }],
+      'in_stock_only' => true
+    }
+    expect(run_tool('search_catalogue', filters, context).dig(:data, :items).pluck(:id)).not_to include(panjabi.id)
+    filters['variant_options'].last['value'] = 'L'
+    expect(run_tool('search_catalogue', filters, context).dig(:data, :items).pluck(:id)).to include(panjabi.id)
+    expect(run_tool('list_catalogue_overview', {}, context).dig(:data, :kinds)).to include('product')
+  end
+
   it 'applies price and stock eligibility before ranking and truncation' do
     expected = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
       create_catalog_item('Fixture headset exact expensive', 'ELIG-EX-1', price_bdt: 2500, stock: 2)

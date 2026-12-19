@@ -23,6 +23,8 @@ TestChat.vue sends an owner-scoped request to TestChatController. Admission chec
 
 Delivery areas use config/plugent_delivery_zones.json. The pilot list is intentionally partial. Require an exact normalized, qualified match. Clarify ambiguous or unmapped locations. Bind quotes to the intended item, variant, quantity, destination and current revision.
 
+The assistant can discover published categories and custom field keys with `list_catalogue_overview`. Structured search can require exact option values, price and stock on a single variant row. Discovery results require detail reads or a quote to support buyer-facing claims.
+
 ## Current engineering boundary
 
 B01–B03 established a fictional offline comparison, preview ownership, replay and interruption controls. B04–B07 added shop vocabulary, private variant identity, flexible setup, editing and CSV mapping. B08 introduced knowledge scopes, validity, fee confirmation and schema restore fixes. B09 adds an Owner comparison page and a separate publication process.

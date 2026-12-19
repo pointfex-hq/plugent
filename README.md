@@ -45,6 +45,19 @@ The local stack now runs a separate PostgreSQL publisher client. Run `node scrip
 
 For large reviews, load each additional page of 50 records before publishing. If the shop changes mid-review, refresh and start again.
 
+## Owner Test Chat showcase
+
+Publish fictional products, whole variants and knowledge before opening Test Chat. Inspect answer sources and the provider, model and fallback status in the turn details. Reset the chat between unrelated scenarios.
+
+The local stack keeps Rails and the worker on an internal network and the launcher strips provider settings. A separately authorized fictional pilot requires a deployment with provider egress. In that deployment, set the following in the private server environment used by Rails and Sidekiq.
+
+- `PLUGENT_LLM_PROVIDER=openai_compatible`
+- `PLUGENT_OPENAI_COMPATIBLE_API_KEY` and `PLUGENT_OPENAI_COMPATIBLE_BASE_URL` from the provider
+- `PLUGENT_OPENAI_COMPATIBLE_MODEL=laguna-xs-2-1` and `PLUGENT_OPENAI_COMPATIBLE_SUPPORTS_TOOLS=true` for the proposed Torve pilot
+- `PLUGENT_OPENAI_COMPATIBLE_RATES_MODEL` matching the selected model and the authorized `PLUGENT_OPENAI_COMPATIBLE_INPUT_RATE_USD_PER_M` and `PLUGENT_OPENAI_COMPATIBLE_OUTPUT_RATE_USD_PER_M`
+
+Set the approved spend and call caps before starting the worker. Recreate containers when changing their environment. If the deployment uses `PLUGENT_LLM_PROFILES_JSON`, verify the named fictional profile with the compatibility replay before activating it in Platform Admin Runtime Controls. Compare the provider and model in the Test Chat execution trace and check that the turn used the expected tools and completed without fallback. For an immediate stop use Emergency Pause. For offline replies use the isolated local stack without provider configuration.
+
 ## Repeat runs
 
 If Docker is running and the code and settings are unchanged, use `node scripts/local.cjs resume` after stopping. It starts existing containers and checks health without building or migrating. If already running, use `check`. After a pull with application changes, a settings change or missing containers, use `start`. Keep the Docker build cache. Run builds and tests sequentially on low-memory machines.

@@ -49,6 +49,7 @@ class OptionB::LegacyShop
                           password: "Test9!#{SecureRandom.hex(12)}", confirmed_at: Time.current)
     AccountUser.create!(account: account, user: @owner, role: :administrator)
     write { seed }
+    publish_fixture!
     @context = Plugent::AssistantContext.for_owner_preview(account_id: account.id, actor: @owner)
   end
 
@@ -64,6 +65,7 @@ class OptionB::LegacyShop
 
   def reprice(sku, amount)
     write { @items.fetch(sku).update!(price_bdt: amount, revision: @items.fetch(sku).revision + 1) }
+    publish_fixture!
   end
 
   def check_setup
@@ -84,6 +86,7 @@ class OptionB::LegacyShop
       Plugent::CatalogueItem.create!(account_id: account.id, kind: 'product', name: 'Labels, pack of 100', sku: 'PRINT',
                                      status: 'visible', price_mode: 'fixed', price_bdt: 450, stock: 20)
     end
+    publish_fixture!
     args = { 'lines' => [{ 'item_id' => item.id, 'quantity' => packs }], 'location' => 'Mirpur' }
     Plugent::Assistant::Tools::CalculateQuote.new.call(arguments: args, context: @context).fetch(:data)
   end
@@ -112,6 +115,16 @@ class OptionB::LegacyShop
 
   def write(&)
     Plugent::ShopContext.with(account_id: account.id, actor: @owner, write: true, &)
+  end
+
+  def publish_fixture!
+    db = Account.connection
+    revision = Plugent::PublicationVersion.find_by!(account_id: account.id)
+    db.execute(<<~SQL)
+      INSERT INTO plugent.publication_requests(account_id, actor_id, expected)
+      VALUES (#{account.id}, #{@owner.id}, #{revision.version})
+    SQL
+    raise 'fixture publication failed' unless db.select_value('SELECT plugent.consume_publication()')
   end
 
   def seed

@@ -3,8 +3,13 @@
 class Plugent::Assistant::Tools::BusinessTools
   TOOL_SPECS = [
     {
+      name: 'list_catalogue_overview',
+      description: 'Discover published shop categories and custom field keys before searching an unfamiliar catalogue.',
+      klass: Plugent::Assistant::Tools::ListCatalogueOverview
+    },
+    {
       name: 'search_catalogue',
-      description: 'Search visible shop products and services by name, SKU, category, description, custom attributes, or variants.',
+      description: 'Search visible shop products and services by name, SKU, category, description, custom attributes, or variants. Use variant_options for exact field/value pairs all on the same option.',
       klass: Plugent::Assistant::Tools::SearchCatalogue
     },
     {

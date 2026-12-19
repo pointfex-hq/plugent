@@ -67,7 +67,7 @@ module OptionBContractChecks
   def test_minimal_exchange_serializes_each_contract_separately
     sizes = Contracts::MODES.index_with { |mode| Wire.measure(mode) }
     sizes.each_value do |size|
-      assert_equal 6, size.fetch(:reads)
+      assert_equal 7, size.fetch(:reads)
       assert_operator size[:start], :<, size[:normal]
       assert_operator size[:normal], :<, size[:repair]
       assert_equal size[:start], size.values_at(:framing, :read_bytes, :terminal_bytes, :exchange).sum
