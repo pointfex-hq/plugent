@@ -1,0 +1,287 @@
+# Offline retrieval evaluation for docs/SEARCH-AND-CACHING-PLAN.md (T0.2), read by
+# spec/services/plugent/search_evaluation_spec.rb. Fictional shops only.
+#
+# Each case is [id, tool, language, question type, buyer query, expected fixture keys].
+# An empty key list means the shop cannot answer, so any result is a wrong hit.
+# A case is a hit when every expected key appears in the first k results.
+#
+# When a search task adds hits, add their ids to baseline.hits and raise baseline.recall.
+# Never remove a hit or add a wrong hit without recording why in the plan.
+k: 5
+
+baseline:
+  recorded_at: 6b61d8e keyword search only
+  recall:
+    catalogue: 0.547
+    knowledge: 0.393
+  hits: [c01, c02, c03, c04, c06, c09, c12, c14, c17, c18, c19, c21, c22, c23, c27, c29, c30,
+         k01, k02, k06, k07, k10, k11, k15, k19, k21, k23, k27]
+  # "quilt" matches "Quilted Winter Jacket" as a substring.
+  wrong_hits: [n03]
+
+shops:
+  a:
+    name: Nodi Fashion House
+    items:
+      panjabi_cotton:
+        name: Cotton Panjabi / সুতি পাঞ্জাবি
+        sku: NF-100
+        category: Panjabi
+        description: Breathable cotton panjabi for summer and Eid.
+        price_bdt: 1450
+        stock: 6
+        custom_fields: { material: Cotton, colour: White, assistant_aliases: sada panjabi }
+        variants:
+          - { colour: White, size: M }
+          - { colour: White, size: L }
+          - { colour: White, size: XL }
+      panjabi_silk:
+        name: Silk Panjabi
+        sku: NF-101
+        category: Panjabi
+        description: Festive silk panjabi with hand embroidery.
+        price_bdt: 3200
+        stock: 2
+        custom_fields: { material: Silk, colour: Maroon }
+      winter_jacket:
+        name: Quilted Winter Jacket
+        sku: NF-210
+        category: Outerwear
+        description: Warm padded jacket with zip pockets for cold weather.
+        price_bdt: 2800
+        stock: 4
+        custom_fields: { material: Polyester }
+      denim_jeans:
+        name: Slim Fit Denim Jeans
+        sku: NF-300
+        category: Pants
+        description: Stretch denim jeans with a mid-rise waist.
+        price_bdt: 1650
+        stock: 8
+        custom_fields: { colour: Blue }
+        variants:
+          - { size: '30' }
+          - { size: '32' }
+      jamdani_saree:
+        name: Jamdani Saree / জামদানি শাড়ি
+        sku: NF-400
+        category: Saree
+        description: Handwoven Dhakai jamdani with a zari border.
+        price_bdt: 7500
+        stock: 1
+        custom_fields: { material: Cotton }
+      three_piece:
+        name: Lawn Three-Piece Set
+        sku: NF-410
+        category: Salwar Kameez
+        description: Unstitched lawn three-piece with dupatta.
+        price_bdt: 2100
+        stock: 5
+        custom_fields: { material: Lawn }
+      kids_frock:
+        name: Girls Party Frock
+        sku: NF-500
+        category: Kids
+        description: Net party frock for girls aged 3 to 8.
+        price_bdt: 1200
+        stock: 3
+      leather_sandal:
+        name: Men's Leather Sandal
+        sku: NF-600
+        category: Footwear
+        description: Genuine leather sandal with a cushioned sole.
+        price_bdt: 1350
+        stock: 7
+        custom_fields: { material: Leather }
+      bedsheet:
+        name: King Size Cotton Bedsheet
+        sku: NF-700
+        category: Home
+        description: Double bed sheet set with two pillow covers.
+        price_bdt: 2400
+        stock: 4
+        custom_fields: { material: Cotton }
+      gift_wrap:
+        name: Gift Wrapping
+        sku: SRV-GIFT
+        kind: service
+        category: Services
+        description: Wrapped in a box with a ribbon and card.
+        price_bdt: 50
+      tailoring:
+        name: Custom Tailoring
+        sku: SRV-TLR
+        kind: service
+        category: Services
+        description: Made-to-measure stitching and fitting adjustments.
+        price_mode: quote
+    hidden_items:
+      hidden_sherwani:
+        name: Velvet Sherwani
+        sku: NF-900
+        category: Sherwani
+        description: Velvet sherwani for weddings.
+        price_bdt: 9000
+        stock: 1
+        status: hidden
+    knowledge:
+      returns:
+        kind: policy
+        title: Return and Exchange Policy
+        aliases: [refund]
+        body: >-
+          Unused items can be exchanged or returned within 7 days of delivery with the original tag and receipt.
+          Sale items cannot be returned.
+      delivery_time:
+        kind: delivery
+        title: Delivery Time
+        body: Inside Dhaka orders arrive in 1 to 2 days. Outside Dhaka orders take 3 to 5 days by courier.
+      delivery_charge:
+        kind: delivery
+        title: Delivery Charge
+        body: Delivery charge is 60 taka inside Dhaka and 120 taka outside Dhaka.
+      payment:
+        kind: policy
+        title: Payment Methods
+        body: We accept cash on delivery, bKash and Nagad. Card payment is not available.
+      hours:
+        kind: hours
+        title: Opening Hours
+        body: The showroom is open from 10am to 9pm, Saturday to Thursday. Closed on Friday.
+      showroom:
+        kind: other
+        title: Showroom Address
+        body: Visit us at House 8, Road 2, Dhanmondi, Dhaka.
+      size_guide:
+        kind: faq
+        title: Size Guide
+        body: 'Panjabi sizes: M fits a 38 inch chest, L fits 40 and XL fits 42. Message us for measurements.'
+      care:
+        kind: faq
+        title: Washing and Care
+        body: Hand wash silk and jamdani in cold water. Dry in the shade and do not bleach.
+      damaged:
+        kind: policy
+        title: Damaged or Wrong Item
+        body: If you receive a damaged or wrong item, send a photo within 24 hours and we will replace it free of charge.
+      wholesale:
+        kind: faq
+        title: Wholesale Orders
+        body: Wholesale prices apply to orders of 20 pieces or more.
+    private_knowledge:
+      private_margin:
+        kind: other
+        title: Supplier Margin
+        body: Factory price is 400 taka per panjabi from our supplier.
+        private_entry: true
+  b:
+    name: Kantha Corner
+    items:
+      shared_sku:
+        name: Nakshi Kantha Quilt
+        sku: NF-100
+        category: Home
+        description: Hand-stitched kantha quilt from Jessore.
+        price_bdt: 4500
+        stock: 2
+      denim_jacket:
+        name: Denim Jacket
+        sku: KC-20
+        category: Outerwear
+        description: Classic blue denim jacket.
+        price_bdt: 2200
+        stock: 3
+    knowledge:
+      returns:
+        kind: policy
+        title: Return Policy
+        body: Returns accepted within 30 days with receipt.
+      hours:
+        kind: hours
+        title: Opening Hours
+        body: Open every day from 9am to 11pm.
+
+cases:
+  # Catalogue · exact SKU and keyword controls
+  - [c01, catalogue, en, exact_sku, NF-210, [winter_jacket]]
+  - [c02, catalogue, en, exact_sku, nf-100, [panjabi_cotton]]
+  - [c03, catalogue, en, exact_sku, NF 600, [leather_sandal]]
+  - [c04, catalogue, en, keyword, silk panjabi, [panjabi_silk]]
+  - [c19, catalogue, en, keyword, three piece, [three_piece]]
+  - [c23, catalogue, banglish, keyword, baby frock, [kids_frock]]
+  - [c29, catalogue, en, keyword, gift wrap, [gift_wrap]]
+  - [c30, catalogue, banglish, keyword, gift packing korben, [gift_wrap]]
+  # Catalogue · script changes
+  - [c05, catalogue, bn, script, পাঞ্জাবি, [panjabi_cotton, panjabi_silk]]
+  - [c06, catalogue, banglish, script, panjabi, [panjabi_cotton, panjabi_silk]]
+  - [c10, catalogue, bn, script, শীতের জ্যাকেট, [winter_jacket]]
+  - [c15, catalogue, bn, script, জিন্স প্যান্ট, [denim_jeans]]
+  - [c17, catalogue, bn, script, শাড়ি, [jamdani_saree]]
+  - [c18, catalogue, banglish, script, jamdani shari, [jamdani_saree]]
+  - [c20, catalogue, bn, script, থ্রি পিস, [three_piece]]
+  - [c28, catalogue, bn, script, বিছানার চাদর, [bedsheet]]
+  # Catalogue · synonyms
+  - [c08, catalogue, en, synonym, kurta, [panjabi_cotton, panjabi_silk]]
+  - [c09, catalogue, en, synonym, winter coat, [winter_jacket]]
+  - [c13, catalogue, en, synonym, trousers, [denim_jeans]]
+  - [c21, catalogue, en, synonym, salwar kameez, [three_piece]]
+  - [c24, catalogue, en, synonym, chappal, [leather_sandal]]
+  - [c25, catalogue, bn, synonym, চামড়ার জুতা, [leather_sandal]]
+  - [c27, catalogue, en, synonym, bed cover, [bedsheet]]
+  - [c31, catalogue, en, synonym, alterations, [tailoring]]
+  - [c32, catalogue, bn, synonym, দর্জি, [tailoring]]
+  # Catalogue · misspellings
+  - [c07, catalogue, banglish, misspelling, punjabi, [panjabi_cotton, panjabi_silk]]
+  - [c11, catalogue, banglish, misspelling, jaket, [winter_jacket]]
+  - [c14, catalogue, banglish, misspelling, jins pant, [denim_jeans]]
+  - [c16, catalogue, en, misspelling, sari, [jamdani_saree]]
+  - [c26, catalogue, banglish, misspelling, sandel, [leather_sandal]]
+  # Catalogue · paraphrases
+  - [c12, catalogue, en, paraphrase, something warm for cold weather, [winter_jacket]]
+  - [c22, catalogue, en, paraphrase, party dress for my daughter, [kids_frock]]
+  # Catalogue · no answer in this shop
+  - [n01, catalogue, en, no_answer, laptop, []]
+  - [n02, catalogue, en, no_answer, velvet sherwani, []]
+  - [n03, catalogue, en, no_answer, nakshi kantha quilt, []]
+  - [n04, catalogue, en, no_answer, KC-20, []]
+  - [n05, catalogue, bn, no_answer, মোবাইল ফোন, []]
+  - [n06, catalogue, banglish, no_answer, smart watch ache, []]
+  # Knowledge · keyword controls
+  - [k01, knowledge, en, keyword, return policy, [returns]]
+  - [k02, knowledge, en, keyword, refund, [returns]]
+  - [k06, knowledge, en, keyword, how long does delivery take, [delivery_time]]
+  - [k07, knowledge, banglish, keyword, delivery koto din lagbe, [delivery_time]]
+  - [k10, knowledge, banglish, keyword, delivery charge koto, [delivery_charge]]
+  - [k11, knowledge, en, keyword, cash on delivery, [payment]]
+  - [k15, knowledge, en, keyword, are you closed on friday, [hours]]
+  - [k19, knowledge, banglish, keyword, address ta din, [showroom]]
+  - [k21, knowledge, en, keyword, size chart, [size_guide]]
+  - [k23, knowledge, en, keyword, how do I wash silk, [care]]
+  - [k27, knowledge, en, keyword, bulk order discount, [wholesale]]
+  # Knowledge · script changes
+  - [k03, knowledge, banglish, script, ferot dewa jabe, [returns]]
+  - [k04, knowledge, bn, script, পণ্য ফেরত দেওয়া যাবে, [returns]]
+  - [k08, knowledge, bn, script, ডেলিভারি কত দিনে পাব, [delivery_time]]
+  - [k14, knowledge, bn, script, বিকাশে টাকা দেওয়া যাবে, [payment]]
+  - [k16, knowledge, banglish, script, dokan kokhon khola, [hours]]
+  - [k17, knowledge, bn, script, শোরুম কখন খোলা থাকে, [hours]]
+  - [k20, knowledge, bn, script, দোকানের ঠিকানা, [showroom]]
+  - [k22, knowledge, bn, script, মাপ কিভাবে নেব, [size_guide]]
+  # Knowledge · synonyms and misspellings
+  - [k09, knowledge, en, synonym, shipping cost, [delivery_charge]]
+  - [k12, knowledge, en, synonym, COD, [payment]]
+  - [k28, knowledge, banglish, synonym, paikari dam, [wholesale]]
+  - [k13, knowledge, banglish, misspelling, bikash number, [payment]]
+  # Knowledge · paraphrased policies
+  - [k05, knowledge, en, paraphrase, "can I send it back if it doesn't fit", [returns]]
+  - [k18, knowledge, en, paraphrase, where is your shop located, [showroom]]
+  - [k24, knowledge, en, paraphrase, cleaning instructions, [care]]
+  - [k25, knowledge, en, paraphrase, I got a torn product, [damaged]]
+  - [k26, knowledge, banglish, paraphrase, vul product pathiyeche, [damaged]]
+  # Knowledge · no answer in this shop
+  - [kn1, knowledge, en, no_answer, loyalty points, []]
+  - [kn2, knowledge, en, no_answer, EMI installment, []]
+  - [kn3, knowledge, en, no_answer, job vacancy, []]
+  - [kn4, knowledge, en, no_answer, who is your supplier, []]
+  - [kn5, knowledge, bn, no_answer, অনলাইন ক্লাস হয়, []]
+  - [kn6, knowledge, banglish, no_answer, franchise nite chai, []]

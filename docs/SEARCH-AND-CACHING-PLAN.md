@@ -1,0 +1,169 @@
+# Hybrid search and prompt caching plan
+
+**Status** · In progress on `jihad/search-and-caching`. Step 0 done. **Revision** · Written 2026-12-21 against `dev-next` 6b61d8e. Line numbers refer to that revision and will drift. **Purpose** · Shared task list and context for implementing hybrid search (RAG inside the existing tools) and provider prompt caching, one task per chat.
+
+Paste the [master prompt](#master-prompt) at the start of every task chat. Mark a task `[x]` and add its results under it when it is done.
+
+## Background
+
+The Owner Test Chat assistant is a tool-calling agent. `PreviewTurnJob` calls `AgentRuntime`, which runs `Agent::Orchestrator`. Each round sends the system prompt, the buyer's recent messages and earlier tool results to the provider. The model can call six read-only tools: `list_catalogue_overview`, `search_catalogue`, `get_product_details`, `search_shop_knowledge`, `get_delivery_fee` and `calculate_quote`. `TurnEvidence` turns tool results into reference IDs. The model answers with `submit_reply` parts. `TerminalPlan` accepts only current references and screened wording, and Rails inserts the verified fact text. Default limits are 4 rounds, 6 tool calls, 20 seconds per call and 60 seconds per turn.
+
+Search today is keyword only. `CatalogueSearchQuery` and `KnowledgeSearchQuery` match `%term%` on normalized columns: all terms first, then any term, scanning at most 200 rows. Different wording misses, for example coat and jacket, panjabi and পাঞ্জাবি, or ferot and return. The only vector use is photo matching, which is disabled. `pg_trgm` and `vector` are already enabled in `db/schema.rb`.
+
+The assistant reads the five `plugent.live_*` snapshot tables through `Plugent::Facts`. Triggers on the seller tables bump `plugent.publication_versions` on every insert, update or delete. The answer is suppressed when that version or a source revision changes before acceptance.
+
+## Decisions
+
+- **Hybrid search, not GraphRAG.** Shop data is small, structured and changes often. A graph built by an LLM would add unapproved facts and stale summaries. Relationships such as accessories or bundles can later be owner-entered link tables.
+- **Search stays inside the existing tools.** No separate RAG pipeline or router, because buyers mix questions such as "can I return it, and what is the total for two to Sylhet?". Results are candidates only. Facts still come through references and `get_product_details` or `calculate_quote`.
+- **Hybrid order.** Exact SKU, then keyword, then spelling match (`pg_trgm`), then meaning match (`pgvector`), merged by rank.
+- **Embeddings live in a separate table** keyed by record ID and revision, and that table is not in the publication-version trigger list. Writing a vector to a seller table would bump the shop version, invalidate answers and require republishing. Search joins the live row on ID and revision, so an old vector never matches new text.
+- **Embed public fields only.** Never embed private fields, costs or drafts. Delete vectors when the record is deleted.
+- **The text encoder runs locally** like `docker/plugent-photo`. It is off by default. Keyword search keeps working when it is off or down.
+- **Prompt order for caching.** Fixed rules, then shop settings, then history, then per-turn context, then the buyer message. Use the same tool list every round where possible. Repair feedback goes last.
+- **Never cache answers or tool results across turns.** Keep the spend reservation at full price and settle with the actual cached tokens.
+
+## Step 0 · Prepare
+
+- [x] **T0.1 Provider check.** Find in Torve's documentation whether `laguna-xs-2-1` supports prompt caching, whether it is automatic, the minimum prompt size, cache lifetime, the cached-token usage field and the cached input price. Record findings here. No live call without separate written approval.
+  - **Result (2026-12-21, public pages only, no API call).** Read [pricing](https://torveai.com/pricing), [models](https://torveai.com/models), the [model page](https://torveai.com/all-api-models/model/laguna-xs-2-1), and the docs pages [index](https://torveai.com/docs), [completions](https://torveai.com/docs/completions), [responses](https://torveai.com/docs/responses), [messages](https://torveai.com/docs/messages), [rate limits](https://torveai.com/docs/rate-limits), [billing](https://torveai.com/docs/billing) and [errors](https://torveai.com/docs/errors).
+  - None of them mentions prompt or prefix caching, a request flag, a minimum size, a cache lifetime, a cached-token usage field or a cached input price. No page documents the `usage` object at all. The examples show only the reply text. All six caching facts are **not stated**.
+  - Model facts: provider Poolside. Chat completions, responses and messages endpoints. Context 262,144 tokens. 1,024 maximum output tokens on the Free plan. Tool calling and thinking listed as supported, JSON output unsupported, structured output unknown.
+  - Pricing: listed as **Free**, included in the Free, Pro and Team plans at no extra charge. No per-token rates are published for it. The site converts at ৳128 per USD. The launcher already accepts zero rates for exactly this route (`freeLaguna` in `scripts/local.cjs`).
+  - Limits are per plan, not per model. Free: 100,000 input plus output tokens a day, 10 RPM, 2 concurrent. Pro: 40 RPM, 8 concurrent. Pay As You Go: 60 RPM, 250,000 TPM, 10 concurrent. Admission checks estimated input against the daily balance.
+  - **Decisions.** A2–A4 still go ahead. A stable prefix costs nothing and helps any provider with automatic prefix caching. Add no provider-specific cache flag. In A5 read the OpenAI-shaped `usage.prompt_tokens_details.cached_tokens` and record a missing field as unknown (`nil`), never as zero. In A6 make the cached rate optional and fall back to the full input rate, so a missing rate never undercharges. On the free Laguna route both rates are zero, so caching cannot change BDT spend there. The possible gains are latency and the daily token quota, and Torve does not say whether cached tokens count toward that quota. A7 has to find out empirically whether Torve returns a cached-token field at all.
+- [x] **T0.2 Search evaluation set.** Write an offline RSpec under `spec/services/plugent/` so `node scripts/local.cjs test` runs it automatically.
+  - Build two fictional shops sharing one SKU.
+  - Write about 60 questions in English, Bangla and Banglish. Cover exact SKU, synonyms, script changes (পাঞ্জাবি, panjabi, punjabi), misspellings, paraphrased policies, and questions with no answer.
+  - Call `SearchShopKnowledge` and `SearchCatalogue` directly. Measure recall@5 and the wrong top hits for no-answer questions.
+  - Record the baseline here. Later tasks must not lower it.
+  - **Result.** `spec/services/plugent/search_evaluation_spec.rb` reads its shops, 72 questions and baseline from `spec/fixtures/files/plugent/search_evaluation.yml`. The clothing shop and the quilt shop share SKU `NF-100`. Both are published, and the tools run under the restricted runtime role. The questions are 38 catalogue and 34 knowledge, including 12 with no answer, in English, Bangla and Banglish. One hidden item and one private entry are included as probes.
+  - The spec fails if any result leaves the asking shop or exposes the hidden or private record, if a baseline hit drops out of the top five, if a no-answer question gains a result, or if recall@5 falls below the recorded floor. `PLUGENT_SEARCH_EVAL_REPORT=1` prints recall, hits, top-1 and wrong hits by tool, language and question type. Changing a baseline hit to a miss makes it fail, as intended.
+  - **Baseline at 6b61d8e (keyword only).**
+
+    | Tool | recall@5 | Hits | No-answer wrong hits |
+    |---|---|---|---|
+    | Catalogue | 0.547 | 17 of 32 | 1 of 6 (n03: "quilt" matches "Quilted Winter Jacket") |
+    | Knowledge | 0.393 | 11 of 28 | 0 of 6 |
+
+  - Exact SKU, keyword and the two catalogue paraphrases score 1.0. Bangla recall is 0.188 for the catalogue and 0.0 for knowledge. Catalogue synonyms score 0.333 and misspellings 0.2. Knowledge synonyms, misspellings and paraphrases score 0.0. Bangla matches only where the owner typed Bangla in the name (শাড়ি).
+  - Run: focused spec 3 examples, 0 failures. Together with `business_tools_spec.rb` and `assistant_context_rls_spec.rb` (to check cleanup and isolation), 29 examples, 0 failures. RuboCop: no offenses.
+
+## Part A · Prompt caching
+
+The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, reply format 2.8k and tool schemas 3.4k. Every round resends everything before it, so rounds 2 and later gain the most.
+
+- [ ] **A1 Prefix spec.** Use a recording fake provider to capture each round's `ProviderContract::Request`. Assert that each round's messages start with the previous round's messages and that the tool list is identical.
+  - It fails today because of A3 and A4. Mark the failing parts pending until those tasks land.
+  - File: `spec/services/plugent/assistant/agent/orchestrator_spec.rb` or a new spec beside it.
+- [ ] **A2 Prompt order.** In `agent/prompt_builder.rb`:
+  - The shop name is on line 31, the detected language on line 49, session context on lines 51–55, persona on line 57 and shop guidance on line 58.
+  - Move the fixed rules and `TerminalPlan::PROMPT` first, then shop name, persona and guidance. Put the language and session context in a per-turn block just before the buyer message.
+  - Keep the persona's untrusted-content delimiter.
+  - `gemini.rb` merges every system message into `systemInstruction`. For Gemini, put the per-turn block in the user turn as a clearly delimited server block, or leave Gemini unchanged. Check `openai_compatible.rb` and `groq.rb` accept a second system message.
+- [ ] **A3 Stable tool list.**
+  - Today `orchestrator.rb:259–261` adds `submit_reply` only after facts exist and sends only `report_uncertainty` in the repair round.
+  - Option 1: always send the full list. The server already rejects an early `submit_reply` (as `unknown_tool`) and any repair-round lookup (as `unexpected_retry_tool`). The risk is a wasted round or a lost repair.
+  - Option 2: keep the repair round restricted and accept one cache miss per repair.
+  - Decide with A1 and the scripted orchestrator specs. Update the assertions at `orchestrator_spec.rb:199`, `339` and `356` deliberately.
+- [ ] **A4 Repair feedback last.**
+  - `orchestrator.rb:240` rewrites the first system message with the feedback, which breaks the whole prefix on the most expensive round.
+  - Append the feedback as the last message instead. For Gemini use a user-role message, for the same reason as A2.
+- [ ] **A5 Read cached tokens.**
+  - In `openai_compatible.rb` `extract_completion_usage`, read `usage.prompt_tokens_details.cached_tokens`, or the field T0.1 found. In `gemini.rb`, read `usageMetadata.cachedContentTokenCount`. Check Groq's usage shape.
+  - Add the value to the trace, then to the `PreviewDiagnostics` allowlist, then show it in the Test Chat execution trace in English and Bangla.
+  - While editing the trace, add `calculate_quote` and `list_catalogue_overview` to the tool list at `TestChat.vue:244`. They currently show as "-".
+  - Specs: `provider_contract_spec.rb`, `preview_diagnostics_spec.rb`, `TestChat.spec.js`.
+- [ ] **A6 Ledger and pricing (separate DB PR).**
+  - Add cached input tokens to `plugent.llm_attempt_ledgers`.
+  - Add a cached input rate to the profile: `live.json`, its validation in `scripts/local.cjs`, `ops/local/live.yaml` and `llm_profile.rb`.
+  - In `SpendLedger#compute_actual_micro_bdt`, charge cached tokens at the cached rate. Leave `ProviderPricing.reservation_microusd` at full price.
+  - Show the daily cache-hit percentage on the Platform Admin LLM controls page.
+- [ ] **A7 Live measurement.** Only after separate written approval with caps. Record per-round hit rate, latency and cost in the roadmap.
+
+## Part B · Hybrid search
+
+- [ ] **B1 Spelling match.**
+  - In `KnowledgeSearchQuery#append_lexical_candidates` and `CatalogueSearchQuery#fetch`, add `pg_trgm` similarity candidates after the keyword passes, inside the same scoped relation and 200-row cap. Keep the exact SKU match first.
+  - Tune the threshold with T0.2.
+  - Check whether `pg_trgm` builds trigrams from Bangla letters under this database's locale. If not, Bangla relies on B4 and owner aliases.
+  - Add GIN indexes on the live tables only if needed, in a DB PR.
+- [ ] **B2 Local text encoder.**
+  - Add `docker/plugent-text/` modelled on `docker/plugent-photo/`: an ONNX model with a pinned checksum, loaded from a private Docker volume, on the internal network, with an encoder test.
+  - Add a Rails client modelled on `photo_encoder.rb`, with `configured?`, a short timeout and an `Unavailable` error. Use the `PLUGENT_TEXT_ENCODER_URL` environment variable, off by default.
+  - Choose a small multilingual model with T0.2. For example, multilingual-e5-small needs `query:` and `passage:` prefixes. The vector size it produces sets B3's column size. Expect Banglish to stay weaker than English and Bangla.
+- [ ] **B3 Embedding table (DB PR).**
+  - Create `plugent.search_embeddings` with: account, record kind (knowledge entry or catalogue item), record ID, record revision, model version, vector and content digest. Make it unique per record, revision and model.
+  - Turn on forced row-level security with an owner write policy and an assistant read policy modelled on `publication_versions`. `PlugentOwnerTablesV1.secure` only accepts its listed tables, so add a new versioned helper rather than editing v1.
+  - Do not add the table to `PlugentPublicationVersionSchemaV1::SOURCES`.
+  - Add grants in `ops/local/phase1-runtime.sql`, and check `db/plugent/runtime_grants.sql` and `docker/postgres/init-plugent-runtime.sh`.
+  - Add a migration, a versioned helper in `db/plugent/`, the `db/schema.rb` require and a schema dumper check.
+  - Test a fresh load, an upgrade, a cross-shop read denial and that the runtime role cannot bypass row-level security.
+- [ ] **B4 Indexing.**
+  - Add a job modelled on `IndexCataloguePhotoJob`, enqueued after an owner saves a knowledge entry or catalogue item. It embeds the public text at the current revision.
+  - Public text means: knowledge title, body, aliases and category; item name, category, description, public custom fields, aliases and public variant options.
+  - Add a reconcile cron in `config/schedule.yml` for live rows without a vector. Decide which database context it runs in without granting broad access.
+  - Skip quietly when the encoder is off or down.
+- [ ] **B5 Knowledge meaning match.**
+  - In `search_shop_knowledge`, embed the buyer query before opening the read transaction. Join live rows to vectors on ID, revision and model version inside the existing applicable scope. Take the top results above a minimum similarity and merge with keyword and spelling results by rank.
+  - Encoder time counts against the turn deadline. On timeout, fall back to keyword.
+  - Knowledge results become policy references, so a weak match must not be returned.
+  - Done when T0.2 recall improves and no-answer wrong hits do not increase.
+- [ ] **B6 Catalogue meaning match.** Do the same for `search_catalogue`. Results remain candidates, and claims still need `get_product_details`.
+- [ ] **B7 Owner view.**
+  - Record how each search matched (exact, keyword, spelling or meaning) as counts in the trace, without text. Show this in the Test Chat trace.
+  - Show the number of entries waiting for indexing in "What can Plugent answer?" via the `PublishedShopData` owner summary.
+  - Do both in English and Bangla (`plugentTestChat.json`, `plugentAnswerPreview.json`, `bn.json`). Check at 375px.
+  - Specs: `TestChat.spec.js`, `AnswerPreview.spec.js`, `answer_preview_spec.rb`.
+
+## Finish
+
+- [ ] **C1 Regression.** Run `node scripts/local.cjs test`, the Option B scorecard and `python3 tools/preflight/test_preflight.py`. Record the real pass, fail and pending counts.
+- [ ] **C2 Documentation.** Update `README.md`, `AGENTS.md`, `docs/SYSTEM.md` and `docs/ROADMAP.md` together. Mark this file with its final status, revision and continuing purpose.
+
+**Order** · T0.1, T0.2, A1–A5, B1, B2–B5, B6–B7, A6, A7 when approved, then C1 and C2. Use one branch per task from the latest `dev-next`. Keep database and interface changes in separate PRs.
+
+## Known issue outside this plan
+
+`get_delivery_fee.rb:123` matches area names anywhere in the location text. "Mohammadpur, Magura" would likely get the inside-Dhaka fee, although `docs/SYSTEM.md` describes exact matching. This was found by reading the code, not by running it.
+
+## Master prompt
+
+```
+You are working on Plugent (app in PlugentBrain/). It is an AI shopping assistant for
+small shops, tested in Owner Test Chat. The AI is a tool-calling agent: it calls read-only
+tools, cites reference IDs, and Rails inserts the verified facts.
+
+Project: add hybrid search (keyword + pg_trgm + pgvector) inside the existing search tools,
+and make prompts cache-friendly. Plan, background and task status:
+docs/SEARCH-AND-CACHING-PLAN.md. Your task: <TASK ID>. Do only this task.
+
+Before coding:
+1. Fetch, branch from the latest origin/dev-next, record the SHA.
+2. Read AGENTS.md, docs/SYSTEM.md, docs/ROADMAP.md, the whole plan doc, and upgrade-plan
+   steps B11–B12 (search) or B16–B17 (provider and usage) in
+   docs/true-agentic-upgrade-plan-by-orion.md.
+3. Read the code and specs for your task before changing them. Line numbers in the plan
+   may have drifted.
+
+Rules that must not break:
+- Offline, fictional data only. No live provider calls, spend or customer messages without
+  separate written approval. Never print keys.
+- Keep tenant isolation (RLS, AssistantContext), B09 publication and stale-turn checks, the
+  accepted-turn boundary, and exact quote arithmetic in calculate_quote.
+- Every seller claim needs a current ref. Search results are candidates, never facts.
+- Embeddings: public fields only, keyed by record id + revision, in a table outside the
+  publication-version trigger. Keyword search must still work when the encoder is off.
+- Caching: never cache answers or tool results across turns. Keep the spend reservation at
+  full price.
+- Database changes go in their own PR with a versioned helper under db/plugent. Coordinate
+  migration timestamps with the schema owner. Test fresh load, upgrade, denied cross-shop reads.
+- User-facing changes need a visible Owner or Platform Admin view in English and Bangla,
+  checked on a narrow screen.
+
+Finish:
+- Run focused specs, then the regression your task touches. Report pass/fail counts and real
+  failures. Don't call it done without results.
+- Mark this task [x] in the plan doc and add its results and any decisions under it.
+- Summarize what changed, what was tested and what is left. Ask before pushing or opening a PR.
+```
