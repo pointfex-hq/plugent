@@ -15,6 +15,7 @@ class Plugent::Assistant::SpendLedger
   def reserve!(account_id:, reserved_micro_bdt:, profile:, **meta)
     amount = validate_amount!(reserved_micro_bdt)
     rates = validate_profile_rates!(profile)
+    Plugent::Assistant::CacheUsage.check_rate!(profile, rates)
     date, month = current_periods
     attempt = with_assistant_ledger_tx(account_id) do
       windows = @windows.lock_all!(account_id: account_id, date: date, month: month)
@@ -128,6 +129,7 @@ class Plugent::Assistant::SpendLedger
       period_date: attrs[:date], period_month: attrs[:month], reserved_micro_bdt: attrs[:amount],
       usd_to_bdt_rate: Plugent::Assistant::ProviderPricing.usd_to_bdt_rate, conversion_rule: CONVERSION_RULE,
       input_rate_usd_per_m: attrs[:rates].first, output_rate_usd_per_m: attrs[:rates].last,
+      cached_input_rate_usd_per_m: profile.try(:cached_input_rate_usd_per_m),
       claim_token: meta[:claim_token], wire_bytes: meta[:wire_bytes]
     }
   end
@@ -141,9 +143,10 @@ class Plugent::Assistant::SpendLedger
     end
 
     @windows.adjust!(windows, actual - attempt.reserved_micro_bdt, actual)
+    cached = @windows.record_cache!(windows.first, usage)
     attempt.update!(common.merge(state: 'settled', settled_micro_bdt: actual,
                                  input_tokens: usage[:input_tokens], output_tokens: usage[:output_tokens],
-                                 thinking_tokens: usage[:thinking_tokens]))
+                                 thinking_tokens: usage[:thinking_tokens], cached_input_tokens: cached))
     attempt
   end
 
@@ -157,9 +160,7 @@ class Plugent::Assistant::SpendLedger
     return unless tokens
     return if unrated_positive_reservation?(attempt)
 
-    input, output, thinking = tokens
-    microusd = (attempt.input_rate_usd_per_m * input) + (attempt.output_rate_usd_per_m * (output + thinking))
-    (microusd * attempt.usd_to_bdt_rate).ceil
+    (Plugent::Assistant::CacheUsage.settled_microusd(attempt, *tokens, usage) * attempt.usd_to_bdt_rate).ceil
   end
 
   def unrated_positive_reservation?(attempt)

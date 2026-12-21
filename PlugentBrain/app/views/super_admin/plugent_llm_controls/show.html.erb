@@ -34,6 +34,13 @@
     </div>
   </div>
 
+  <section class="mb-6 p-4 border rounded" data-testid="prompt-cache-today" aria-labelledby="prompt-cache-title">
+    <h2 id="prompt-cache-title" class="text-lg font-medium mb-1"><%= @cache_lines[:title] %></h2>
+    <p class="text-sm"><%= @cache_lines[:date] %></p>
+    <p><%= @cache_lines[:figure] %></p>
+    <p class="text-sm"><%= @cache_lines[:pricing] %></p>
+  </section>
+
   <h2 class="text-lg font-medium mb-3">Approved Profiles</h2>
   <table class="w-full mb-6 border">
     <thead>

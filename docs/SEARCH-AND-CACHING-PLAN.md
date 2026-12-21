@@ -102,11 +102,45 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
   - Specs: OpenAI-compatible and Gemini parsing (present, absent, malformed, inconsistent), the diagnostics allowlist with markers, turn accumulation in `orchestrator_prefix_spec.rb`, and a TestChat test covering both languages and the new tool names. The Groq usage expectation in `provider_contract_spec.rb` now includes `cached_input_tokens: nil`.
   - Run: Rails (`spec/services/plugent/assistant`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent`), 493 examples, 0 failures, 1 pending (existing live-provider example). Option B scorecard 29 runs, 487 assertions, 0 failures. Frontend Plugent folder 95 tests passed (`TestChat.spec.js` 23). ESLint shows the 9 earlier findings and nothing new. RuboCop on the changed Ruby files: 3 offenses, all already in `OpenaiCompatible#completion_text`, none new. The first A5 commit had 3 new offenses and its notes wrongly said none. The follow-up commit fixed them.
   - **375px check:** done with B7. The token lines wrap inside the trace in English and Bangla (see B7).
-- [ ] **A6 Ledger and pricing (separate DB PR).**
+- [x] **A6 Ledger and pricing (separate DB PR).**
   - Add cached input tokens to `plugent.llm_attempt_ledgers`.
   - Add a cached input rate to the profile: `live.json`, its validation in `scripts/local.cjs`, `ops/local/live.yaml` and `llm_profile.rb`.
   - In `SpendLedger#compute_actual_micro_bdt`, charge cached tokens at the cached rate. Leave `ProviderPricing.reservation_microusd` at full price.
   - Show the daily cache-hit percentage on the Platform Admin LLM controls page.
+  - **Result, database** (its own commit, for its own PR):
+    - Versioned helper `db/plugent/llm_cache_usage_schema_v1.rb` and migration `20261221100000`. Timestamp and policy still need the schema owner's sign-off.
+    - `llm_attempt_ledgers` gains nullable `cached_input_tokens` and `cached_input_rate_usd_per_m`. Checks: cached tokens need input tokens and stay between 0 and input tokens. The cached rate stays between 0 and the input rate.
+    - `llm_platform_budgets` gains `cache_reported_input_tokens` and `cached_input_tokens` (default 0, cached never above reported).
+    - New policy `llm_platform_budgets_super_admin_read`: `SELECT` only, for runtime role `super_admin` with an empty actor. Shop ledgers keep their tenant-only policies, so Platform Admin sees one platform total and no shop's rows. Grants are table-level, so `phase1-runtime.sql` needs no change.
+    - `schema.rb` installs the helper last and the dumper emits it after the spend tables, which the trailer recreates without these columns.
+  - **Result, pricing:**
+    - `LlmProfile#cached_input_rate_usd_per_m` is optional. A profile whose cached rate is above its input rate is ineligible (`provider_pricing_unconfigured`). The rate joins the fingerprint only when set, so existing fingerprints do not change. `to_public_h` shows it.
+    - The default profile reads `PLUGENT_<PROVIDER>_CACHED_INPUT_RATE_USD_PER_M` only with the matching `_RATES_MODEL`, like the other rates.
+    - `live.json` gains `cachedInputUsdPerMillion` (template `null`). `scripts/local.cjs` accepts it absent, `null`, or a finite number from 0 to the input rate. So the free Laguna profile allows only 0. It is passed as `PLUGENT_CACHED_INPUT_RATE`, and `ops/local/live.yaml` maps it with an empty default.
+    - The reservation is unchanged at full price. Each attempt snapshots the cached rate with the other rates.
+    - Real turns reach the ledger through the adapter's attempt meta, not the profile object. `LlmProfileRegistry#build_adapter` passes the profile's cached rate to the adapter, `ProviderAdapter#attempt_meta` sends it as `cached_input_rate`, and `ReplyBudget#build_ledger_profile` keeps it. The first version missed this path, so live settlements would have stayed at full price. A spec now covers it, and a mutation that drops the rate there fails that spec.
+    - `CacheUsage.check_rate!` rejects a cached rate above the input rate before reserving (`provider_pricing_unconfigured`), because a profile rebuilt from meta has not been through the eligibility check. The database check backs this up.
+    - Settlement charges `input rate × (input − cached) + cached rate × cached + output rate × (output + thinking)`. A missing, malformed, negative or larger-than-input cached count, or a missing cached rate, falls back to the full input rate, so it never undercharges.
+    - The arithmetic lives in `Plugent::Assistant::CacheUsage` because `SpendLedger` is at its class-length limit.
+  - **Result, Platform Admin:**
+    - Settlement adds each attempt that reported a cached count to today's platform window (reported input and cached input). Attempts with no count stay out, so the percentage is over reported tokens only.
+    - The LLM controls page shows "Prompt cache today", the Bangladesh date, "70% of reported prompt tokens were reused from the provider cache (8,448 of 12,000)", or "No provider has reported cached prompt tokens today". A pricing note says reservation stays at full price.
+    - `?locale=bn` shows the section in Bangla and sets `<html lang="bn">`. Anything else shows English.
+  - **Decision, Bangla strings:** Rails I18n does not enable `bn` (`config/initializers/languages.rb`), so `I18n.with_locale(:bn)` cannot be used. Enabling it would change the whole app's language list. The strings live in `CacheUsage::COPY`, as other Plugent server text does (`ReplyTemplates`, `PreviewInput`). The rest of the page stays English as before.
+  - **375px check:** the page was rendered with a fictional figure through a scratchpad probe spec (not committed), then screenshotted by local headless Chrome. The cache section wraps in English, Bangla and the Bangla empty state. A first version broke the English heading inside the date, so the date moved to its own line. The page's existing profile and audit tables are wider than 375px. That was already the case and is left alone.
+  - Specs:
+    - `spec/db/plugent_llm_cache_usage_spec.rb` (3), as a restricted NOBYPASSRLS role with the runtime grants. Platform Admin reads the platform totals and cannot update them. With a shop attempt present, it reads no ledger rows. With an actor set, or as an owner, it reads nothing. The check constraints reject impossible values. The migration goes down and back up with its policy.
+    - `plugent_schema_foundation_spec.rb`: the dump lists the helper last.
+    - `spend_ledger_cache_spec.rb` (6): full reservation with the discounted settlement; full price without a cached rate or count; the registry → adapter meta → `ReplyBudget` path used on real turns; a cached rate above the input rate rejected; impossible counts ignored; platform totals and today's 70%, with none the next day.
+    - `llm_profile_registry_spec.rb` (+1): the env rate is read only for the rated model; the fingerprint without a rate equals the old canonical hash; above-input rates are ineligible.
+    - `plugent_llm_controls_spec.rb` (+2): English figure, Bangla figure, empty state, unknown locale, and shop admins or signed-out visitors redirected away.
+    - `scripts/local.cjs` validation: the live.json check lines were run in node against 12 fictional profiles (scratchpad, nothing started), all as expected.
+  - Upgrade: a disposable database loaded from the B7 `schema.rb`, then `db:migrate`, ends with the same columns, three constraints, both platform policies and the same dump trailer as a fresh load. The database was dropped afterwards.
+  - Run:
+    - `spec/db`, `spec/services/plugent`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent`, `spec/requests/super_admin` and `spec/configs`: 600 examples, 0 failures, 1 pending.
+    - The first full run had 1 failure: the new Platform Admin example created today's platform row, and an earlier example had left one behind. That example now empties the platform window first, as the ledger specs do.
+    - Scorecard: 29 runs, 487 assertions, 0 failures.
+    - RuboCop: new files clean, changed files no new offenses against HEAD.
 - [ ] **A7 Live measurement.** Only after separate written approval with caps. Record per-round hit rate, latency and cost in the roadmap.
 
 ## Part B · Hybrid search

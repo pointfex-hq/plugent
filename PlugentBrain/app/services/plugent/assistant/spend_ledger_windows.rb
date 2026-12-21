@@ -46,6 +46,17 @@ class Plugent::Assistant::SpendLedgerWindows
     end
   end
 
+  # Platform daily totals for the Platform Admin cache-hit figure. Only attempts that reported cached tokens count.
+  # Returns the reported cached tokens, or nil.
+  def record_cache!(platform_daily, usage)
+    cached = Plugent::Assistant::CacheUsage.reported_tokens(usage)
+    return unless cached
+
+    platform_daily.update!(cache_reported_input_tokens: platform_daily.cache_reported_input_tokens + usage[:input_tokens],
+                           cached_input_tokens: platform_daily.cached_input_tokens + cached)
+    cached
+  end
+
   def read_legacy_redis_spend(account_id, date)
     return 0 unless @redis
 

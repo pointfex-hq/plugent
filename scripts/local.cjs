@@ -70,7 +70,7 @@ async function local() {
       if (!fs.existsSync(privateFile)) {
         const config = {
           baseUrl: '', model: 'laguna-xs-2-1', apiKey: '',
-          inputUsdPerMillion: null, outputUsdPerMillion: null, dailyBdt: null
+          inputUsdPerMillion: null, outputUsdPerMillion: null, cachedInputUsdPerMillion: null, dailyBdt: null
         };
         fs.writeFileSync(privateFile, JSON.stringify(config, null, 2), {flag: 'wx', mode: 0o600});
       }
@@ -87,19 +87,26 @@ async function local() {
           profile.model === 'laguna-xs-2-1' && profile.inputUsdPerMillion === 0 && profile.outputUsdPerMillion === 0;
         const validRates = freeLaguna || [profile.inputUsdPerMillion, profile.outputUsdPerMillion]
           .every(value => Number.isFinite(value) && value > 0 && value <= 100000);
+        // Optional discounted rate for prompt tokens the provider reports as cached. Absent means full price.
+        const cachedRate = profile.cachedInputUsdPerMillion;
+        const validCachedRate = cachedRate === undefined || cachedRate === null ||
+          (Number.isFinite(cachedRate) && cachedRate >= 0 && cachedRate <= profile.inputUsdPerMillion);
         if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
             !/^[\w./:-]{1,100}$/.test(profile.model) || typeof profile.apiKey !== 'string' ||
-            !/^\S+$/.test(profile.apiKey) || !validRates ||
+            !/^\S+$/.test(profile.apiKey) || !validRates || !validCachedRate ||
             !Number.isFinite(profile.dailyBdt) || profile.dailyBdt > 100000 ||
             !Number.isSafeInteger(profile.dailyBdt * 1e6) || profile.dailyBdt * 1e6 < 1) throw Error();
       } catch {
-        throw Error('Run live-init and complete live.json with an HTTPS API root, model, key, valid USD rates and daily BDT cap.');
+        throw Error('Run live-init and complete live.json with an HTTPS API root, model, key, valid USD rates ' +
+          '(cachedInputUsdPerMillion optional, at most the input rate) and daily BDT cap.');
       }
       env.PLUGENT_PROFILE_FILE = privateFile;
       env.PLUGENT_PROFILE_MODEL = profile.model;
       env.PLUGENT_PROFILE_URL = profile.baseUrl.replace(/\/+$/, '');
       env.PLUGENT_INPUT_RATE = String(profile.inputUsdPerMillion);
       env.PLUGENT_OUTPUT_RATE = String(profile.outputUsdPerMillion);
+      env.PLUGENT_CACHED_INPUT_RATE = Number.isFinite(profile.cachedInputUsdPerMillion)
+        ? String(profile.cachedInputUsdPerMillion) : '';
       env.PLUGENT_DAILY_CAP = String(profile.dailyBdt * 1e6);
       flags.push('-f', 'ops/local/live.yaml');
     }
