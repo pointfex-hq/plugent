@@ -24,6 +24,9 @@ class Plugent::Assistant::Agent::SessionContext
       'selected_item' => sanitize_item(data['selected_item']),
       'selected_variant' => sanitize_variant(data['selected_variant']),
       'candidate_items' => sanitize_candidates(data['candidate_items']),
+      'displayed_items' => sanitize_displayed(data['displayed_items']),
+      'pending_subject' => Plugent::Assistant::Agent::PendingSubject.sanitize(data['pending_subject']),
+      'suspended_cart' => sanitize_cart(data['suspended_cart']),
       'pending_clarification' => (data['pending_clarification'] if CLARIFY_REASONS.value?(data['pending_clarification'])),
       'language' => sanitize_language(data['language']),
       'policy_revision' => data['policy_revision'].is_a?(Integer) ? data['policy_revision'] : nil
@@ -52,6 +55,8 @@ class Plugent::Assistant::Agent::SessionContext
 
   def self.next_state(previous:, message:, result:, observed:, policy_revision: nil)
     prev = sanitize(previous)
+    pending = Plugent::Assistant::Agent::PendingSubject.capture(message, result, previous: prev)
+    return suspend_subject(prev, pending, result[:language], policy_revision) if pending
     return prev unless %w[answer clarify].include?(result[:outcome])
 
     return base_state({}, result[:language], policy_revision).compact if result[:reason_code] == 'shopping_ended'
@@ -62,6 +67,7 @@ class Plugent::Assistant::Agent::SessionContext
     Plugent::Assistant::Agent::SessionDetails.capture(state, prev, message)
     if observed&.dig(:cart).present? && result[:outcome] == 'answer'
       state['cart'] = sanitize_cart(observed[:cart].map(&:stringify_keys))
+      state.delete('suspended_cart')
       state['delivery_location'] = Plugent::Assistant::Agent::SessionDetails.locality(observed[:location]) if observed[:location].present?
       state['quantity'] = state['cart'].first.fetch('quantity') if state['cart']&.one?
       state.delete('quantity') if state['cart']&.many?
@@ -114,6 +120,8 @@ class Plugent::Assistant::Agent::SessionContext
       selected_item_line(clean['selected_item']),
       selected_variant_line(clean['selected_variant']),
       candidates_line(clean),
+      ("- Buyer requested unresolved SKU: #{clean.dig('pending_subject', 'sku')}. Read it before a follow-up; it is not a verified product." if clean['pending_subject']),
+      ("- Prior quoted lines are suspended: #{clean['suspended_cart'].to_json}. Do not restore or combine them without an explicit buyer choice." if clean['suspended_cart']),
       clean['pending_clarification'] ? "- Pending clarification: #{clean['pending_clarification']}" : nil,
       clean['language'] ? "- Recent customer language: #{clean['language']}" : nil
     ].compact + Plugent::Assistant::Agent::SessionDetails.prompt_lines(clean)
@@ -133,9 +141,12 @@ class Plugent::Assistant::Agent::SessionContext
   end
 
   def self.candidates_line(clean)
+    if clean['displayed_items'].present?
+      return "- Products in the last displayed order: #{clean['displayed_items'].map { |item| "#{item['id']}:#{item['name']}" }.join(', ')}"
+    end
     return unless clean['candidate_items'].present? && clean['selected_item'].nil?
 
-    "- Recent candidates: #{clean['candidate_items'].map { |c| "#{c['id']}:#{c['name']}" }.join(', ')}"
+    "- Search candidates (not a displayed list): #{clean['candidate_items'].map { |c| "#{c['id']}:#{c['name']}" }.join(', ')}"
   end
 
   def self.base_state(prev, language, policy_revision)
@@ -157,6 +168,7 @@ class Plugent::Assistant::Agent::SessionContext
   def self.apply_clarification(state, observed, reason_code)
     candidates = Array(sanitize_candidates(observed[:candidates]))
     state['candidate_items'] = candidates if candidates.any?
+    state.delete('displayed_items') if candidates.any? && candidates.pluck('id') != Array(state['displayed_items']).pluck('id')
     state['pending_clarification'] = CLARIFY_REASONS[reason_code]
     state['selected_variant'] = nil if state['pending_clarification'] == 'variant'
     return unless state['pending_clarification'] == 'item' && candidates.size > 1
@@ -169,10 +181,13 @@ class Plugent::Assistant::Agent::SessionContext
     used = Array(sources)
     return if used.empty?
 
-    state['pending_clarification'] = nil
+    state['pending_clarification'] = nil unless state['pending_clarification'] == 'location' && observed[:location].blank?
     Plugent::Assistant::Agent::SessionDetails.update_selection(state, prev, message, used, observed)
     ids = used.select { |source| source[:kind] == 'catalogue_item' }.pluck(:id).uniq
-    state['candidate_items'] = sanitize_candidates(observed.fetch(:items, {}).values_at(*ids)) if ids.many?
+    if ids.many?
+      state['candidate_items'] = sanitize_candidates(observed.fetch(:items, {}).values_at(*ids))
+      state['displayed_items'] = state['candidate_items']
+    end
   end
 
   def self.sanitize_item(item)
@@ -205,6 +220,21 @@ class Plugent::Assistant::Agent::SessionContext
     items.presence
   end
 
+  def self.sanitize_displayed(list)
+    return unless list.is_a?(Array) && list.size.between?(1, MAX_CANDIDATES)
+
+    items = list.map { |item| sanitize_item(item) }
+    items if items.all? && items.pluck('id').uniq.size == items.size
+  end
+
+  def self.suspend_subject(previous, pending, language, revision)
+    return base_state(previous, language, revision).compact if previous.dig('selected_item', 'sku').to_s.downcase == pending['sku']
+
+    clean = previous.except('selected_item', 'selected_variant', 'cart', 'quantity', 'candidate_items', 'displayed_items', 'pending_clarification')
+    suspended = previous['cart'] || previous['suspended_cart']
+    base_state(clean, language, revision).merge('pending_subject' => pending, 'suspended_cart' => suspended).compact
+  end
+
   def self.sanitize_language(value)
     value if Plugent::Assistant::Interpreter::LANGUAGES.include?(value)
   end
@@ -212,5 +242,6 @@ class Plugent::Assistant::Agent::SessionContext
   private_class_method :explicit_language_switch, :extract_saved_language, :terse_follow_up?,
                        :build_prompt_lines, :selected_item_line, :selected_variant_line, :candidates_line,
                        :base_state, :apply_observed_context, :apply_clarification,
-                       :apply_grounded_selection, :positive_int?, :sanitize_candidates, :sanitize_language
+                       :apply_grounded_selection, :positive_int?, :sanitize_candidates, :sanitize_displayed,
+                       :suspend_subject, :sanitize_language
 end

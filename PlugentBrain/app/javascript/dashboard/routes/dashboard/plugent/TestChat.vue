@@ -26,7 +26,7 @@ const resumedHandoff = ref(null);
 const resuming = ref(false);
 const resumableHandoff = computed(() => {
   const handoff = turns.value.findLast(
-    turn => turn.outcome === 'would_handoff'
+    turn => !turn.recorded && turn.outcome === 'would_handoff'
   );
   return handoff?.turn_id === resumedHandoff.value ? null : handoff;
 });
@@ -176,6 +176,27 @@ async function loadUsage() {
   }
 }
 
+async function loadHistory() {
+  if (!isAdmin.value || !accountId.value) return;
+  const shop = accountId.value;
+  const version = generation;
+  try {
+    const response = await getWorkspace(shop, path);
+    if (version !== generation || shop !== accountId.value || !isAdmin.value)
+      return;
+    const history = Array.isArray(response.data.data) ? response.data.data : [];
+    const currentIds = new Set(turns.value.map(turn => turn.turn_id));
+    turns.value = [
+      ...history
+        .filter(turn => !currentIds.has(turn.turn_id))
+        .map(turn => ({ ...turn, recorded: true })),
+      ...turns.value,
+    ];
+  } catch (failure) {
+    if (version === generation) lostAccess(failure);
+  }
+}
+
 async function toggleAssistant(event) {
   const nextValue = Boolean(event.target.checked);
   if (!settingsLoaded.value || savingSettings.value) return;
@@ -223,6 +244,7 @@ watch(
     settingsError.value = '';
     loadSettings();
     loadUsage();
+    loadHistory();
   },
   { immediate: true }
 );
@@ -240,12 +262,52 @@ function toolEvents(trace) {
   return trace.events.slice(0, 32).filter(event => event?.type === 'tool_call');
 }
 
+function roundEvents(trace) {
+  if (!Array.isArray(trace.events)) return [];
+  return trace.events
+    .slice(0, 32)
+    .filter(event => event?.type === 'model_round');
+}
+
+function tokenCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+// Providers that do not report cached tokens show "not reported", never zero.
+function cachedLabel(value) {
+  const count = tokenCount(value);
+  return count === null ? t('PLUGENT_TEST_CHAT.cacheNotReported') : count;
+}
+
+const MATCH_LABELS = {
+  exact: count => t('PLUGENT_TEST_CHAT.matchExact', { count }),
+  keyword: count => t('PLUGENT_TEST_CHAT.matchKeyword', { count }),
+  spelling: count => t('PLUGENT_TEST_CHAT.matchSpelling', { count }),
+  meaning: count => t('PLUGENT_TEST_CHAT.matchMeaning', { count }),
+};
+
+// How a search found its results, as counts only. Absent for tools that are not searches.
+function matchSummary(event) {
+  const matches = event?.matches;
+  if (!matches || typeof matches !== 'object') return '';
+  const parts = Object.entries(MATCH_LABELS)
+    .map(([kind, label]) => [label, tokenCount(matches[kind])])
+    .filter(([, count]) => count)
+    .map(([label, count]) => label(count));
+  const list = parts.length
+    ? parts.join(' · ')
+    : t('PLUGENT_TEST_CHAT.matchNone');
+  return t('PLUGENT_TEST_CHAT.traceMatches', { list });
+}
+
 function formatTraceEvent(event) {
   const tools = [
+    'list_catalogue_overview',
     'search_catalogue',
     'get_product_details',
     'get_delivery_fee',
     'search_shop_knowledge',
+    'calculate_quote',
   ];
   const tool = tools.includes(event.tool) ? event.tool : '-';
   const status = ['ok', 'error', 'rejected'].includes(event.status)
@@ -470,6 +532,9 @@ function send() {
             :key="turn.turn_id"
             class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4 sm:p-6"
           >
+            <p v-if="turn.recorded" class="text-xs text-n-slate-11">
+              {{ t('PLUGENT_TEST_CHAT.recorded') }}
+            </p>
             <p
               class="ms-auto w-fit max-w-prose whitespace-pre-wrap break-words rounded-xl bg-n-alpha-2 px-4 py-3 text-sm leading-6 text-n-slate-12"
             >
@@ -513,7 +578,11 @@ function send() {
                 {{ locale === 'bn' ? 'স্থানীয় উত্তর' : 'Local reply' }}
               </span>
               <span v-if="turn.trace.provider || turn.trace.model">
-                {{ [turn.trace.provider, turn.trace.model].filter(Boolean).join(' · ') }}
+                {{
+                  [turn.trace.provider, turn.trace.model]
+                    .filter(Boolean)
+                    .join(' · ')
+                }}
               </span>
             </p>
             <TestChatHandoff :handoff="turn.handoff" :locale="locale" />
@@ -591,6 +660,38 @@ function send() {
                   })
                 }}
               </p>
+              <p
+                v-if="turn.trace.usage"
+                class="mt-2 break-words"
+                data-testid="trace-tokens"
+              >
+                {{
+                  t('PLUGENT_TEST_CHAT.traceTokens', {
+                    input: tokenCount(turn.trace.usage.input_tokens) ?? 0,
+                    output: tokenCount(turn.trace.usage.output_tokens) ?? 0,
+                    cached: cachedLabel(turn.trace.usage.cached_input_tokens),
+                  })
+                }}
+              </p>
+              <ul
+                v-if="roundEvents(turn.trace).length"
+                class="mt-2 list-none space-y-1 p-0"
+                data-testid="trace-rounds"
+              >
+                <li
+                  v-for="(event, index) in roundEvents(turn.trace)"
+                  :key="`round-${index}`"
+                  class="break-words"
+                >
+                  {{
+                    t('PLUGENT_TEST_CHAT.traceRound', {
+                      round: tokenCount(event.round) ?? index + 1,
+                      input: tokenCount(event.input_tokens) ?? '-',
+                      cached: cachedLabel(event.cached_input_tokens),
+                    })
+                  }}
+                </li>
+              </ul>
               <p v-if="!toolEvents(turn.trace).length" class="mt-2">
                 {{ t('PLUGENT_TEST_CHAT.noToolCalls') }}
               </p>
@@ -601,6 +702,13 @@ function send() {
                   class="break-words rounded bg-n-alpha-1 px-2.5 py-1.5 font-mono text-[11px]"
                 >
                   {{ formatTraceEvent(event) }}
+                  <span
+                    v-if="matchSummary(event)"
+                    class="block"
+                    data-testid="trace-matches"
+                  >
+                    {{ matchSummary(event) }}
+                  </span>
                 </li>
               </ul>
             </details>

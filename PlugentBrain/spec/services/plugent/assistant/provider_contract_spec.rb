@@ -70,7 +70,7 @@ RSpec.describe Plugent::Assistant::ProviderContract do
       expect(captured_body['tools'].first.dig('function', 'name')).to eq('search_catalogue')
       expect(result).to have_attributes(
         tool_calls?: true, content: nil,
-        usage: { input_tokens: 90, output_tokens: 20, thinking_tokens: 15 }
+        usage: { input_tokens: 90, output_tokens: 20, thinking_tokens: 15, cached_input_tokens: nil }
       )
       expect(result.tool_calls.sole).to have_attributes(
         id: 'call_abc1', name: 'search_catalogue', arguments: { 'query' => 'cotton panjabi' }, malformed?: false
@@ -133,6 +133,23 @@ RSpec.describe Plugent::Assistant::ProviderContract do
     let(:http) { instance_double(Net::HTTP).as_null_object }
     let(:logs) { StringIO.new }
 
+    it 'S05-05 treats missing or invalid cached usage as unknown without subtracting from input' do
+      adapter = Plugent::Assistant::OpenaiCompatible.allocate
+      parse = lambda do |usage|
+        adapter.send(:extract_completion_usage, { 'usage' => usage }, {})
+      end
+      valid = parse.call('prompt_tokens' => 40, 'completion_tokens' => 12,
+                         'prompt_tokens_details' => { 'cached_tokens' => 15 })
+      expect(valid).to include(input_tokens: 40, output_tokens: 12, cached_input_tokens: 15)
+      [nil, -1, 41, '15'].each do |cached|
+        usage = { 'prompt_tokens' => 40, 'completion_tokens' => 12 }
+        usage['prompt_tokens_details'] = { 'cached_tokens' => cached } unless cached.nil?
+        expect(parse.call(usage)).to include(input_tokens: 40, cached_input_tokens: nil)
+      end
+      expect(parse.call('prompt_tokens' => 40, 'prompt_tokens_details' => 'bad'))
+        .to include(input_tokens: 40, cached_input_tokens: nil)
+    end
+
     it 'distinguishes an empty completion from a missing message or refusal' do
       adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
       parse = lambda do |message|
@@ -159,6 +176,8 @@ RSpec.describe Plugent::Assistant::ProviderContract do
         base_url: 'http://127.0.0.1:11434/v1', model: 'qwen3:8b', key: nil, logger: Logger.new(logs)
       )
       expect(provider).to be_configured
+
+      expect(provider.send(:build_completion_request, request)['Connection']).to eq('close')
 
       response = Net::HTTPOK.new('1.1', '200', 'OK')
       allow(response).to receive(:body).and_return(
@@ -212,6 +231,57 @@ RSpec.describe Plugent::Assistant::ProviderContract do
         name: 'search_catalogue', arguments: { 'query' => 'panjabi' }, malformed?: false
       )
       expect(logs.string).not_to include('synthetic-gemini-key', 'hidden thought')
+    end
+  end
+
+  describe 'cached prompt tokens' do
+    it 'reads OpenAI-shaped cached tokens and keeps a missing or inconsistent count unknown' do
+      adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
+      read = ->(usage) { adapter.send(:extract_completion_usage, { 'usage' => usage }, {}) }
+
+      reported = read.call({ 'prompt_tokens' => 3000, 'completion_tokens' => 40, 'prompt_tokens_details' => { 'cached_tokens' => 2816 } })
+      expect(reported).to include(input_tokens: 3000, cached_input_tokens: 2816)
+      expect(read.call({ 'prompt_tokens' => 3000, 'completion_tokens' => 40 })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 3000, 'prompt_tokens_details' => 'cached' })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 100, 'prompt_tokens_details' => { 'cached_tokens' => 101 } })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 100, 'prompt_tokens_details' => { 'cached_tokens' => -1 } })).to include(cached_input_tokens: nil)
+    end
+
+    it 'reads Gemini cachedContentTokenCount' do
+      provider = Plugent::Assistant::Gemini.new(key: 'synthetic-gemini-key', model: 'gemini-2.5-flash')
+      read = ->(usage) { provider.send(:extract_gemini_usage, { 'usageMetadata' => usage }, {}) }
+
+      expect(read.call({ 'promptTokenCount' => 2000, 'candidatesTokenCount' => 30, 'cachedContentTokenCount' => 1024 }))
+        .to include(input_tokens: 2000, cached_input_tokens: 1024)
+      expect(read.call({ 'promptTokenCount' => 2000, 'candidatesTokenCount' => 30 })).to include(cached_input_tokens: nil)
+    end
+  end
+
+  describe 'a per-turn system block before the buyer message' do
+    let(:turn_request) do
+      contract.request(messages: [
+                         contract.system_message('Fixed rules. This shop is Kotha.'),
+                         contract.user_message('earlier question'),
+                         contract.system_message('This turn: detected bn.'),
+                         contract.user_message('দাম কত?')
+                       ])
+    end
+
+    it 'keeps it in place for OpenAI-compatible and Groq payloads' do
+      adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
+      groq = Plugent::Assistant::Groq.new(key: 'synthetic-groq-secret-key', model: 'llama-3.3-70b-versatile')
+      [adapter, groq].each do |provider|
+        messages = provider.send(:completion_payload, turn_request)[:messages]
+        expect(messages.pluck(:role)).to eq(%w[system user system user])
+        expect(messages.first[:content]).to eq('Fixed rules. This shop is Kotha.')
+      end
+    end
+
+    it 'merges it into the Gemini system instruction after the fixed rules' do
+      provider = Plugent::Assistant::Gemini.new(key: 'synthetic-gemini-key', model: 'gemini-2.5-flash')
+      body = provider.send(:gemini_completion_payload, turn_request)
+      expect(body.dig(:systemInstruction, :parts, 0, :text)).to eq("Fixed rules. This shop is Kotha.\n\nThis turn: detected bn.")
+      expect(body[:contents].pluck(:role)).to eq(%w[user user])
     end
   end
 

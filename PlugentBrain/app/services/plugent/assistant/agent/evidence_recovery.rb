@@ -38,6 +38,7 @@ class Plugent::Assistant::Agent::EvidenceRecovery
 
   def requested_identity
     return { 'sku' => @codes.first } if @codes.one?
+    return { 'sku' => @pending_sku } if @codes.empty? && @pending_sku
     return unless @codes.empty? && @item.is_a?(Integer) && @route[:item_id] == @item
 
     { 'item_id' => @item }
@@ -99,6 +100,7 @@ class Plugent::Assistant::Agent::EvidenceRecovery
   def initialize(message, state)
     @text = message.unicode_normalize(:nfkc).downcase.tr('০১২৩৪৫৬৭৮৯', '0123456789').strip.squish
     @item = state.to_h.dig('selected_item', 'id')
+    @pending_sku = Plugent::Assistant::Agent::PendingSubject.for_follow_up(message, state)
     @codes = Plugent::Assistant::Agent::VariantMatcher.extract_skus(@text)
     @route = Plugent::Assistant::Router.new.call(@text, context: { item_id: @item })
     # A bare follow-up can refer to an accepted selection even without a pronoun.

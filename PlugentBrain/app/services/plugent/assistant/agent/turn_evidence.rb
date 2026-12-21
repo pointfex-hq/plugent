@@ -16,8 +16,14 @@ class Plugent::Assistant::Agent::TurnEvidence
     @language = language
     @question = question.unicode_normalize(:nfkc).downcase
     @requested_skus = Plugent::Assistant::Agent::VariantMatcher.extract_skus(@question)
+    pending_sku = Plugent::Assistant::Agent::PendingSubject.for_follow_up(question, session_state)
+    @requested_skus = [pending_sku] if @requested_skus.empty? && pending_sku
     @variant_matcher = Plugent::Assistant::Agent::VariantMatcher.new(@question, session_state: session_state)
-    @recommender = Plugent::Assistant::Agent::RecommendationEvaluator.new(@question, language: @language)
+    @displayed_choice = Plugent::Assistant::Agent::DisplayedChoice.new(@question, session_state)
+    if @requested_skus.empty? && !@displayed_choice.requested? && Plugent::Assistant::Agent::PendingSubject.follow_up?(question)
+      @follow_up_item = session_state.to_h.deep_stringify_keys.dig('selected_item', 'id')
+    end
+    @recommender = Plugent::Assistant::Agent::RecommendationEvaluator.new(@question, language: @language, session_state: session_state)
     @quote_request = Plugent::Assistant::Agent::QuoteRequest.new(@question, session_state)
     @facts = {}
     @revisions = {}
@@ -138,7 +144,8 @@ class Plugent::Assistant::Agent::TurnEvidence
   end
 
   def eligible_product?(payload, item)
-    payload.dig(:data, :found) && item && matching_source(payload, item, 'catalogue_item') &&
+    payload.dig(:data, :found) && item && @displayed_choice.allows?(item[:id]) && matching_source(payload, item, 'catalogue_item') &&
+      (@follow_up_item.nil? || @follow_up_item == item[:id]) &&
       (@requested_skus.empty? || @requested_skus.include?(item[:sku].to_s.downcase))
   end
 
@@ -236,7 +243,7 @@ class Plugent::Assistant::Agent::TurnEvidence
 
   def policy_facts(payload)
     @policies.observe(payload.fetch(:data)) do |entry|
-      Plugent::Assistant::Agent::QuoteReply.policy_fact_entry(payload, entry) { |k, t, s| fact(k, t, s) }
+      Plugent::Assistant::Agent::QuoteReply.policy_fact_entry(payload, entry, @language) { |k, t, s| fact(k, t, s) }
     end
   end
 

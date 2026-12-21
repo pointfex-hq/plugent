@@ -55,12 +55,13 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
 
   attr_reader :budget_bdt
 
-  def initialize(question, language:)
+  def initialize(question, language:, session_state: nil)
     @normalized = question.to_s.unicode_normalize(:nfkc).tr(BANGLA_DIGITS, ASCII_DIGITS).downcase
     @language = language == 'mixed' ? 'bn' : language
     amounts = budget_amounts(@normalized)
     @budget_bdt = amounts.first if amounts.one? && !ambiguous_budget?(@normalized)
     @budget_unclear = @budget_bdt.nil? && (amounts.any? || BUDGET_CUE.match?(@normalized))
+    inherit_budget(session_state) unless @budget_bdt || @budget_unclear
     @compared = {}
   end
 
@@ -127,6 +128,16 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
 
   private
 
+  def inherit_budget(session_state)
+    return unless RECOMMEND_INTENT.match?(@normalized)
+
+    budget = Plugent::Assistant::Agent::SessionBudget.sanitize(session_state.to_h.deep_stringify_keys['budget'])
+    return unless budget
+
+    @budget_bdt = BigDecimal(budget.fetch('amount_bdt').to_s)
+    @inherited_budget = true
+  end
+
   def ambiguous_budget?(text)
     AMBIGUOUS_BUDGET.match?(text) || FOREIGN_CURRENCY.match?(text)
   end
@@ -141,11 +152,19 @@ class Plugent::Assistant::Agent::RecommendationEvaluator
     parts = [localized(['available', 'stock-e ache', 'স্টকে আছে'])]
     if @budget_bdt
       cap = Plugent::Money.format(@budget_bdt).delete_suffix('.00')
-      parts.unshift(localized(["within your ৳#{cap} budget", "৳#{cap} budget-er moddhe", "৳#{cap} বাজেটের মধ্যে"]))
+      parts.unshift(budget_reason(cap))
     end
     material = item.dig(:custom_fields, 'material')
     parts << material if material.is_a?(String) && material.present?
     parts
+  end
+
+  def budget_reason(cap)
+    return localized(["within your ৳#{cap} budget", "৳#{cap} budget-er moddhe", "৳#{cap} বাজেটের মধ্যে"]) unless @inherited_budget
+
+    localized(["item price within ৳#{cap}; delivery and quantity not included",
+               "Ek item-er dam ৳#{cap}-er moddhe; delivery ar poriman alada",
+               "পণ্যের একক দাম ৳#{cap}-এর মধ্যে; ডেলিভারি ও মোট পরিমাণ এতে ধরা হয়নি"])
   end
 
   def comparison_line(entry)

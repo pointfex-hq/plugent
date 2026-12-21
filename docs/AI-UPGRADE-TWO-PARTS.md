@@ -1,5 +1,7 @@
 # Plugent AI upgrade in two parts
 
+**Current foundation companion (proposed, revision 2):** [S01–S06 specifications](specs/assistant/README.md) and [shared contracts and gates](specs/assistant/CONTRACTS_AND_GATES.md) fill durable-channel, retrieval/cache and operations details. They reuse B21 wire contracts and preserve B09/B19 runtime safeguards. Their case tables are not executed acceptance evidence. Use the [planning audit](specs/assistant/PLANNING_AUDIT.md) to trace design corrections.
+
 A proposed showcase schedule for the [full B01–B39 plan](true-agentic-upgrade-plan-by-orion.md). Keep the existing B01–B09 work and offline Test Chat as the baseline. This schedule changes priorities for a private demo. The original release and paid-test requirements still apply.
 
 ## Part 1 · Show one convincing sale in Owner Test Chat

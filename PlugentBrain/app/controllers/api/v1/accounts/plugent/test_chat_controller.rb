@@ -1,6 +1,14 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugent::BaseController
+  def index
+    response.headers['Cache-Control'] = 'private, no-store'
+    account_id = preview_account_id
+    policy = current_policy
+    rows = ::Plugent::Assistant::PreviewTranscript.history(account_id: account_id, actor: current_user)
+    render json: { data: rows.map { |row| presented_record(row, policy, account_id) } }
+  end
+
   def show
     render json: { data: presented_turn(preview_store, params[:id]) }
   end
@@ -43,6 +51,22 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   end
 
   private
+
+  def presented_record(record, policy, account_id)
+    result = record.result.symbolize_keys
+    conversation_key = "preview:#{record.session_key}"
+    presented = policy.present(result, account_id: account_id, conversation_key: conversation_key,
+                                       expected_revision: record.policy_revision)
+    if presented[:outcome] == 'answer' && (Array(presented[:sources]).any? || Array(presented[:evidence_dependencies]).any?)
+      context = ::Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: current_user)
+      checker = ::Plugent::Assistant::Agent::EvidenceRechecker.new
+      unless checker.valid?(context: context, sources: presented[:sources], dependencies: presented[:evidence_dependencies])
+        presented = presented.merge(::Plugent::Assistant::PreviewPolicy::SUPPRESSED, reason_code: 'stale_evidence')
+      end
+    end
+    { turn_id: record.turn_id, status: 'completed', message: record.message }
+      .merge(presented.except(:evidence_dependencies))
+  end
 
   def replacement(body)
     input = body['replacement']

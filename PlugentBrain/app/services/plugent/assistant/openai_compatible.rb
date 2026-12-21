@@ -22,6 +22,8 @@ class Plugent::Assistant::OpenaiCompatible < Plugent::Assistant::ProviderAdapter
     http_request = Net::HTTP::Post.new("#{base_path}/chat/completions")
     http_request['Authorization'] = "Bearer #{@key}" if @key.present?
     http_request['Content-Type'] = 'application/json'
+    # Each call owns its connection; EOF-delimited gateways must close it after the reply.
+    http_request['Connection'] = 'close'
     http_request.body = JSON.generate(completion_payload(request))
     http_request
   end
@@ -134,8 +136,11 @@ class Plugent::Assistant::OpenaiCompatible < Plugent::Assistant::ProviderAdapter
     reasoning = [reported, completion].min if completion
     output_tokens = completion && (completion - reasoning)
     input_tokens = count(usage['prompt_tokens'])
-    trace.merge!(input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning)
-    { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning }
+    details = usage['prompt_tokens_details']
+    cached = Plugent::Assistant::ProviderContract.cached_tokens(details['cached_tokens'], input_tokens) if details.is_a?(Hash)
+    counts = { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning, cached_input_tokens: cached }
+    trace.merge!(counts)
+    counts
   end
 
   def parse_tool_calls(raw_calls)

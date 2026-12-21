@@ -49,6 +49,9 @@
     "categoryScope": "For category {category}",
     "openGap": "Unanswered topic: {topic}",
     "noGaps": "No recorded gaps in this view.",
+    "meaningSearchOff": "Meaning search is off. Plugent finds answers by keyword and spelling.",
+    "meaningSearchWaiting": "Meaning search: {count} published records are waiting to be indexed. Keyword search already finds them.",
+    "meaningSearchReady": "Meaning search is up to date with the published view.",
     "validUntil": "Valid until {date}",
     "current": "Current published view"
   }

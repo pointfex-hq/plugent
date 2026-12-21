@@ -119,7 +119,7 @@ For an authorized live test, agree on a spending cap and use your own Torve key.
 node scripts/local.cjs live-init
 ```
 
-Open the exact `live.json` path printed by this command in a text editor. Replace the placeholder with your key. The example uses a **৳1 daily cap** and zero rates for a verified free Laguna profile. Confirm your account's actual pricing and use the approved cap before enabling live mode. For paid access, enter the current numeric USD rates per million tokens.
+Open the exact `live.json` path printed by this command in a text editor. Replace the placeholder with your key. The example uses a **৳1 daily cap** and zero rates for a verified free Laguna profile. Confirm your account's actual pricing and use the approved cap before enabling live mode. For paid access, enter the current numeric USD rates per million tokens. You can add `cachedInputUsdPerMillion`, at most the input rate, for prompt tokens the provider reports as cached. Leave it out to charge them at the input rate.
 
 ```json
 {

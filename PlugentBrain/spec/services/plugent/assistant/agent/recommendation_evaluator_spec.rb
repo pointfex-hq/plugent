@@ -25,6 +25,25 @@ RSpec.describe Plugent::Assistant::Agent::RecommendationEvaluator do
     turn.render(response, tool_calls: tools)
   end
 
+  it 'S01-03 grounds a birthday shortlist without requiring a budget' do
+    turn = build_turn('birthday gift recommend koren', language: 'banglish')
+    items = [
+      { id: 71, revision: 1, name: 'Flower Box', price_bdt: '950.00', custom_fields: { 'material' => 'Paper flowers' } },
+      { id: 72, revision: 1, name: 'Gift Mug', price_bdt: '650.00', custom_fields: { 'material' => 'Ceramic' } },
+      { id: 73, revision: 1, name: 'Desk Plant', price_bdt: '800.00', custom_fields: { 'material' => 'Potted plant' } }
+    ]
+    refs = items.map do |item|
+      record = item.merge(price_mode: 'fixed', stock_state: 'in_stock', variants: [])
+      turn.evidence.attach('get_product_details', details_for(record), account_id: 17, byte_limit: 4096)
+          .fetch(:claims).find { |claim| claim['kind'] == 'recommendation' }.fetch('ref')
+    end
+
+    result = render_raw(turn, "GROUNDED: #{refs.join(', ')}")
+    expect(result).to include(outcome: 'answer', sources: match_array(items.map { |item| include(id: item[:id]) }))
+    expect(result[:reply_text]).to include('Flower Box', 'Gift Mug', 'Desk Plant')
+    expect(result[:reply_text]).not_to include('budget')
+  end
+
   it 'recommends only the verified in-budget available candidate across a three-product fixture', :aggregate_failures do
     turn = build_turn('Recommend something better within ৳2000 budget', language: 'en')
     in_budget = { id: 1, revision: 1, name: 'Cotton Panjabi', price_mode: 'fixed', price_bdt: '1800.00',

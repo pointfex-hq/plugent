@@ -184,7 +184,7 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
   end
 
   def corrected_quote_turn
-    previous = "Heritage Silk Panjabi black\nL er dam?"
+    previous = "Heritage Silk Panjabi black\n1 ta L er dam?"
     first_id = SecureRandom.uuid
     next_id = SecureRandom.uuid
     first = post_quote_fragment(first_id, previous)

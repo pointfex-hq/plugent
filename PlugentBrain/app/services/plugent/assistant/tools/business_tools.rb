@@ -10,7 +10,7 @@ class Plugent::Assistant::Tools::BusinessTools
     {
       name: 'search_catalogue',
       description: 'Search visible shop products and services by name, SKU, category, description, custom attributes, or variants. Use variant_options for exact field/value pairs all on the same option.',
-      klass: Plugent::Assistant::Tools::SearchCatalogue
+      klass: Plugent::Assistant::Tools::SearchCatalogue, timed: true
     },
     {
       name: 'get_product_details',
@@ -20,8 +20,9 @@ class Plugent::Assistant::Tools::BusinessTools
     },
     {
       name: 'search_shop_knowledge',
-      description: 'Search active public shop policies, FAQs, opening hours, showroom addresses, and published offers.',
-      klass: Plugent::Assistant::Tools::SearchShopKnowledge
+      description: 'Search active public shop policies, FAQs, opening hours, showroom addresses, and published offers. ' \
+                   'When enabled, full_body with limit 1 reads an incomplete body without clipping; normal tool byte limits apply.',
+      klass: Plugent::Assistant::Tools::SearchShopKnowledge, timed: true
     },
     {
       name: 'calculate_quote',
@@ -42,13 +43,14 @@ class Plugent::Assistant::Tools::BusinessTools
   def self.register_all(registry)
     TOOL_SPECS.each do |spec|
       handler = spec.fetch(:klass).new
+      timed = spec.fetch(:timed, false)
       registry.register(
         name: spec.fetch(:name),
         description: spec.fetch(:description),
         parameters: spec.fetch(:klass)::SCHEMA,
-        read_only: true
-      ) do |arguments:, context:|
-        handler.call(arguments: arguments, context: context)
+        read_only: true, timed: timed
+      ) do |arguments:, context:, **options|
+        handler.call(arguments: arguments, context: context, **options)
       end
     end
     registry

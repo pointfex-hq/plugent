@@ -1,12 +1,20 @@
 # Plugent
 
+[S07 token efficiency](docs/specs/assistant/S07_TOKEN_EFFICIENCY.md) adds a proposed measurement-first plan for smaller prompts, focused evidence, fewer redundant calls and preserved multilingual answer quality. No token saving is claimed before paired measurement.
+
+Offline S01–S07 progress on `naim/beta-planning-implementation` is recorded in [the execution status](docs/specs/assistant/IMPLEMENTATION_STATUS.md). Owner Test Chat can reload saved accepted previews with current policy/evidence checks. The isolated local profile enables recording; saved history starts no old session or handoff. Provider failures retain verified recovery and can use opt-in English/Bangla/Banglish intent-aware retry wording. Policy statements preserve separately published conditions/exceptions; opt-in full-body reads remain bounded. [Sales resilience](docs/specs/assistant/SALES_RESILIENCE.md) documents flags, schema/rollback and the pending inquiry/notification workflow. Same-chat sales checks cover displayed choices, variant/quantity/cart corrections, budget, ambiguous delivery and outage recovery with a versioned 48-message scripted corpus. The complete S01–S07/OPS gates remain open.
+
 In Test Chat, expand “What this reply used” to check which published field supplied an offline answer.
 
 See the detailed [True Agentic AI upgrade plan](docs/true-agentic-upgrade-plan-by-orion.md) for B01–B39 and the original design examples.
 
+The [channel-neutral assistant foundation](docs/CHANNEL_NEUTRAL_ASSISTANT_FOUNDATION.md) is a **proposed** implementation plan based on source revision `6b61d8e`. Its intended flow is: understand a buyer turn with accepted context, retrieve current Owner-published facts, let the AI answer and send supported replies automatically, and ask the buyer for missing choices when needed. Human handoff is reserved for unresolved shop facts, explicit human requests and actions only a person can perform; unrelated requests get an appropriate boundary. The plan also covers durable memory, query rewriting, hybrid retrieval, response reuse, provider prompt caching and reusable Messenger, WhatsApp and website adapters. These additions are not declared shipped.
+
+The companion [spec-driven assistant architecture](docs/SPEC_DRIVEN_ASSISTANT_ARCHITECTURE.md) maps current answer bottlenecks to tested changes, selects storage and retrieval techniques, and defines the [feature-spec workflow](docs/specs/assistant/README.md). [S01](docs/specs/assistant/S01_ANSWERABILITY.md) through S06 contain proposed feature contracts and acceptance case designs. Only the cases explicitly linked to executed tests in the ledger have local proof; the remaining fixtures and implementation gates are pending. The [revision 2 audit](docs/specs/assistant/PLANNING_AUDIT.md) records corrected planning gaps and remaining proof. These documents do not change runtime behavior.
+
 Plugent helps a shop owner maintain business facts, manage a catalogue and try the assistant in a private text conversation. The current local target is Owner Test Chat. Messenger delivery is a separate integration.
 
-In Test Chat, try a total with a quantity, published SKU and destination for each order. A timeout after a verified calculation can still return the itemized quote. If no answer can be verified, the buyer can receive an Owner referral in English, Bangla or Banglish. The diagnostic below the reply is for the Owner.
+In Test Chat, try a total with a quantity, published SKU and destination for each order. A timeout after a verified calculation can still return the itemized quote. When a shop-specific answer cannot be verified, the preview can show a localized Owner referral in English, Bangla or Banglish; this is not a live handoff. The diagnostic below the reply is for the Owner.
 
 ## Get the current code
 
@@ -74,11 +82,26 @@ Test Chat defaults to 20 seconds per provider call and 60 seconds per turn. Expl
 
 The model writes the conversational wording in Owner Test Chat. Shop facts display from verified published records and quotes.
 
+Search finds exact SKUs, keywords and close spellings such as `jaket` or `sandel`. Matching by meaning, such as coat for jacket, needs the optional local text encoder and is off by default (see below). **What can Plugent answer?** says whether meaning search is off, waiting for records or up to date. The Test Chat trace shows how each search matched. Search results are candidates. Answers still come from product details, knowledge references and the quote tool.
+
 ### Optional OpenAI-compatible development mode
 
-Start with the running local stack. Run `node scripts/local.cjs live-init` to create a private `live.json` beside `local.json`. Fill in `apiKey`, the HTTPS `baseUrl` including the provider's API version path (the adapter appends `/chat/completions`), `model`, numeric `inputUsdPerMillion` and `outputUsdPerMillion` rates, and a positive `dailyBdt` cap. The proposed Torve model is `laguna-xs-2-1`. The ledger reserves conservatively using 125 BDT per USD by default.
+Start with the running local stack. Run `node scripts/local.cjs live-init` to create a private `live.json` beside `local.json`. Fill in `apiKey`, the HTTPS `baseUrl` including the provider's API version path (the adapter appends `/chat/completions`), `model`, numeric `inputUsdPerMillion` and `outputUsdPerMillion` rates, and a positive `dailyBdt` cap. The proposed Torve model is `laguna-xs-2-1`. The ledger reserves conservatively using 125 BDT per USD by default. An optional `cachedInputUsdPerMillion`, at most the input rate, prices prompt tokens the provider reports as reused from its cache. Without it they cost the full input rate. Reservations always use the full input rate. The Platform Admin LLM controls page shows today's cache hits. Add `?locale=bn` for Bangla.
 
 For an authorized fictional pilot run `node scripts/local.cjs live`. Only Sidekiq receives the profile file and outbound network. The switch applies across local shops. It recreates Rails and Sidekiq, keeps data volumes, and limits each turn to six model rounds and ten tools with a twelve-call per minute limit. Run the switch again after settings edits. Platform Admin can pause the runtime. A previously activated named profile takes precedence over the environment default. Run `node scripts/local.cjs offline` before stopping or resuming an offline session. Resume starts existing containers in their previous mode.
+
+### Optional meaning search
+
+1. Download `onnx/model.onnx` and `onnx/tokenizer.json` from `https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/` into one folder, about 490 MB. The encoder refuses any other files. Their SHA-256 values are `ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665` and `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39`.
+2. Build the encoder image and copy both files into a new private volume. Replace FOLDER with the download folder.
+
+        docker build -t plugent-text-encoder:local PlugentBrain/docker/plugent-text
+        docker volume create plugent_text_model
+        docker run --rm --user 0 --entrypoint cp -v FOLDER:/src:ro -v plugent_text_model:/model plugent-text-encoder:local /src/model.onnx /src/tokenizer.json /model/
+
+3. Add `"textModelVolume": "plugent_text_model"` to the private `local.json` and run `node scripts/local.cjs start`.
+
+The encoder runs on the internal network without outbound access and never logs buyer text. Plugent indexes published records shortly after each change and checks again every ten minutes. Keyword search keeps working if the encoder stops. To turn it off, remove the setting, run `start` and delete the leftover `text-encoder` container. The test command always runs without it.
 
 For local live and offline profiles, a production build in `PlugentBrain/public/vite` takes precedence over cached showcase assets. Rebuild after dashboard changes and restart the same profile.
 
@@ -112,10 +135,10 @@ Clone the tested branch and follow the same commands. Each checkout has its own 
 - If a preview stalls, verify the assistant setting, Redis and Sidekiq. Local preview uses text. The photo picker requires explicit support from both the shop policy and the encoder.
 
 
-## Copy this handoff into a new Codex chat
+## Master implementation entry point
 
-> Work in the Plugent checkout I opened. Verify the repository root, branch, local changes and remote heads. Preserve local work and both long-lived branches. Use the newest dev-next for feature work, or main for a released baseline after verifying the transition merged. Fetch and fast-forward the selected branch only when clean. Record the SHA. Follow this README for a new PC, existing setup or fast resume. Check Docker Server, ports, disk and health first. Keep settings and credentials outside Git. Use fictional shops and offline providers only.
->
-> Read AGENTS.md, docs/SYSTEM.md, docs/ROADMAP.md, docs/TRANSITION.md and the complete docs/true-agentic-upgrade-plan-by-orion.md, including all B01–B39 details. Compare each step with actual Rails services, database policies, Vue screens and tests. For each, explain in plain language what a seller can do today, what is missing, what is proposed, evidence and the smallest useful next change. Distinguish tested behavior from code-only findings. Verify B01–B08 before treating B09 as ready. Explain the two reply approaches, risks and trade-offs using the same fictional examples. Suggest parallel assignments, dependencies, owners of shared files and measurable exit tests. Start with a gap report before implementing an assigned slice on a feature branch.
->
-> Run the applicable checks. Test Owner and Platform Admin separately, two-shop isolation, stale prices, private data, duplicate and interrupted turns, handoff, restart persistence and disabled photos. Use mocks for Messenger. Keep live AI calls and customer sends off. Report branch and SHA, startup commands and timings, service status, URLs, role signup and confirmation results, private credential location only, migration results, pass/fail/skip counts, open issues and recommended next task. Never print passwords, API keys or confirmation tokens. Leave the verified stack running. Ask before pushing or merging.
+Use [the master implementation prompt](docs/MASTER_IMPLEMENTATION_PROMPT.md) to execute the S01–S07 transformation. It defines safe baseline selection, feature sequence, fictional cases, per-slice verification, token/quality measurement and resumable evidence. It replaces the older broad-audit handoff; a written prompt is not an implementation result.
+
+```text
+Read docs/MASTER_IMPLEMENTATION_PROMPT.md and execute its implementation prompt. Preserve current edits, work from updated dev-next, follow S01–S07 and shared gates, and complete the feasible offline sequence with actual evidence. Keep live providers and external messaging off.
+```

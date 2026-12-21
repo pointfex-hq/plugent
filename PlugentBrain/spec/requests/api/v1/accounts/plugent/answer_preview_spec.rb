@@ -196,6 +196,26 @@ RSpec.describe 'Plugent answer preview', type: :request do
 
   # One sequence checks publication, privacy withdrawal and tenant authorization together.
   # rubocop:disable RSpec/MultipleExpectations
+  it 'tells the owner whether meaning search is on and how many published records wait for indexing' do
+    Plugent::CatalogueItem.create!(account: shop, name: 'Lamp', sku: 'MS-1', kind: 'product', status: 'visible',
+                                   price_mode: 'fixed', price_bdt: 990, stock: 2)
+    Plugent::KnowledgeEntry.create!(account: shop, kind: 'policy', title: 'Returns', body: 'Bring the receipt.', active: true)
+    Plugent::CatalogueItem.create!(account: other_shop, name: 'Other lamp', sku: 'MS-2', kind: 'product', status: 'visible',
+                                   price_mode: 'fixed', price_bdt: 1250)
+    publish
+    publish(other_shop, other_owner)
+
+    expect(get_preview.dig('owner', 'meaning_search')).to eq('enabled' => false)
+    with_modified_env(PLUGENT_TEXT_ENCODER_URL: 'http://text-encoder:8091') do
+      expect(get_preview.dig('owner', 'meaning_search')).to eq('enabled' => true, 'waiting_count' => 2)
+      encoder = instance_double(Plugent::Assistant::TextEncoder)
+      allow(encoder).to receive(:passages) { |texts| texts.map { Array.new(Plugent::Assistant::TextEncoder::DIMENSIONS, 0.1) } }
+      as_runtime { Plugent::SearchIndex.new(shop.id, encoder: encoder).run }
+      expect(get_preview.dig('owner', 'meaning_search')).to eq('enabled' => true, 'waiting_count' => 0)
+      expect(get_preview(other_shop, other_owner).dig('owner', 'meaning_search')).to eq('enabled' => true, 'waiting_count' => 1)
+    end
+  end
+
   it 'shows only current published facts and never crosses shops or owner access' do
     visible = Plugent::CatalogueItem.create!(account: shop, name: 'Lamp', sku: 'AB-1', kind: 'product',
                                              status: 'visible', price_mode: 'fixed', price_bdt: 990, stock: 7,

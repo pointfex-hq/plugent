@@ -39,6 +39,11 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     shop.destroy!
   end
 
+  # The per-turn system block sits just before the buyer message (see PromptBuilder).
+  def turn_prompt(request)
+    request.messages.reverse.find { |message| message.role == 'system' }.content
+  end
+
   def scripted_output(reply, request)
     if reply.is_a?(Integer)
       args = { 'item_id' => reply }
@@ -132,8 +137,8 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(price).to include(outcome: 'answer', language: 'en', reply_text: include('1750'))
     expect(material).to include(outcome: 'answer', language: 'bn', reply_text: include('100% Cotton'))
     follow_up = provider.requests.find { |request| request.messages.any? { |message| message.content == 'ওটার কাপড় কী?' } }
-    expect(follow_up.messages.first.content).to include("Selected product: item_id=#{item.id}", 'detected: bn')
-    expect(follow_up.messages.first.content).to include('read its details by the accepted item ID')
+    expect(turn_prompt(follow_up)).to include("Selected product: item_id=#{item.id}", 'detected: bn')
+    expect(turn_prompt(follow_up)).to include('read its details by the accepted item ID')
     expect(material[:sources]).to include(hash_including(id: item.id, fields_used: ['material']))
   end
 
@@ -331,11 +336,11 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
         ref = JSON.parse(req.messages.last.content).fetch('claims').sole.fetch('ref')
         ["SUMMARY: #{ref} | delivery_eta", []]
       elsif req.messages.last.role == 'tool' && JSON.parse(req.messages.last.content)['claims']
-        expect(req.messages.first.content).to include("Selected variant: variant_id=#{xl_var.id}")
+        expect(turn_prompt(req)).to include("Selected variant: variant_id=#{xl_var.id}")
         claims = JSON.parse(req.messages.last.content).fetch('claims')
         ["GROUNDED: #{claims.find { |claim| claim['kind'] == 'material' }.fetch('ref')}", []]
       elsif step == 3 || step == 4
-        expect(req.messages.first.content).to include("Selected variant: variant_id=#{xl_var.id}")
+        expect(turn_prompt(req)).to include("Selected variant: variant_id=#{xl_var.id}")
         [nil, [details_tool_call("d#{step}", l_var.catalogue_item_id)]]
       else
         raise 'missing detail evidence'
@@ -368,8 +373,9 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     end
     memory.commit_proposal(
       account_id: shop.id, session_key: session_key, expected_version: 0,
-      proposal: { user_message: 'Black L', assistant_message: 'L ok',
+      proposal: { user_message: 'One Black L', assistant_message: 'L ok',
                   state: { 'selected_item' => { 'id' => nila.id, 'name' => nila.name, 'sku' => 'NILA-01' },
+                           'quantity' => 1,
                            'selected_variant' => { 'id' => l_var.id, 'item_id' => nila.id,
                                                    'options' => { 'colour' => 'Black', 'size' => 'L' } } } }
     )
@@ -423,7 +429,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
         refs = JSON.parse(req.messages.last.content).fetch('claims').select { |c| c['id'] == xl_var.id && c['item_id'] == nila.id }.pluck('ref')
         ["GROUNDED: #{refs.join(', ')}", []]
       elsif step == 3
-        expect(req.messages.first.content).not_to include('Selected product')
+        expect(turn_prompt(req)).not_to include('Selected product')
         ['{"mode":"clarify","question":"item","text":"কোন পণ্য সম্পর্কে জানতে চান?"}', []]
       else
         [nil, [quote_tool_call('q_cross', [{ 'item_id' => other_nila.id, 'quantity' => 1 }])]]

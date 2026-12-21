@@ -1,5 +1,15 @@
 # Plugent system map
 
+[The master implementation prompt](MASTER_IMPLEMENTATION_PROMPT.md) sequences the S01–S07 transformation with the protected runtime as control. Actual work and gates are tracked in the execution ledger below.
+
+**Implementation revision, 2026-12-21:** [The execution ledger](specs/assistant/IMPLEMENTATION_STATUS.md) records partial offline work on `naim/beta-planning-implementation`. Winning Owner Test Chat turns can be recorded in PostgreSQL and safely reloaded without restoring an old session. Forced RLS and SELECT/INSERT-only runtime grants protect that projection. Multilingual intent-aware outage replies default off, following verified recovery. Policy statements retain separate conditions/exceptions; opt-in full-body reads use the existing bounded dispatcher. Attempt/byte accounting keeps unmeasured retry usage unknown. [Sales resilience](specs/assistant/SALES_RESILIENCE.md) distinguishes these paths from pending durable accepted memory, inquiry lifecycle, outbox, response cache and mock channel core. Same-session displayed-choice binding, explicit add-on preservation, remembered budget and unresolved-subject suspension use the existing accepted-turn writer. Eleven scripted conversations exercise 48 buyer messages against real tools. Existing Test Chat authority, B09 publication and accepted-turn checks remain in use.
+
+[S07 token efficiency](specs/assistant/S07_TOKEN_EFFICIENCY.md) records source-based opportunities in prompt ordering, repeated tool schemas/results and context selection. Stable prompt ordering has a small measured byte reduction; the other experiments and provider token/cost claims remain pending.
+
+**Current versus target:** This map describes the implementation at the `6b61d8e` planning baseline: an Owner Test Chat preview with bounded Redis accepted memory, approved catalogue/knowledge reads, provider and quote tools, and automatic evidence checks. Its uncertainty referral can end a preview without a real buyer-channel handoff. The [channel-neutral assistant foundation](CHANNEL_NEUTRAL_ASSISTANT_FOUNDATION.md) proposes durable per-buyer context, validated rewriting, hybrid retrieval and two distinct caches behind a shared turn contract. In that target, supported AI answers and recommendations are sent automatically; human handoff is selective. Messenger, WhatsApp and website delivery have not been activated by the plan.
+
+The [spec-driven architecture](SPEC_DRIVEN_ASSISTANT_ARCHITECTURE.md) records current answer bottlenecks as hypotheses, selects data/retrieval techniques and defines the implementation contract. [S01–S06](specs/assistant/README.md) and their [shared contract supplement](specs/assistant/CONTRACTS_AND_GATES.md) are proposed. Revision 2 specifies separate pending shopping deltas and confirmed transport receipts, scoped retrieval coverage, index/cache lifecycle and operational gates. These are not descriptions of current runtime behavior.
+
 Offline selection compares buyer words with published field labels, including limited English suffix variations. A broad routing hint alone cannot select stock or price.
 
 The correction step accepts the same terminal tools as the original reply, without allowing more business lookups. It runs even after nonempty searches with no claim references. Rejection logs contain fixed stage categories and evidence availability. Custom clarification topics use the generic detail category.
@@ -28,7 +38,8 @@ The Rails application and Vue dashboard share PostgreSQL, Redis and Sidekiq. All
 | Seller data | app/models/plugent/ and app/services/plugent/ | Setup, products, services, variants, typed fields, import mapping, knowledge scopes and validity |
 | Assistant | app/services/plugent/assistant/ | Runtime, tools, provider router, spend controls, evidence recheck, memory and handoff |
 | Execution | app/jobs/plugent/preview_turn_job.rb | Worker claims, replay, suppression and accepted response |
-| Platform | app/controllers/super_admin/plugent_llm_controls_controller.rb | Separate platform-level controls |
+| Search | app/services/plugent/assistant/tools/ and app/services/plugent/search_index.rb | Exact, keyword, spelling and meaning match inside the catalogue and knowledge tools, and the meaning index |
+| Platform | app/controllers/super_admin/plugent_llm_controls_controller.rb | Separate platform-level controls and today's prompt cache hits |
 | Persistence | db/migrate/, db/schema.rb, db/plugent/ and config/initializers/monkey_patches/schema_dumper.rb | Existing database upgrades and reproducible fresh loads |
 
 TestChat.vue sends an owner-scoped request to TestChatController. Admission checks identity, retries and replacements before queueing PreviewTurnJob. The job rechecks access and policy and calls AgentRuntime or the limited offline responder. Tools read approved shop data under a restricted assistant context. The host rechecks evidence before committing accepted state. The agent cannot authorize a new price or a private fact.
@@ -58,6 +69,16 @@ Owner is an account administrator. Platform Admin uses the separate SuperAdmin a
 The local Compose network blocks outbound application traffic. Photos are explicitly disabled for web and jobs, while the encoder and its tests remain available. Messenger is disconnected from this preview. No customer launch or live-provider result is implied.
 
 [Roadmap](ROADMAP.md) · [Local run](../README.md)
+
+## Search and prompt caching
+
+`search_catalogue` and `search_shop_knowledge` rank exact SKUs, then keyword matches, then close spellings (`pg_trgm`), then meaning matches, merged by reciprocal rank. Results stay candidates. Claims still need product details, a knowledge reference or `calculate_quote`.
+
+Meaning match uses the optional encoder in `docker/plugent-text/` (multilingual-e5-small, 384 dimensions) through `Plugent::Assistant::TextEncoder`. It is off unless `PLUGENT_TEXT_ENCODER_URL` is set. The launcher adds the encoder and sets it when the private `local.json` names a model volume in `textModelVolume`. `Plugent::SearchIndex` embeds published public text into `plugent.search_embeddings`, keyed by shop, record, revision, model and content digest. That table is outside the publication-version trigger. Search joins the live row on ID and revision and rechecks the digest, so an old vector never matches changed text. A meaning match needs a similarity of at least 0.83. Owner writes queue a debounced index job, and a reconcile job runs every ten minutes. The index job writes under the `indexer` runtime role. The assistant role only reads vectors.
+
+Each search records how its rows matched as counts in the trace, without text. Test Chat shows them. **What can Plugent answer?** shows whether meaning search is off, waiting or up to date.
+
+Prompts keep a stable prefix for provider caching: fixed rules, shop settings, history, a per-turn system message, then the buyer message. Lookup rounds send the same tool list, the correction round stays final-only and repair feedback goes last. Answers and tool results are never cached across turns. Adapters report the provider's cached prompt tokens, and Test Chat shows them. The ledger reserves at the full input rate and settles cached tokens at the profile's optional cached rate. Platform Admin sees today's platform cache-hit percentage and never reads a shop's ledger rows.
 
 ## Storage and permissions
 

@@ -167,10 +167,34 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       expect(result[:reply_text]).to include('out of stock')
     end
 
-    it 'offers an owner referral without guessing on timeout or unusable final wording' do
+    it 'S01-10 returns a temporary retry on provider timeout without verified facts' do
       timeout = ->(_) { raise Plugent::Assistant::ProviderAdapter::Error.new('provider_timeout', {}) }
       failed = ask('Can I choose my own wrapping?', [timeout])
-      expect(failed).to include(outcome: 'safe_fallback', sources: [], reply_text: include('shop owner'))
+      expect(failed).to include(outcome: 'safe_fallback', reason_code: 'provider_timeout', sources: [])
+      expect(failed[:reply_text]).to include('try again')
+      expect(failed[:reply_text]).not_to match(/owner|wrapping/i)
+    end
+
+    %w[provider_timeout provider_quota provider_unavailable provider_auth_failed invalid_output].each do |failure|
+      %w[en bn banglish].each do |language|
+        it "SALES-01/02 preserves purchase intent on #{failure} in #{language} without an extra call or human task" do
+          provider = fake_provider(responses: [->(_) { raise Plugent::Assistant::ProviderAdapter::Error.new(failure, {}) }])
+          runner = described_class.new(provider: provider, tools: catalogue, budget: budget, offline_responder: nil,
+                                       logger: Logger.new(logs), clock: clock)
+          with_modified_env(PLUGENT_SALES_AWARE_FALLBACK: 'true') do
+            result = runner.call(context: context, message: 'I want to buy the tray', language: language)
+            expect(result).to include(outcome: 'safe_fallback', reason_code: failure, sources: [], handoff: nil)
+            expect(result.dig(:trace, :usage)).to be_nil
+            expect(result.dig(:trace, :events)).to include(include(type: 'fallback', intent: 'purchase', classification_source: 'buyer_text_rule'))
+            expect(result[:reply_text]).to eq(Plugent::Assistant::FailureFallback::TEXT.fetch(language).fetch('purchase'))
+            expect(provider.requests.length).to eq(1)
+            expect(result).not_to have_key(:memory_proposal)
+          end
+        end
+      end
+    end
+
+    it 'offers an owner referral without guessing on missing shop facts or unusable final wording' do
       empty = tool_response([build_call(id: 'end', name: 'report_uncertainty', arguments: {})])
       result = ask('Does this service include a guide?', [empty])
       expect(result).to include(reason_code: 'evidence_unavailable', sources: [], reply_text: include('shop owner'))
@@ -178,7 +202,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       referral = ask('Can I have a custom label?', [unsafe])
       expect(referral).to include(reason_code: 'evidence_unavailable', reply_text: include('shop owner'), trace: include(rounds: 1))
       rejected = ask('Can I get special packaging?', [text_response('DIRECT: It costs 50 BDT.'), text_response('broken {')])
-      expect(rejected).to include(outcome: 'safe_fallback', sources: [], reply_text: include('shop owner'))
+      expect(rejected).to include(outcome: 'safe_fallback', sources: [], reply_text: include('try again'))
     end
 
     it 'accepts first-round uncertainty without a catalogue read or another model call' do
@@ -240,6 +264,32 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     ])
     runner = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
     expect(runner.call(context: context, message: 'How much is the panjabi?')[:reply_text]).to include('Here you go.', '1850.00')
+  end
+
+  it 'gives a timed search tool the time left in the turn and keeps match counts in the trace only' do
+    budgets = []
+    registry = Plugent::Assistant::Agent::ToolRegistry.new
+    registry.register(name: 'search_shop_knowledge', description: 'Search policies', timed: true,
+                      parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }) do |time_budget:, **|
+      budgets << time_budget
+      { ok: true, data: { entries: [] }, sources: [], internal_meta: { matches: { keyword: 0, meaning: 2, spelling: 'x' } } }
+    end
+    provider = fake_provider(responses: [
+                               lambda { |_request|
+                                 now[0] += 15.0
+                                 tool_response([build_call(id: 'c1', name: 'search_shop_knowledge', arguments: { 'query' => 'returns' })])
+                               },
+                               text_response('I’m not sure about returns. Please check with the shop owner.')
+                             ])
+    orchestrator = described_class.new(provider: provider, tools: registry, budget: budget, logger: Logger.new(logs), clock: clock)
+
+    result = orchestrator.call(context: context, message: 'Can I return this?')
+
+    expect(result[:trace]).to include(tool_calls: 1)
+    expect(budgets).to eq([45.0])
+    expect(result.dig(:trace, :events).find { |event| event[:type] == 'tool_call' }[:matches]).to eq(keyword: 0, meaning: 2)
+    tool_message = provider.requests.last.messages.find { |message| message.role == 'tool' }
+    expect(JSON.parse(tool_message.content)).to eq('ok' => true, 'data' => { 'entries' => [] }, 'sources' => [])
   end
 
   it 'executes multi-step tool calls, feeds results back to the model, and returns a grounded answer with observable trace' do
@@ -354,7 +404,9 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
         tool_response([lookup]), text_response(''),
         lambda { |request|
           expect(request.tools.map(&:name)).to contain_exactly('report_uncertainty', 'submit_reply')
-          ref = JSON.parse(request.messages.last.content)['claims'].find { |claim| claim['kind'] == 'price' }['ref']
+          expect(request.messages.last).to have_attributes(role: 'system', content: include('previous reply was rejected'))
+          read = request.messages.reverse.find { |message| message.role == 'tool' }
+          ref = JSON.parse(read.content)['claims'].find { |claim| claim['kind'] == 'price' }['ref']
           tool_response([build_call(id: 'answer', name: 'submit_reply', arguments: { 'parts' => [{ 'ref' => ref, 'text' => nil }] })])
         }
       ])
@@ -416,6 +468,44 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       %w[rejected duplicate_tool_call]
     ]
     expect(tool_events.map { |event| [event[:status], event[:error]] }).to eq(expected_statuses)
+  end
+
+  it 'rejects an early submit_reply as a tool result and lets the model read facts in the next round' do
+    early = build_call(id: 'early', name: 'submit_reply', arguments: { 'parts' => [{ 'text' => 'It is cotton.' }] })
+    provider = fake_provider(responses: [
+                               tool_response([early]),
+                               lambda { |request|
+                                 expect(JSON.parse(request.messages.last.content)).to include('ok' => false, 'error' => 'invalid_final_call')
+                                 tool_response([build_call(id: 'read', name: 'get_product_details', arguments: { 'item_id' => 101 })])
+                               },
+                               lambda { |request|
+                                 ref = JSON.parse(request.messages.last.content).fetch('claims').first.fetch('ref')
+                                 tool_response([build_call(id: 'done', name: 'submit_reply', arguments: { 'parts' => [{ 'ref' => ref }] })])
+                               }
+                             ])
+    result = described_class.new(provider: provider, tools: tools, budget: budget).call(context: context, message: 'What is the panjabi made of?')
+
+    expect(result).to include(outcome: 'answer', reply_text: include('100% Cotton'))
+    events = result.dig(:trace, :events).select { |event| event[:type] == 'tool_call' }
+    expect(events.map { |event| [event[:tool], event[:status], event[:error]] })
+      .to eq([%w[submit_reply rejected invalid_final_call], ['get_product_details', 'ok', nil]])
+    expect(provider.requests.map { |request| request.tools.map(&:name) }.uniq)
+      .to eq([%w[search_catalogue get_product_details submit_reply report_uncertainty]])
+  end
+
+  it 'rejects a final call sent together with a lookup and still runs the lookup' do
+    combined = [build_call(id: 'look', name: 'search_catalogue', arguments: { 'query' => 'panjabi' }),
+                build_call(id: 'end', name: 'report_uncertainty', arguments: { 'text' => 'Not sure.' })]
+    wording = 'I am not sure about that. Please check with the shop owner.'
+    provider = fake_provider(responses: [
+                               tool_response(combined),
+                               tool_response([build_call(id: 'final', name: 'report_uncertainty', arguments: { 'text' => wording })])
+                             ])
+    result = described_class.new(provider: provider, tools: tools, budget: budget).call(context: context, message: 'Can you gift wrap it?')
+
+    expect(result).to include(reply_text: wording, reason_code: 'evidence_unavailable')
+    events = result.dig(:trace, :events).select { |event| event[:type] == 'tool_call' }
+    expect(events.map { |event| [event[:status], event[:error]] }).to eq([['ok', nil], %w[rejected invalid_final_call]])
   end
 
   it 'stops with safe_fallback when round budget, tool budget, or turn timeout is exhausted' do

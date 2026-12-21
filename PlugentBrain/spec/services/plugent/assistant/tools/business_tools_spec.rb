@@ -322,6 +322,32 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     end
   end
 
+  it 'matches misspelled catalogue words after keyword matches and never across shops, hidden items or numbers' do
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      create_catalog_item('Everyday Shirt 90', 'SHT-90', category: 'Shirts', price_bdt: 650, stock: 3)
+    end
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      search = ->(query) { run_tool('search_catalogue', { 'query' => query }, context_a).dig(:data, :items).pluck(:id) }
+
+      expect(search.call('punjabi')).to contain_exactly(seeded[:panjabi].id, seeded[:out_of_stock].id)
+      expect(search.call('midnight punjabi')).to eq([seeded[:panjabi].id, seeded[:out_of_stock].id])
+      expect(search.call('পান্জাবি')).to eq([seeded[:panjabi].id])
+      expect(search.call('velvat')).to be_empty
+      expect(search.call('901')).to be_empty
+    end
+  end
+
+  it 'matches misspelled knowledge words inside the shop and never returns private entries' do
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      found = run_tool('search_shop_knowledge', { 'query' => 'shoroom' }, context_a)
+      expect(found.dig(:data, :entries).pluck(:id)).to eq([seeded[:showroom].id])
+      expect(run_tool('search_shop_knowledge', { 'query' => 'suplier' }, context_a).dig(:data, :entries)).to be_empty
+    end
+  end
+
   it 'finds late visible exact SKUs and Bangla/Banglish/English items beyond the 200-row scan window' do
     late = seed_bulk_catalogue_items!
     seed_foreign_lookalike!
@@ -462,6 +488,32 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
 
       capped = run_tool('search_shop_knowledge', { 'query' => 'BulkNoiseTerm' }, context_a)
       expect(capped.dig(:data, :ambiguous)).to be(true)
+    end
+  end
+
+  it 'S03-04 reads a complete long source on request with its late exception and the original scope' do
+    body = ('Fictional returns require the original packaging. ' * 18) + 'EXCEPTION: Personalised trays cannot be returned.'
+    note = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'policy', title: 'LongTrayReturns', body: body,
+                                      active: true, private_entry: false)
+    end
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      short = run_tool('search_shop_knowledge', { 'query' => 'LongTrayReturns' }, context)
+      expect(short.dig(:data, :entries).sole[:body_complete]).to be(false)
+      with_modified_env(PLUGENT_FULL_KNOWLEDGE_READS: 'true') do
+        full = run_tool('search_shop_knowledge', { 'query' => 'LongTrayReturns', 'full_body' => true, 'limit' => 1 }, context)
+        expect(full.dig(:data, :entries).sole).to include(id: note.id, body: body, body_complete: true)
+        expect(full.dig(:data, :coverage_complete)).to be(true)
+        foreign = Plugent::AssistantContext.for_owner_preview(account_id: shop_b.id, actor: owner_b)
+        expect(run_tool('search_shop_knowledge', { 'query' => 'LongTrayReturns', 'full_body' => true }, foreign).dig(:data, :entries)).to be_empty
+        arguments = registry.validate('search_shop_knowledge', { 'query' => 'LongTrayReturns', 'full_body' => true }).arguments
+        bounded = registry.execute(name: 'search_shop_knowledge', arguments: arguments, context: context, max_result_bytes: 512)
+        expect(bounded).to include(ok: false, error: 'tool_result_too_large')
+      end
+      with_modified_env(PLUGENT_FULL_KNOWLEDGE_READS: nil) do
+        expect(run_tool('search_shop_knowledge', { 'query' => 'LongTrayReturns', 'full_body' => true }, context)).to include(error: 'full_source_disabled')
+      end
     end
   end
 

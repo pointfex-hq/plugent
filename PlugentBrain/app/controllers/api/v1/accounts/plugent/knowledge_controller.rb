@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::KnowledgeController < Api::V1::Accounts::Plugent::BaseController
+  after_action :queue_search_index, only: %i[create update]
   LINKS = %w[catalogue_item_id topic_id topic_revision variant_id variant_revision].freeze
   OPTIONAL = %w[starts_at expires_at category conditions exceptions].freeze
   FIELDS = (%w[kind title body active private_entry timed_offer aliases] + OPTIONAL + LINKS).freeze

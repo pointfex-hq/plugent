@@ -17,6 +17,11 @@ class Api::V1::Accounts::Plugent::BaseController < Api::BaseController
     ::Plugent::ShopContext.with(account_id: params[:account_id], actor: current_user, write: write, owner: owner, &)
   end
 
+  # Meaning search re-reads the published rows after an Owner change. A no-op when the text encoder is off.
+  def queue_search_index
+    ::Plugent::IndexSearchEmbeddingsJob.enqueue(params[:account_id].to_i) if response.successful?
+  end
+
   def require_dashboard_user
     return if !authenticate_by_access_token? && current_user.is_a?(User)
 

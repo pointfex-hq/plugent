@@ -138,7 +138,8 @@ class Plugent::PublishedShopData
       unavailable_knowledge_count: Plugent::KnowledgeEntry.where(account_id: @account_id, active: true, private_entry: false).count -
         public_knowledge.count,
       gaps: Plugent::KnowledgeGap.open.where(account_id: @account_id).order(:id).limit(PAGE_SIZE).pluck(:topic),
-      delivery_fee_gaps: delivery_fee_gaps
+      delivery_fee_gaps: delivery_fee_gaps,
+      meaning_search: Plugent::SearchIndex.status(@account_id)
     }
   end
 end

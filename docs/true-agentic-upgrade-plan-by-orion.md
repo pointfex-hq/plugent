@@ -1,5 +1,7 @@
 # True Agentic Upgrade Plan by Orion
 
+**Current foundation companion (proposed, revision 2):** [S01–S06 specifications](specs/assistant/README.md) and [shared contracts and gates](specs/assistant/CONTRACTS_AND_GATES.md) fill durable-channel, retrieval/cache and operations details. They reuse B21 wire contracts and preserve B09/B19 runtime safeguards. Their case tables are not executed acceptance evidence. Use the [planning audit](specs/assistant/PLANNING_AUDIT.md) to trace design corrections.
+
 ## Start at B09
 
 **Local baseline `b82d2b9` includes B01–B08.** The checkout adds owner-only access changes. See the [system map](SYSTEM.md) for the implementation and [transition log](TRANSITION.md) for actual verification. Use the [roadmap](ROADMAP.md) to choose an assignment. The detailed steps below retain the design, failure examples, review cases and engineering sequence. Earlier checkboxes record work at the time of writing. Future checks, example commands and proposed files describe intended work. Historical ticket numbers and evaluation labels are for traceability.
