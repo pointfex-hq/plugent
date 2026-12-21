@@ -126,13 +126,16 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
 
   describe 'two turns in the same shop' do
     it 'open with the same system message whatever the buyer language or session' do
-      pending 'A2: the language and session context sit inside the system message'
       english = recording_provider([response(content: { mode: 'unavailable', text: 'I am not sure.' }.to_json)])
       bangla = recording_provider([response(content: { mode: 'unavailable', text: 'আমি নিশ্চিত নই।' }.to_json)])
       run(english, 'Do you sell hats?', language: 'en')
       run(bangla, 'টুপি আছে?', language: 'bn', session_state: { 'language' => 'bn', 'selected_item_id' => 101 })
 
       expect(bangla.requests.first.messages.first).to eq(english.requests.first.messages.first)
+      turn_block = bangla.requests.first.messages[-2]
+      expect(turn_block.role).to eq('system')
+      expect(turn_block.content).to include('detected: bn')
+      expect(bangla.requests.first.messages.first.content).not_to include('detected:')
     end
   end
 end

@@ -82,7 +82,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     )
     @question = messages.last.content
     @session_state = options[:session_state]
-    @history = messages[1...-1]
+    @history = messages[1...-1].reject { |message| message.role == 'system' }
     @language = language
     @tone = options.fetch(:tone, 'friendly')
     @limit = limits.max_output_chars

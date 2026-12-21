@@ -215,6 +215,34 @@ RSpec.describe Plugent::Assistant::ProviderContract do
     end
   end
 
+  describe 'a per-turn system block before the buyer message' do
+    let(:turn_request) do
+      contract.request(messages: [
+                         contract.system_message('Fixed rules. This shop is Kotha.'),
+                         contract.user_message('earlier question'),
+                         contract.system_message('This turn: detected bn.'),
+                         contract.user_message('দাম কত?')
+                       ])
+    end
+
+    it 'keeps it in place for OpenAI-compatible and Groq payloads' do
+      adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
+      groq = Plugent::Assistant::Groq.new(key: 'synthetic-groq-secret-key', model: 'llama-3.3-70b-versatile')
+      [adapter, groq].each do |provider|
+        messages = provider.send(:completion_payload, turn_request)[:messages]
+        expect(messages.pluck(:role)).to eq(%w[system user system user])
+        expect(messages.first[:content]).to eq('Fixed rules. This shop is Kotha.')
+      end
+    end
+
+    it 'merges it into the Gemini system instruction after the fixed rules' do
+      provider = Plugent::Assistant::Gemini.new(key: 'synthetic-gemini-key', model: 'gemini-2.5-flash')
+      body = provider.send(:gemini_completion_payload, turn_request)
+      expect(body.dig(:systemInstruction, :parts, 0, :text)).to eq("Fixed rules. This shop is Kotha.\n\nThis turn: detected bn.")
+      expect(body[:contents].pluck(:role)).to eq(%w[user user])
+    end
+  end
+
   describe 'ProviderConfig' do
     it 'does not promote the fallback when the selected primary is invalid' do
       with_modified_env(PLUGENT_LLM_PROVIDER: 'invalid', PLUGENT_LLM_FALLBACK_PROVIDER: 'groq',

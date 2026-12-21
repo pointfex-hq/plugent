@@ -60,11 +60,16 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
   - Four are pending, each failing on its expectation: same tool list across lookup rounds (A3), same tool list in the correction round (A3), correction keeps the previous round as its prefix (A4), and two turns in one shop open with the same system message whatever the language or session (A2, added here because cross-turn reuse needs it).
   - A detail read without a price question yields only a material claim, so the scripted answers cite the first claim.
   - Run: with `orchestrator_spec.rb`, 38 examples, 0 failures, 4 pending. RuboCop: no offenses.
-- [ ] **A2 Prompt order.** In `agent/prompt_builder.rb`:
+- [x] **A2 Prompt order.** In `agent/prompt_builder.rb`:
   - The shop name is on line 31, the detected language on line 49, session context on lines 51–55, persona on line 57 and shop guidance on line 58.
   - Move the fixed rules and `TerminalPlan::PROMPT` first, then shop name, persona and guidance. Put the language and session context in a per-turn block just before the buyer message.
   - Keep the persona's untrusted-content delimiter.
   - `gemini.rb` merges every system message into `systemInstruction`. For Gemini, put the per-turn block in the user turn as a clearly delimited server block, or leave Gemini unchanged. Check `openai_compatible.rb` and `groq.rb` accept a second system message.
+  - **Result.** Messages are now: shop prompt (`FIXED_RULES` incl. `TerminalPlan::PROMPT`, then "This shop is …", persona with its delimiter, shop guidance), history, a per-turn system message (detected language, session context and its follow-up rule), buyer message. `FIXED_RULES` is identical for every shop, so the opening ~2.5k tokens can be shared even across shops.
+  - `TerminalPlan` drops system messages from the history it passes to `GeneralAnswer`, so the per-turn block is never read as buyer history.
+  - Providers: OpenAI-compatible and Groq send the block in place as a second system message. Gemini is left unchanged and merges it into `systemInstruction` after the fixed rules, so its fixed head still forms a stable prefix. Poolside's published Laguna XS 2.1 [chat template](https://huggingface.co/poolside/Laguna-XS-2.1/raw/main/chat_template.jinja) renders a later system message in place as `<system>…</system>` with no error branch. Whether Torve applies that template unchanged is for A7.
+  - Specs updated on purpose: `agent_runtime_spec.rb` reads session context from the per-turn block (`turn_prompt`), and `test_chat_diagnostic_spec.rb` expects the new wire roles (`system user system user`, `system system user assistant tool`). `provider_contract_spec.rb` gains payload checks for all three adapters. The A1 cross-turn example is no longer pending and also checks the block's position and that the shop prompt has no language.
+  - Run: `spec/services/plugent/assistant`, `spec/jobs/plugent` and `spec/requests/api/v1/accounts/plugent`, 486 examples, 0 failures, 3 pending (A3, A4). Option B scorecard 29 runs, 0 failures. RuboCop: no new offenses. `terminal_plan.rb` and two existing specs keep their earlier offenses.
 - [ ] **A3 Stable tool list.**
   - Today `orchestrator.rb:259–261` adds `submit_reply` only after facts exist and sends only `report_uncertainty` in the repair round.
   - Option 1: always send the full list. The server already rejects an early `submit_reply` (as `unknown_tool`) and any repair-round lookup (as `unexpected_retry_tool`). The risk is a wasted round or a lost repair.
