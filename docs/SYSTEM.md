@@ -1,5 +1,13 @@
 # Plugent system map
 
+[The master implementation prompt](MASTER_IMPLEMENTATION_PROMPT.md) sequences the proposed S01–S07 transformation with current runtime as control. Execution status is created when code implementation starts; this document addition changes no running service.
+
+[S07 token efficiency](specs/assistant/S07_TOKEN_EFFICIENCY.md) records source-based opportunities in prompt ordering, repeated tool schemas/results and context selection. These are proposed experiments; the current runtime has not been optimized by the specification.
+
+**Current versus target:** This map describes the implementation at the `6b61d8e` planning baseline: an Owner Test Chat preview with bounded Redis accepted memory, approved catalogue/knowledge reads, provider and quote tools, and automatic evidence checks. Its uncertainty referral can end a preview without a real buyer-channel handoff. The [channel-neutral assistant foundation](CHANNEL_NEUTRAL_ASSISTANT_FOUNDATION.md) proposes durable per-buyer context, validated rewriting, hybrid retrieval and two distinct caches behind a shared turn contract. In that target, supported AI answers and recommendations are sent automatically; human handoff is selective. Messenger, WhatsApp and website delivery have not been activated by the plan.
+
+The [spec-driven architecture](SPEC_DRIVEN_ASSISTANT_ARCHITECTURE.md) records current answer bottlenecks as hypotheses, selects data/retrieval techniques and defines the implementation contract. [S01–S06](specs/assistant/README.md) and their [shared contract supplement](specs/assistant/CONTRACTS_AND_GATES.md) are proposed. Revision 2 specifies separate pending shopping deltas and confirmed transport receipts, scoped retrieval coverage, index/cache lifecycle and operational gates. These are not descriptions of current runtime behavior.
+
 Offline selection compares buyer words with published field labels, including limited English suffix variations. A broad routing hint alone cannot select stock or price.
 
 The correction step accepts the same terminal tools as the original reply, without allowing more business lookups. It runs even after nonempty searches with no claim references. Rejection logs contain fixed stage categories and evidence availability. Custom clarification topics use the generic detail category.

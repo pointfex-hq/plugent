@@ -1,10 +1,18 @@
 # Working on Plugent
 
+Use [the master implementation prompt](docs/MASTER_IMPLEMENTATION_PROMPT.md) when assigned the complete S01–S07 transformation. Record real execution in `docs/specs/assistant/IMPLEMENTATION_STATUS.md` when implementation begins; the master prompt does not override repository authorization or source-backed safeguards.
+
+For token optimization follow [S07](docs/specs/assistant/S07_TOKEN_EFFICIENCY.md). Count all input/output/reasoning and auxiliary attempts, preserve evidence/conditions and multilingual usefulness, and distinguish logical token reduction from provider cache discounts. Never use truncation or needless abstention to satisfy a token target.
+
 Check ambiguous follow-ups against published attributes before accepting a recovered price or stock answer. Keep item-level colour on a quote only when its published variants have no colour option. Treat competing delivery areas as unresolved.
 
 Keep quote recovery tied to current calculator references and explicit buyer quantities. Test rejected uncertainty and provider timeouts offline with scripted responses. Owner referrals must never invent contact details or update cart memory.
 
 For engine changes consult the matching step in docs/true-agentic-upgrade-plan-by-orion.md. Part 1 includes opt-in Docker provider settings and accepted cart memory. Keep the local stack offline during development. Live verification requires separate authorization. Preserve the B09 publication and stale-turn checks. Never grant web or worker processes permission to publish snapshots.
+
+For future channel-neutral foundation work, use [the proposed foundation plan](docs/CHANNEL_NEUTRAL_ASSISTANT_FOUNDATION.md) and verify its `6b61d8e` source baseline against current code and tests. The target is automatic AI answers for supported product questions, quotes and recommendations, including useful partial answers. Ask buyers to resolve buyer choices; refer to an Owner only for unresolved shop facts, explicit human requests or human-only actions. An irrelevant request or temporary provider failure is not by itself an Owner task. Keep B09 publication approval separate from per-reply automatic evidence checks. The plan does not authorize channel activation or live testing.
+
+For spec-driven assistant work, follow [the architecture](docs/SPEC_DRIVEN_ASSISTANT_ARCHITECTURE.md) and the versioned [spec index](docs/specs/assistant/README.md). Start with the named spec's source map and fictional acceptance cases; diagnose the first actual blocker before changing a guardrail. Preserve hard tenant, publication, quote and accepted-turn checks while comparing answer quality. Use [shared contracts and gates](docs/specs/assistant/CONTRACTS_AND_GATES.md) for the existing B21 wire mapping, pending-versus-sent context, operational defaults and evaluation denominators. Narrative case tables are not executable tests; materialize case-to-requirement/test mappings before implementation readiness. Keep spec status, implementation, local proof and customer readiness distinct.
 
 Read the relevant row of [the roadmap](docs/ROADMAP.md) and [system map](docs/SYSTEM.md). Start in the code and tests for that task. The [README](README.md) has startup commands. Consult the [transition log](docs/TRANSITION.md) only for migration work. Historical phases and review branches are not prerequisites.
 
