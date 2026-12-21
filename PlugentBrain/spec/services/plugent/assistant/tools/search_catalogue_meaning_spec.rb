@@ -89,7 +89,11 @@ RSpec.describe Plugent::Assistant::Tools::SearchCatalogue, type: :model do
   end
 
   it 'keeps an exact SKU match first even when other items match both ways' do
-    expect(ids(search('COAT-1'))).to eq(items.values_at(:voucher, :rain, :wool, :jacket).map(&:id))
+    result = search('COAT-1')
+
+    expect(ids(result)).to eq(items.values_at(:voucher, :rain, :wool, :jacket).map(&:id))
+    expect(result[:internal_meta]).to eq(matches: { exact: 1, keyword: 2, spelling: 0, meaning: 1 })
+    expect(search('', limit: 2)).not_to have_key(:internal_meta)
   end
 
   it 'ignores a vector after a published field is withdrawn without a new revision' do

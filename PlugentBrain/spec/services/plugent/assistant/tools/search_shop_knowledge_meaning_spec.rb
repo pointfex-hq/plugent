@@ -85,6 +85,7 @@ RSpec.describe Plugent::Assistant::Tools::SearchShopKnowledge, type: :model do
     result = search('can I send it back?')
 
     expect(ids(result)).to eq([entries[:policy].id])
+    expect(result[:internal_meta]).to eq(matches: { exact: 0, keyword: 0, spelling: 0, meaning: 1 })
     expect(result[:sources]).to eq([{ id: entries[:policy].id, kind: 'faq', label: 'Return policy', revision: 1, fields_used: %w[title body] }])
     item_scoped = search('can I send it back?', item_id: Plugent::CatalogueItem.find_by(sku: 'MS-1').id)
     expect(ids(item_scoped)).to contain_exactly(entries[:policy].id, entries[:sandal_returns].id)

@@ -32,7 +32,9 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
 
       result = load_candidates(account.id, item: item, query: query, variant_id: variant_id, vector: vector)
       ranked = rank_entries(result, query, item)
-      build_response(ranked.first(limit), item, variant, coverage_complete: !result.scan_capped && ranked.size <= limit)
+      selected = ranked.first(limit)
+      build_response(selected, item, variant, coverage_complete: !result.scan_capped && ranked.size <= limit)
+        .merge(internal_meta: { matches: match_counts(selected, result, query, item) })
     end
   end
 
@@ -65,6 +67,21 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
       [score, entry] if score.positive?
     end
     scored.sort_by { |score, entry| [-score, entry.id] }.map(&:last)
+  end
+
+  def match_counts(entries, result, query, item)
+    normalized_query = Matching.normalize(query)
+    query_tokens = Matching.tokens(query)
+    kinds = entries.map do |entry|
+      if score_entry(entry, normalized_query, query_tokens, item).positive?
+        :keyword
+      elsif result.similarity.key?(entry.id)
+        :spelling
+      else
+        :meaning
+      end
+    end
+    Plugent::Assistant::Tools::SearchText.match_counts(kinds)
   end
 
   def applicable?(entry, item)

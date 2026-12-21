@@ -17,6 +17,29 @@ class Plugent::SearchIndex
   MODEL = Plugent::Assistant::TextEncoder::VERSION
   STORED_COLUMNS = %i[id record_kind record_id record_revision model_version content_digest].freeze
 
+  # SQL condition: the embeddings row (aliased "embeddings") belongs to this live row's id, revision and model.
+  def self.vector_condition(connection, table, kind)
+    <<~SQL.squish
+      embeddings.account_id = #{table}.account_id AND embeddings.record_kind = #{connection.quote(kind)}
+        AND embeddings.record_id = #{table}.id AND embeddings.record_revision = #{table}.revision
+        AND embeddings.model_version = #{connection.quote(MODEL)}
+    SQL
+  end
+
+  # Owner summary: whether meaning search is on and how many searchable published records still lack a
+  # vector for their current revision. Call inside Plugent::Facts.published in a context that may read the shop.
+  def self.status(account_id)
+    return { enabled: false } unless Plugent::Assistant::TextEncoder.configured?
+
+    scopes = { 'knowledge_entry' => Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(account_id),
+               'catalogue_item' => Plugent::Facts.source::CatalogueItem.visible_to_assistant(account_id) }
+    waiting = scopes.sum do |kind, scope|
+      condition = vector_condition(scope.connection, scope.klass.quoted_table_name, kind)
+      scope.where("NOT EXISTS (SELECT 1 FROM plugent.search_embeddings embeddings WHERE #{condition})").count
+    end
+    { enabled: true, waiting_count: waiting }
+  end
+
   def initialize(account_id, encoder: Plugent::Assistant::TextEncoder.new)
     @account_id = account_id
     @context = Context.new(account_id)

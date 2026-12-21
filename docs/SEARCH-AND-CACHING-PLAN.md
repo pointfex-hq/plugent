@@ -101,7 +101,7 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
   - The ledger still charges full price. A6 will use the cached count.
   - Specs: OpenAI-compatible and Gemini parsing (present, absent, malformed, inconsistent), the diagnostics allowlist with markers, turn accumulation in `orchestrator_prefix_spec.rb`, and a TestChat test covering both languages and the new tool names. The Groq usage expectation in `provider_contract_spec.rb` now includes `cached_input_tokens: nil`.
   - Run: Rails (`spec/services/plugent/assistant`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent`), 493 examples, 0 failures, 1 pending (existing live-provider example). Option B scorecard 29 runs, 487 assertions, 0 failures. Frontend Plugent folder 95 tests passed (`TestChat.spec.js` 23). ESLint shows the 9 earlier findings and nothing new. RuboCop on the changed Ruby files: 3 offenses, all already in `OpenaiCompatible#completion_text`, none new. The first A5 commit had 3 new offenses and its notes wrongly said none. The follow-up commit fixed them.
-  - **Pending:** the 375px browser check in English and Bangla. The local stack needs a production image build and the disk had 8 GB free, so this check is batched with B7, which changes the same trace.
+  - **375px check:** done with B7. The token lines wrap inside the trace in English and Bangla (see B7).
 - [ ] **A6 Ledger and pricing (separate DB PR).**
   - Add cached input tokens to `plugent.llm_attempt_ledgers`.
   - Add a cached input rate to the profile: `live.json`, its validation in `scripts/local.cjs`, `ops/local/live.yaml` and `llm_profile.rb`.
@@ -245,11 +245,38 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
     - Encoder off: `spec/db`, `spec/services/plugent`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent` and `spec/configs`: 584 examples, 0 failures, 1 pending. Scorecard: 29 runs, 487 assertions, 0 failures.
     - Encoder on: the evaluation, meaning and index specs pass. Other specs fail in this mode only because WebMock refuses the encoder host, and `WebMock::NetConnectNotAllowedError` is an `Exception` the client does not rescue. So meaning mode is run only on the evaluation and meaning specs.
     - New files RuboCop clean. Changed files have no new offenses against HEAD.
-- [ ] **B7 Owner view.**
+- [x] **B7 Owner view.**
   - Record how each search matched (exact, keyword, spelling or meaning) as counts in the trace, without text. Show this in the Test Chat trace.
   - Show the number of entries waiting for indexing in "What can Plugent answer?" via the `PublishedShopData` owner summary.
   - Do both in English and Bangla (`plugentTestChat.json`, `plugentAnswerPreview.json`, `bn.json`). Check at 375px.
   - Specs: `TestChat.spec.js`, `AnswerPreview.spec.js`, `answer_preview_spec.rb`.
+  - **Result, trace:**
+    - `search_catalogue` and `search_shop_knowledge` return `internal_meta: { matches: { exact:, keyword:, spelling:, meaning: } }` for the rows they return. Each row counts once, by its strongest way: exact SKU, then keyword, then spelling, then meaning only. A browse with no query has no counts.
+    - `Orchestrator#execute_validated` reads the counts before the provider projection, which already strips `internal_meta`, so the model never sees them.
+    - `TurnTrace#record_tool_result(matches:)` stores integers 0–1000 only. `PreviewDiagnostics` lets them through on `tool_call` events as numbers.
+    - Test Chat shows a "Found by: 1 exact SKU · 2 keyword · 1 meaning" line (Bangla "যেভাবে পাওয়া গেছে: …") under each search, and "no results" when a search returned nothing.
+  - **Result, owner summary:**
+    - `PublishedShopData#owner_summary` adds `meaning_search`: `{ enabled: false }` when the encoder is off, otherwise `{ enabled: true, waiting_count: n }`.
+    - `n` counts searchable published records (the same scopes the indexer and search use) with no vector for their current revision and model. It is read in the owner's own context through the B3 `owner_access` policy.
+    - It is not part of the review digest (published, draft and details only), so a count that changes during indexing cannot make a review stale.
+    - "What can Plugent answer?" shows one status line under "Needs attention": off, waiting (with the count, and that keyword search already finds those records), or up to date. It does not affect the "no gaps" message.
+  - **Decision, digest-only withdrawals:** the waiting count compares revision and model, not the content digest, so it stays one SQL count per kind. A trigger withdrawal that changes text without a new revision is handled by search (the digest check drops the vector) and by the next index run, but does not appear in the count.
+  - English and Bangla strings: `plugentTestChat.json` (traceMatches, matchExact/Keyword/Spelling/Meaning/None), `plugentAnswerPreview.json` (meaningSearchOff/Waiting/Ready) and `bn.json`. The diffs only add keys.
+  - **375px check:**
+    - Both components were mounted in vitest with fixture data, in English and Bangla, through a temporary harness spec that was deleted afterwards and not committed. The rendered HTML was combined with Tailwind CSS compiled from the dashboard config and `_next-colors.scss`, then screenshotted by local headless Chrome at 375px with a throwaway profile and background networking off.
+    - The Test Chat trace (token lines from A5, and the match lines) and the "Needs attention" status wrap inside their cards, with no horizontal overflow in either language. Bangla renders with Noto Sans Bengali.
+    - This is a component render with fixture data, not a signed-in check on the full local stack. The full-stack check needs Platform Admin and Owner accounts set up by you (README).
+  - Specs:
+    - `preview_diagnostics_spec.rb` (+1): counts kept on tool calls only, as numbers; markers dropped.
+    - `orchestrator_spec.rb`: counts reach the trace, invalid values are dropped, and the tool message sent to the provider is exactly the payload without `internal_meta`.
+    - Both meaning specs assert the counts: knowledge 1 meaning; catalogue 1 exact, 2 keyword, 1 meaning; none for a browse.
+    - `answer_preview_spec.rb` (+1), as the restricted runtime role: off; 2 waiting after publishing; 0 after indexing; the other shop's own count (1) is unaffected.
+    - `TestChat.spec.js`: match lines in English and Bangla, and none for non-search tools.
+    - `AnswerPreview.spec.js` (+4): off, waiting and up to date in both languages, and no line when the summary has none.
+  - Run:
+    - Rails `spec/db`, `spec/services/plugent`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent` and `spec/configs`: 586 examples, 0 failures, 1 pending. Scorecard: 29 runs, 487 assertions, 0 failures.
+    - Vitest Plugent folder: 7 files, 64 tests passed.
+    - ESLint and RuboCop: no new findings on changed files against HEAD, and new files are clean.
 
 ## Finish
 

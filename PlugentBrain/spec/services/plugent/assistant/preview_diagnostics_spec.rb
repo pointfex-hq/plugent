@@ -51,4 +51,18 @@ RSpec.describe Plugent::Assistant::PreviewDiagnostics do
     expect(described_class.trace(usage: { input_tokens: 10, cached_input_tokens: 'many' })[:usage]).to eq(input_tokens: 10)
     expect(trace.to_json).not_to include(marker)
   end
+
+  it 'keeps search match counts on tool calls only, as numbers', :aggregate_failures do
+    marker = 'MARKER-MATCH-3C9'
+    events = [
+      { type: 'tool_call', tool: 'search_catalogue', status: 'ok', matches: { exact: 1, keyword: 2, spelling: 0, meaning: 1 } },
+      { type: 'tool_call', tool: 'search_shop_knowledge', status: 'ok', matches: { keyword: 'two', meaning: 3, text: marker } },
+      { type: 'tool_call', tool: 'get_product_details', status: 'ok', matches: marker },
+      { type: 'model_round', round: 1, matches: { meaning: 4 } }
+    ]
+    trace = described_class.trace(events: events)
+
+    expect(trace[:events].pluck(:matches)).to eq([{ exact: 1, keyword: 2, spelling: 0, meaning: 1 }, { meaning: 3 }, nil, nil])
+    expect(trace.to_json).not_to include(marker)
+  end
 end

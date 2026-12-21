@@ -50,8 +50,17 @@ module Plugent::Assistant::PreviewDiagnostics
     {
       type: entry[:type], round: number(entry[:round]), duration_ms: number(entry[:duration_ms]),
       tool: TOOLS.include?(entry[:tool]) ? entry[:tool] : nil,
-      status: %w[ok error rejected].include?(entry[:status]) ? entry[:status] : nil
+      status: %w[ok error rejected].include?(entry[:status]) ? entry[:status] : nil,
+      matches: matches(entry)
     }.merge(diagnostic_fields(entry)).compact
+  end
+
+  # Search match counts by kind (exact, keyword, spelling, meaning). Numbers only.
+  def matches(entry)
+    return unless entry[:type] == 'tool_call' && entry[:matches].is_a?(Hash)
+
+    counts = Plugent::Assistant::Tools::SearchText::MATCH_KINDS.index_with { |kind| number(entry[:matches][kind]) }.compact
+    counts.presence
   end
 
   def diagnostic_fields(entry)

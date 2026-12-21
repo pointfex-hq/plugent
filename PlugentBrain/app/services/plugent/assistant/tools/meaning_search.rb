@@ -46,11 +46,7 @@ module Plugent::Assistant::Tools::MeaningSearch
   end
 
   def join_sql(connection, table, kind)
-    <<~SQL.squish
-      JOIN plugent.search_embeddings embeddings ON embeddings.account_id = #{table}.account_id
-        AND embeddings.record_kind = #{connection.quote(kind)} AND embeddings.record_id = #{table}.id
-        AND embeddings.record_revision = #{table}.revision AND embeddings.model_version = #{connection.quote(Encoder::VERSION)}
-    SQL
+    "JOIN plugent.search_embeddings embeddings ON #{Plugent::SearchIndex.vector_condition(connection, table, kind)}"
   end
 
   def literal(vector)

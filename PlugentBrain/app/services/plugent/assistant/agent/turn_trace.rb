@@ -79,13 +79,16 @@ class Plugent::Assistant::Agent::TurnTrace
     }.compact
   end
 
-  def record_tool_result(tool:, arguments:, result:, started:)
-    @events << {
+  def record_tool_result(tool:, arguments:, result:, started:, matches: nil)
+    event = {
       type: 'tool_call', round: @rounds, tool: tool,
       argument_keys: arguments.is_a?(Hash) ? arguments.keys.map(&:to_s).sort : [],
       status: result[:ok] == false ? 'error' : 'ok', error: result[:error],
       result_summary: summarize_result(result), duration_ms: elapsed_ms(started)
     }
+    counts = match_counts(matches)
+    event[:matches] = counts if counts
+    @events << event
   end
 
   def record_tool_rejection(tool:, error_code:, message:, started:)
@@ -148,6 +151,16 @@ class Plugent::Assistant::Agent::TurnTrace
     # Stays nil until a provider reports cached tokens, so "not reported" differs from zero.
     cached = usage[:cached_input_tokens]
     @usage[:cached_input_tokens] = @usage[:cached_input_tokens].to_i + cached if cached.is_a?(Integer)
+  end
+
+  # Counts only: how many returned rows each search method found. No text, ids or scores.
+  def match_counts(matches)
+    return unless matches.is_a?(Hash)
+
+    Plugent::Assistant::Tools::SearchText::MATCH_KINDS.index_with do |kind|
+      value = matches[kind]
+      value if value.is_a?(Integer) && value.between?(0, 1_000)
+    end.compact
   end
 
   def summarize_result(result)

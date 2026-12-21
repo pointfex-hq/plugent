@@ -321,8 +321,8 @@ class Plugent::Assistant::Agent::Orchestrator
     end
 
     trace.record_seen(call_key)
-    result = execute_validated(tool_call.name, validation.arguments, context, evidence, trace.remaining_seconds)
-    trace.record_tool_result(tool: tool_call.name, arguments: validation.arguments, result: result, started: started)
+    result, matches = execute_validated(tool_call.name, validation.arguments, context, evidence, trace.remaining_seconds)
+    trace.record_tool_result(tool: tool_call.name, arguments: validation.arguments, result: result, started: started, matches: matches)
     result
   end
 
@@ -332,11 +332,12 @@ class Plugent::Assistant::Agent::Orchestrator
     ['invalid_final_call', FINAL_CALL_HINT] if FINAL_TOOLS.include?(tool_call.name)
   end
 
+  # Returns the provider projection and the search match counts, which only the Owner trace sees.
   def execute_validated(name, arguments, context, evidence, time_budget)
     result = @tools.execute(name: name, arguments: arguments, context: context,
                             max_result_bytes: @limits.max_tool_result_bytes, time_budget: time_budget)
     payload = evidence.attach(name, result, account_id: context.account_id, byte_limit: @limits.max_tool_result_bytes)
-    Plugent::Assistant::Agent::ToolProjection.for_provider(name, payload)
+    [Plugent::Assistant::Agent::ToolProjection.for_provider(name, payload), result.dig(:internal_meta, :matches)]
   end
 
   def reject_call(tool_call, error_code, message, started, trace)

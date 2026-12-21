@@ -257,6 +257,27 @@ function cachedLabel(value) {
   return count === null ? t('PLUGENT_TEST_CHAT.cacheNotReported') : count;
 }
 
+const MATCH_LABELS = {
+  exact: count => t('PLUGENT_TEST_CHAT.matchExact', { count }),
+  keyword: count => t('PLUGENT_TEST_CHAT.matchKeyword', { count }),
+  spelling: count => t('PLUGENT_TEST_CHAT.matchSpelling', { count }),
+  meaning: count => t('PLUGENT_TEST_CHAT.matchMeaning', { count }),
+};
+
+// How a search found its results, as counts only. Absent for tools that are not searches.
+function matchSummary(event) {
+  const matches = event?.matches;
+  if (!matches || typeof matches !== 'object') return '';
+  const parts = Object.entries(MATCH_LABELS)
+    .map(([kind, label]) => [label, tokenCount(matches[kind])])
+    .filter(([, count]) => count)
+    .map(([label, count]) => label(count));
+  const list = parts.length
+    ? parts.join(' · ')
+    : t('PLUGENT_TEST_CHAT.matchNone');
+  return t('PLUGENT_TEST_CHAT.traceMatches', { list });
+}
+
 function formatTraceEvent(event) {
   const tools = [
     'list_catalogue_overview',
@@ -652,6 +673,13 @@ function send() {
                   class="break-words rounded bg-n-alpha-1 px-2.5 py-1.5 font-mono text-[11px]"
                 >
                   {{ formatTraceEvent(event) }}
+                  <span
+                    v-if="matchSummary(event)"
+                    class="block"
+                    data-testid="trace-matches"
+                  >
+                    {{ matchSummary(event) }}
+                  </span>
                 </li>
               </ul>
             </details>

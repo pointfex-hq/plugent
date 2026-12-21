@@ -38,7 +38,8 @@ class Plugent::Assistant::Tools::SearchCatalogue
       variants_by_item = load_variants(account.id, result.items)
       ranked = rank_items(result, variants_by_item, query)
       selected = ranked.first(limit)
-      build_response(selected, variants_by_item, total: ranked.size, scan_capped: result.scan_capped)
+      response = build_response(selected, variants_by_item, total: ranked.size, scan_capped: result.scan_capped)
+      query.blank? ? response : response.merge(internal_meta: { matches: match_counts(selected, result, variants_by_item, query) })
     end
   end
 
@@ -106,6 +107,23 @@ class Plugent::Assistant::Tools::SearchCatalogue
       [score, item] if score.positive?
     end
     scored.sort_by { |score, item| [-score, item.id] }.map(&:last)
+  end
+
+  def match_counts(items, result, variants_by_item, query)
+    normalized_query = Matching.normalize(query)
+    query_tokens = Matching.tokens(query)
+    kinds = items.map do |item|
+      if exact_sku_match?(item, normalized_query)
+        :exact
+      elsif score_item(item, variants_by_item.fetch(item.id, []), normalized_query, query_tokens).positive?
+        :keyword
+      elsif result.similarity.key?(item.id)
+        :spelling
+      else
+        :meaning
+      end
+    end
+    Plugent::Assistant::Tools::SearchText.match_counts(kinds)
   end
 
   def score_item(item, variants, normalized_query, query_tokens)

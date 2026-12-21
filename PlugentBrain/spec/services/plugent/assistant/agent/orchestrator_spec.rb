@@ -242,13 +242,13 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(runner.call(context: context, message: 'How much is the panjabi?')[:reply_text]).to include('Here you go.', '1850.00')
   end
 
-  it 'gives a timed search tool the time left in the turn when the call starts' do
+  it 'gives a timed search tool the time left in the turn and keeps match counts in the trace only' do
     budgets = []
     registry = Plugent::Assistant::Agent::ToolRegistry.new
     registry.register(name: 'search_shop_knowledge', description: 'Search policies', timed: true,
                       parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }) do |time_budget:, **|
       budgets << time_budget
-      { ok: true, data: { entries: [] }, sources: [] }
+      { ok: true, data: { entries: [] }, sources: [], internal_meta: { matches: { keyword: 0, meaning: 2, spelling: 'x' } } }
     end
     provider = fake_provider(responses: [
                                lambda { |_request|
@@ -263,6 +263,9 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
 
     expect(result[:trace]).to include(tool_calls: 1)
     expect(budgets).to eq([45.0])
+    expect(result.dig(:trace, :events).find { |event| event[:type] == 'tool_call' }[:matches]).to eq(keyword: 0, meaning: 2)
+    tool_message = provider.requests.last.messages.find { |message| message.role == 'tool' }
+    expect(JSON.parse(tool_message.content)).to eq('ok' => true, 'data' => { 'entries' => [] }, 'sources' => [])
   end
 
   it 'executes multi-step tool calls, feeds results back to the model, and returns a grounded answer with observable trace' do

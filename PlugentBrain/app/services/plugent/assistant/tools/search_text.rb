@@ -1,6 +1,13 @@
 # frozen_string_literal: true
 
 module Plugent::Assistant::Tools::SearchText
+  # How a returned row was found, strongest first. Counts go to the Owner trace only, never to the model.
+  MATCH_KINDS = %i[exact keyword spelling meaning].freeze
+
+  def self.match_counts(kinds)
+    MATCH_KINDS.index_with { |kind| kinds.count(kind) }
+  end
+
   # Normalize stored text before filtering so mixed digit scripts survive the candidate cap.
   def self.normalized(expression)
     matching = Plugent::Assistant::Tools::TextMatching

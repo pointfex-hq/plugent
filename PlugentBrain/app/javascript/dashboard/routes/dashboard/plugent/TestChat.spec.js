@@ -208,6 +208,20 @@ it('shows prompt and cached tokens per round and names every business tool', asy
               duration_ms: 12,
             },
             {
+              type: 'tool_call',
+              tool: 'search_catalogue',
+              status: 'ok',
+              duration_ms: 20,
+              matches: { exact: 1, keyword: 2, spelling: 0, meaning: 1 },
+            },
+            {
+              type: 'tool_call',
+              tool: 'search_shop_knowledge',
+              status: 'ok',
+              duration_ms: 15,
+              matches: { exact: 0, keyword: 0, spelling: 0, meaning: 0 },
+            },
+            {
               type: 'model_round',
               round: 2,
               input_tokens: 3400,
@@ -236,9 +250,19 @@ it('shows prompt and cached tokens per round and names every business tool', asy
   ]);
   expect(trace.text()).toContain('list_catalogue_overview (ok)');
   expect(trace.text()).toContain('calculate_quote (ok)');
+  const matches = () =>
+    trace.findAll('[data-testid="trace-matches"]').map(item => item.text());
+  expect(matches()).toEqual([
+    'Found by: 1 exact SKU · 2 keyword · 1 meaning',
+    'Found by: no results',
+  ]);
 
   view.vm.locale = 'bn';
   await flushPromises();
+  expect(matches()).toEqual([
+    'যেভাবে পাওয়া গেছে: 1টি হুবহু SKU · 2টি শব্দ মিলে · 1টি অর্থ মিলে',
+    'যেভাবে পাওয়া গেছে: কিছু পাওয়া যায়নি',
+  ]);
   expect(trace.get('[data-testid="trace-tokens"]').text()).toContain(
     'ক্যাশ থেকে পুনর্ব্যবহৃত 2816'
   );
