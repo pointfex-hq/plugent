@@ -36,7 +36,7 @@ class Plugent::Assistant::Tools::SearchCatalogue
     context.with_read_access do |account|
       result = load_candidates(account.id, kind: kind, category: category, query: query, filters: arguments)
       variants_by_item = load_variants(account.id, result.items)
-      ranked = rank_items(result.items, variants_by_item, query)
+      ranked = rank_items(result.items, variants_by_item, query, result.similarity)
       selected = ranked.first(limit)
       build_response(selected, variants_by_item, total: ranked.size, scan_capped: result.scan_capped)
     end
@@ -82,13 +82,15 @@ class Plugent::Assistant::Tools::SearchCatalogue
                              .group_by(&:catalogue_item_id)
   end
 
-  def rank_items(items, variants_by_item, query)
+  # Spelling-only candidates score their similarity (below 1), so they follow every keyword match.
+  def rank_items(items, variants_by_item, query, similarity)
     return items if query.blank?
 
     normalized_query = Matching.normalize(query)
     query_tokens = Matching.tokens(query)
     scored = items.filter_map do |item|
       score = score_item(item, variants_by_item.fetch(item.id, []), normalized_query, query_tokens)
+      score = similarity.fetch(item.id, 0) if score.zero?
       [score, item] if score.positive?
     end
     scored.sort_by { |score, item| [-score, item.id] }.map(&:last)

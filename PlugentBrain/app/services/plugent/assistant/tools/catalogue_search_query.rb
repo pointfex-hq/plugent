@@ -3,7 +3,12 @@
 class Plugent::Assistant::Tools::CatalogueSearchQuery
   SearchText = Plugent::Assistant::Tools::SearchText
   Matching = Plugent::Assistant::Tools::TextMatching
-  Result = Data.define(:items, :scan_capped)
+  # similarity maps the id of each candidate found only by spelling match to its pg_trgm score.
+  Result = Data.define(:items, :scan_capped, :similarity) do
+    def initialize(items:, scan_capped:, similarity: {})
+      super
+    end
+  end
   MAX_QUERY_TERMS = 12
   PUBLIC_JSON_TYPES = %w[string number].freeze
 
@@ -22,7 +27,10 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
     raw_terms = extract_terms(query)
     terms = raw_terms.first(MAX_QUERY_TERMS)
     collected, lexical_capped = append_lexical_candidates(collected, terms)
-    Result.new(items: collected, scan_capped: lexical_capped || raw_terms.size > MAX_QUERY_TERMS)
+    return Result.new(items: collected, scan_capped: true) if lexical_capped
+
+    collected, similar_capped, similarity = append_similar_candidates(collected, terms)
+    Result.new(items: collected, scan_capped: similar_capped || raw_terms.size > MAX_QUERY_TERMS, similarity: similarity)
   end
 
   def exact_sku_scope(query)
@@ -81,6 +89,23 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
 
     rows = scope.order(:account_id, :id).limit(remaining + 1).to_a
     [collected + rows.first(remaining), rows.size > remaining]
+  end
+
+  def append_similar_candidates(collected, terms)
+    fuzzy_terms = SearchText.similarity_terms(@base_scope, terms, collected) { |term| match_term(term) }
+    return [collected, false, {}] if fuzzy_terms.empty?
+
+    similarity = SearchText.similarity(fuzzy_terms, similarity_text)
+    SearchText.similar_candidates(@base_scope, @items_table, similarity, collected: collected, max_scan: @max_scan)
+  end
+
+  # Name, category and owner aliases only. Descriptions are long and would add near misses.
+  def similarity_text
+    column = @items_table[:custom_fields]
+    text = Arel::Nodes::InfixOperation.new('->>', column, Arel::Nodes.build_quoted('assistant_aliases'))
+    aliases = Arel::Nodes::Case.new.when(jsonb_type_check(column, 'assistant_aliases', %w[string])).then(text)
+    parts = [Arel::Nodes.build_quoted(' '), @items_table[:name], @items_table[:category], aliases]
+    SearchText.normalized(Arel::Nodes::NamedFunction.new('concat_ws', parts))
   end
 
   def match_all_terms(terms)

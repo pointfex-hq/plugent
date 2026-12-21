@@ -10,12 +10,14 @@
 k: 5
 
 baseline:
-  recorded_at: 6b61d8e keyword search only
+  # Keyword only at 6b61d8e: catalogue 0.547, knowledge 0.393.
+  # B1 spelling match added c07 punjabi, c11 jaket, c26 sandel and k13 bikash number.
+  recorded_at: B1 keyword and spelling match
   recall:
-    catalogue: 0.547
-    knowledge: 0.393
-  hits: [c01, c02, c03, c04, c06, c09, c12, c14, c17, c18, c19, c21, c22, c23, c27, c29, c30,
-         k01, k02, k06, k07, k10, k11, k15, k19, k21, k23, k27]
+    catalogue: 0.641
+    knowledge: 0.429
+  hits: [c01, c02, c03, c04, c06, c07, c09, c11, c12, c14, c17, c18, c19, c21, c22, c23, c26, c27, c29, c30,
+         k01, k02, k06, k07, k10, k11, k13, k15, k19, k21, k23, k27]
   # "quilt" matches "Quilted Winter Jacket" as a substring.
   wrong_hits: [n03]
 

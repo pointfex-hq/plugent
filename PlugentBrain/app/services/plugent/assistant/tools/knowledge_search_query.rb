@@ -3,7 +3,12 @@
 class Plugent::Assistant::Tools::KnowledgeSearchQuery
   SearchText = Plugent::Assistant::Tools::SearchText
   Matching = Plugent::Assistant::Tools::TextMatching
-  Result = Data.define(:entries, :scan_capped)
+  # similarity maps the id of each candidate found only by spelling match to its pg_trgm score.
+  Result = Data.define(:entries, :scan_capped, :similarity) do
+    def initialize(entries:, scan_capped:, similarity: {})
+      super
+    end
+  end
   MAX_QUERY_TERMS = 12
 
   def initialize(account_id:, item:, max_scan:, variant_id: nil)
@@ -18,7 +23,10 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
     raw_terms = extract_terms(query)
     terms = raw_terms.first(MAX_QUERY_TERMS)
     collected, lexical_capped = append_lexical_candidates(terms)
-    Result.new(entries: collected, scan_capped: lexical_capped || raw_terms.size > MAX_QUERY_TERMS)
+    return Result.new(entries: collected, scan_capped: true) if lexical_capped
+
+    collected, similar_capped, similarity = append_similar_candidates(collected, terms)
+    Result.new(entries: collected, scan_capped: similar_capped || raw_terms.size > MAX_QUERY_TERMS, similarity: similarity)
   end
 
   def scoped_relation(query)
@@ -91,6 +99,20 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
 
     rows = scope.order(:account_id, :id).limit(remaining + 1).to_a
     [collected + rows.first(remaining), rows.size > remaining]
+  end
+
+  def append_similar_candidates(collected, terms)
+    fuzzy_terms = SearchText.similarity_terms(applicable_scope, terms, collected) { |term| match_term(term) }
+    return [collected, false, {}] if fuzzy_terms.empty?
+
+    similarity = SearchText.similarity(fuzzy_terms, similarity_text)
+    SearchText.similar_candidates(applicable_scope, @table, similarity, collected: collected, max_scan: @max_scan)
+  end
+
+  def similarity_text
+    aliases = Arel::Nodes::NamedFunction.new('array_to_string', [@table[:aliases], Arel::Nodes.build_quoted(' ')])
+    parts = [Arel::Nodes.build_quoted(' '), @table[:title], aliases, @table[:body]]
+    SearchText.normalized(Arel::Nodes::NamedFunction.new('concat_ws', parts))
   end
 
   def match_all_terms(terms)

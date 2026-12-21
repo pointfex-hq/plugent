@@ -29,7 +29,7 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
       next { ok: false, error: 'invalid_scope', sources: [] } if (item_id && !item) || (variant_id && !variant)
 
       result = load_candidates(account.id, item: item, query: query, variant_id: variant_id)
-      ranked = rank_entries(result.entries, query, item)
+      ranked = rank_entries(result.entries, query, item, result.similarity)
       build_response(ranked.first(limit), item, variant, coverage_complete: !result.scan_capped && ranked.size <= limit)
     end
   end
@@ -44,13 +44,15 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     ).fetch(query)
   end
 
-  def rank_entries(entries, query, item)
+  # Spelling-only candidates score their similarity (below 1), so they follow every keyword match.
+  def rank_entries(entries, query, item, similarity)
     normalized_query = Matching.normalize(query)
     query_tokens = Matching.tokens(query)
     scored = entries.filter_map do |entry|
       next unless applicable?(entry, item)
 
       score = score_entry(entry, normalized_query, query_tokens, item)
+      score = similarity.fetch(entry.id, 0) if score.zero?
       [score, entry] if score.positive?
     end
     scored.sort_by { |score, entry| [-score, entry.id] }.map(&:last)
