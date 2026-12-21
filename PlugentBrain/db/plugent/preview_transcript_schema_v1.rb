@@ -20,6 +20,10 @@ module PlugentPreviewTranscriptSchemaV1
     end
     connection.add_foreign_key('plugent.preview_transcript_turns', 'public.accounts', on_delete: :cascade)
     connection.add_foreign_key('plugent.preview_transcript_turns', 'public.users', column: :actor_id, on_delete: :cascade)
+    install_policy(connection)
+  end
+
+  def install_policy(connection)
     connection.execute('ALTER TABLE plugent.preview_transcript_turns ENABLE ROW LEVEL SECURITY')
     connection.execute('ALTER TABLE plugent.preview_transcript_turns FORCE ROW LEVEL SECURITY')
     connection.execute(<<~SQL.squish)

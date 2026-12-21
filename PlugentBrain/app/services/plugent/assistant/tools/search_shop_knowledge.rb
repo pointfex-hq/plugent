@@ -20,9 +20,8 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
 
   def call(arguments:, context:)
     full_body = arguments['full_body'] == true
-    if full_body && ENV['PLUGENT_FULL_KNOWLEDGE_READS'] != 'true'
-      return { ok: false, error: 'full_source_disabled', sources: [] }
-    end
+    return { ok: false, error: 'full_source_disabled', sources: [] } if full_body && ENV['PLUGENT_FULL_KNOWLEDGE_READS'] != 'true'
+
     query = arguments['query'].to_s.strip
     limit = (arguments['limit'] || DEFAULT_LIMIT).clamp(1, MAX_LIMIT)
     item_id = arguments['item_id']
@@ -114,7 +113,7 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     serialized = entries.map do |entry|
       {
         id: entry.id, revision: entry.revision, kind: entry.kind, title: entry.title,
-        body: full_body ? entry.body : entry.body.to_s.truncate(800), body_complete: full_body || entry.body.length <= 800, category: entry.category,
+        **body_fields(entry, full_body), category: entry.category,
         conditions: entry.conditions, exceptions: entry.exceptions, starts_at: entry.starts_at&.iso8601,
         variant_id: entry.variant_id, topic_id: entry.topic_id,
         scope_label: scope_label(entry, item, variant),
@@ -127,5 +126,9 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
     end
     data = { entries: serialized, ambiguous: entries.many? || !coverage_complete, coverage_complete: coverage_complete }
     { ok: true, data: data, sources: sources }
+  end
+
+  def body_fields(entry, full_body)
+    { body: full_body ? entry.body : entry.body.to_s.truncate(800), body_complete: full_body || entry.body.length <= 800 }
   end
 end

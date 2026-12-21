@@ -177,17 +177,18 @@ class Plugent::Assistant::Agent::Orchestrator
       return build_result(offline, turn[:trace], turn[:context]) if offline
     end
 
-    if recoverable && turn[:trace].current_claim?
-      payload = Plugent::Assistant::Agent::TerminalPlan.retry_later(turn[:language], reason_code)
-      if Plugent::Assistant::FailureFallback.enabled?
-        fallback = Plugent::Assistant::FailureFallback.reply(message: turn[:message], language: turn[:language])
-        payload[:reply_text] = fallback.fetch(:text)
-        turn[:trace].record_fallback(fallback.fetch(:intent))
-      end
-      return build_result(payload, turn[:trace], turn[:context])
-    end
+    return build_result(temporary_retry(turn, reason_code), turn[:trace], turn[:context]) if recoverable && turn[:trace].current_claim?
 
     fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
+  end
+
+  def temporary_retry(turn, reason_code)
+    payload = Plugent::Assistant::Agent::TerminalPlan.retry_later(turn[:language], reason_code)
+    return payload unless Plugent::Assistant::FailureFallback.enabled?
+
+    fallback = Plugent::Assistant::FailureFallback.reply(message: turn[:message], language: turn[:language])
+    turn[:trace].record_fallback(fallback.fetch(:intent))
+    payload.merge(reply_text: fallback.fetch(:text))
   end
 
   def finish_turn(terminal, response, turn, messages)

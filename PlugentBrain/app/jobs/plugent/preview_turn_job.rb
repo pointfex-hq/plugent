@@ -72,16 +72,13 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def complete_turn(store, turn_id, row, payload, proposal)
     return false if row[:claim_token] && !store.current_claim?(turn_id, row[:claim_token])
 
-    accepted = if proposal && payload[:outcome] != 'suppressed'
-      store.complete_with_memory(
-        turn_id, row, payload,
-        memory: Plugent::Assistant::ConversationMemory.new,
-        memory_proposal: proposal
-      )
-    else
-      store.complete(turn_id, row, payload)
-    end
-    !!accepted
+    return !!store.complete(turn_id, row, payload) unless proposal && payload[:outcome] != 'suppressed'
+
+    !!store.complete_with_memory(
+      turn_id, row, payload,
+      memory: Plugent::Assistant::ConversationMemory.new,
+      memory_proposal: proposal
+    )
   end
 
   def record_preview_turn(account_id, actor, row, payload)

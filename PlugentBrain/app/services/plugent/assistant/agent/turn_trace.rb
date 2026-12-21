@@ -18,12 +18,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @seen_calls = Hash.new(0)
     @events = []
     @sources = []
-    @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0 }
-    @usage_known = true
-    @request_bytes = 0
-    @response_bytes = 0
-    @current_request_bytes = nil
-    @reserved_micro_bdt = 0
+    initialize_accounting
     @provider = 'openai_compatible' if ENV['PLUGENT_LIVE_PROFILE'].present? && initial_model == ENV['PLUGENT_OPENAI_COMPATIBLE_MODEL']
     @model = initial_model
   end
@@ -52,13 +47,9 @@ class Plugent::Assistant::Agent::TurnTrace
     @tool_calls += 1
   end
 
-  def seen_count(call_key)
-    @seen_calls[call_key]
-  end
+  def seen_count(call_key) = @seen_calls[call_key]
 
-  def record_seen(call_key)
-    @seen_calls[call_key] += 1
-  end
+  def record_seen(call_key) = @seen_calls[call_key] += 1
 
   def call_key(tool_name, arguments)
     [tool_name, JSON.generate(canonical_structure(arguments))]
@@ -73,13 +64,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @provider = response.provider
     @model = response.model
     telemetry = response.telemetry.is_a?(Hash) ? response.telemetry : {}
-    @attempts += count_attempts(telemetry)
-    # Router usage covers the final attempt only; earlier failures remain unmeasured.
-    @usage_known &&= count_attempts(telemetry) == 1 && usage_complete?(response.usage)
-    accumulate_usage(response.usage)
-    record_attempt_bytes(telemetry)
-    response_bytes = JSON.generate(content: response.content, tool_calls: response.tool_calls.map(&:to_h)).bytesize
-    @response_bytes += response_bytes
+    response_bytes = record_response_accounting(response, telemetry)
     @events << {
       type: 'model_round', round: @rounds, provider: response.provider, model: response.model,
       finish_reason: response.finish_reason, tool_call_count: response.tool_calls.size,
@@ -165,6 +150,24 @@ class Plugent::Assistant::Agent::TurnTrace
   end
 
   private
+
+  def initialize_accounting
+    @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0 }
+    @usage_known = true
+    @request_bytes = @response_bytes = @reserved_micro_bdt = 0
+    @current_request_bytes = nil
+  end
+
+  def record_response_accounting(response, telemetry)
+    @attempts += count_attempts(telemetry)
+    # Router usage covers the final attempt only; earlier failures remain unmeasured.
+    @usage_known &&= count_attempts(telemetry) == 1 && usage_complete?(response.usage)
+    accumulate_usage(response.usage)
+    record_attempt_bytes(telemetry)
+    bytes = JSON.generate(content: response.content, tool_calls: response.tool_calls.map(&:to_h)).bytesize
+    @response_bytes += bytes
+    bytes
+  end
 
   def record_attempt_bytes(telemetry)
     @request_bytes += @current_request_bytes * count_attempts(telemetry) if @current_request_bytes
