@@ -7,16 +7,21 @@ require Rails.root.join('spec/support/plugent_publication')
 # questions and recorded baseline live in spec/fixtures/files/plugent/search_evaluation.yml.
 # A search change may add hits. It must keep every baseline hit and add no wrong hit.
 # Set PLUGENT_SEARCH_EVAL_REPORT=1 to print recall by tool, language and question type.
+# With PLUGENT_TEXT_ENCODER_URL set to a local encoder, shop A is indexed and meaning_baseline applies instead.
 RSpec.describe 'Plugent search evaluation', type: :model do
   include PlugentPublication
   self.use_transactional_tests = false
 
   let(:dataset) { YAML.safe_load_file(file_fixture('plugent/search_evaluation.yml')) }
-  let(:baseline) { dataset.fetch('baseline') }
+  let(:baseline) { dataset.fetch(meaning? ? 'meaning_baseline' : 'baseline') }
   let(:languages) { %w[en bn banglish] }
   let(:question_types) { %w[keyword script synonym misspelling paraphrase no_answer] }
   let(:case_fields) { %i[id tool lang category query expected] }
   let(:cases) { dataset.fetch('cases').map { |row| case_fields.zip(row).to_h } }
+
+  def meaning?
+    Plugent::Assistant::TextEncoder.configured?
+  end
 
   it 'covers every language and question type in both tools' do
     expect(cases.pluck(:id)).to eq(cases.pluck(:id).uniq)
@@ -26,7 +31,10 @@ RSpec.describe 'Plugent search evaluation', type: :model do
     end
     expect(cases.pluck(:tool).uniq).to contain_exactly('catalogue', 'knowledge')
     expect(cases.count { |row| row[:category] == 'exact_sku' }).to be >= 3
-    expect(baseline['hits'] + baseline['wrong_hits'] - cases.pluck(:id)).to be_empty
+    %w[baseline meaning_baseline].each do |key|
+      expect(dataset.dig(key, 'hits') + dataset.dig(key, 'wrong_hits') - cases.pluck(:id)).to be_empty
+    end
+    expect(dataset.dig('meaning_baseline', 'model_version')).to eq(Plugent::Assistant::TextEncoder::VERSION)
   end
 
   context 'with two published shops sharing a SKU' do
@@ -42,6 +50,13 @@ RSpec.describe 'Plugent search evaluation', type: :model do
     let(:results) { evaluate }
 
     before { create_restricted_role! }
+
+    around do |example|
+      WebMock.disable_net_connect!(allow_localhost: true, allow: URI(ENV.fetch('PLUGENT_TEXT_ENCODER_URL', 'http://localhost')).authority)
+      example.run
+    ensure
+      WebMock.disable_net_connect!(allow_localhost: true)
+    end
 
     after do
       connection.execute('RESET ROLE')
@@ -116,10 +131,16 @@ RSpec.describe 'Plugent search evaluation', type: :model do
       publish_fixture(shop_a, owner_a)
       publish_fixture(shop_b, owner_b)
       connection.execute("SET ROLE #{role_name}")
+      index_meaning!
       context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
       cases.to_h { |row| [row[:id], search_ids(row, context)] }
     ensure
       connection.execute('RESET ROLE')
+    end
+
+    # Runs as the restricted role, through the indexer policy, only when a local encoder is configured.
+    def index_meaning!
+      expect(Plugent::SearchIndex.new(shop_a.id).run.pending).to eq(0) if meaning?
     end
 
     def search_ids(row, context)
@@ -159,7 +180,7 @@ RSpec.describe 'Plugent search evaluation', type: :model do
     end
 
     def report
-      lines = ["Search evaluation (k=#{dataset.fetch('k')})"]
+      lines = ["Search evaluation (k=#{dataset.fetch('k')}, #{meaning? ? 'with meaning match' : 'keyword and spelling only'})"]
       cases.group_by { |row| row[:tool] }.each { |tool, rows| lines.concat(tool_report(tool, rows)) }
       lines.concat(outcome_report).join("\n")
     end

@@ -21,6 +21,19 @@ baseline:
   # "quilt" matches "Quilted Winter Jacket" as a substring.
   wrong_hits: [n03]
 
+# Applies instead of baseline when PLUGENT_TEXT_ENCODER_URL points at the local encoder (B5 onwards).
+# Recalibrate the meaning floors and record a new baseline whenever model_version changes.
+meaning_baseline:
+  model_version: multilingual-e5-small-ca456c06-mean-v1
+  # B5 knowledge meaning match (floor 0.83) added k05, k08, k09, k18 and k24.
+  recorded_at: B5 knowledge meaning match
+  recall:
+    catalogue: 0.641
+    knowledge: 0.607
+  hits: [c01, c02, c03, c04, c06, c07, c09, c11, c12, c14, c17, c18, c19, c21, c22, c23, c26, c27, c29, c30,
+         k01, k02, k05, k06, k07, k08, k09, k10, k11, k13, k15, k18, k19, k21, k23, k24, k27]
+  wrong_hits: [n03]
+
 shops:
   a:
     name: Nodi Fashion House

@@ -321,7 +321,7 @@ class Plugent::Assistant::Agent::Orchestrator
     end
 
     trace.record_seen(call_key)
-    result = execute_validated(tool_call.name, validation.arguments, context, evidence)
+    result = execute_validated(tool_call.name, validation.arguments, context, evidence, trace.remaining_seconds)
     trace.record_tool_result(tool: tool_call.name, arguments: validation.arguments, result: result, started: started)
     result
   end
@@ -332,9 +332,9 @@ class Plugent::Assistant::Agent::Orchestrator
     ['invalid_final_call', FINAL_CALL_HINT] if FINAL_TOOLS.include?(tool_call.name)
   end
 
-  def execute_validated(name, arguments, context, evidence)
-    result = @tools.execute(name: name, arguments: arguments,
-                            context: context, max_result_bytes: @limits.max_tool_result_bytes)
+  def execute_validated(name, arguments, context, evidence, time_budget)
+    result = @tools.execute(name: name, arguments: arguments, context: context,
+                            max_result_bytes: @limits.max_tool_result_bytes, time_budget: time_budget)
     payload = evidence.attach(name, result, account_id: context.account_id, byte_limit: @limits.max_tool_result_bytes)
     Plugent::Assistant::Agent::ToolProjection.for_provider(name, payload)
   end

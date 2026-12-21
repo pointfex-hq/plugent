@@ -196,11 +196,42 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
     - `search_index_enqueue_spec.rb` (2): a successful Owner save queues the shop, a rejected save or a staff request does not, and nothing is queued with the encoder off.
   - Run: `spec/db`, `spec/services/plugent`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent` and `spec/configs`: 571 examples, 0 failures, 1 pending. New files RuboCop clean.
   - The owner-visible count of entries waiting for indexing is B7.
-- [ ] **B5 Knowledge meaning match.**
+- [x] **B5 Knowledge meaning match.**
   - In `search_shop_knowledge`, embed the buyer query before opening the read transaction. Join live rows to vectors on ID, revision and model version inside the existing applicable scope. Take the top results above a minimum similarity and merge with keyword and spelling results by rank.
   - Encoder time counts against the turn deadline. On timeout, fall back to keyword.
   - Knowledge results become policy references, so a weak match must not be returned.
   - Done when T0.2 recall improves and no-answer wrong hits do not increase.
+  - **Result.** With the local encoder, knowledge recall rose from 0.429 to 0.607 (12 to 17 of 28 answerable). New hits: k05, k08, k09, k18 and k24. Wrong hits stayed at 0 of 6, and no baseline hit was lost. With the encoder off, results are unchanged (keyword and spelling only).
+  - `MeaningSearch.query_vector` embeds the query before `with_read_access` opens.
+    - Its timeout is the smaller of 1.5 s and the turn's remaining time minus a 3 s reserve.
+    - It is skipped under 0.25 s, for a blank query, with the encoder off, or on `Unavailable`. In each case search falls back to keyword.
+    - Encoder time counts against the turn because it runs inside the tool call.
+  - **Decision, passing the turn time:** the remaining time reaches the tool explicitly. Tools registered with `timed: true` (only `search_shop_knowledge` so far) receive `time_budget:`. The orchestrator passes `trace.remaining_seconds` when each call starts, prefetched reads included. Other handlers are called exactly as before.
+  - `MeaningSearch.candidates` joins `plugent.search_embeddings` to the tool's own `applicable_scope`, so eligibility, item and category scope, and the variant scope all still apply.
+    - The join is on account, kind, record id, the live row's revision and the model version, under the `assistant_read` policy.
+    - It returns the 10 nearest above the floor.
+    - `MeaningSearch.current` then drops any candidate whose stored digest no longer matches the live row's public text.
+    - Matches are returned and referenced like keyword matches (`faq` source with the current revision).
+  - **Decision, merging:** `RankFusion.merge` uses reciprocal rank (k=60) over two lists: the existing keyword-then-spelling order, and the meaning order. A row found both ways rises. At equal rank the keyword row comes first, so with no meaning matches the order is exactly the keyword order. At k=5 on T0.2, this and "keyword first, then meaning" give the same results.
+  - **Decision, minimum similarity:** a fixed floor of **0.83** for knowledge.
+    - Calibrated through the real tool path on T0.2. A scratchpad probe dumped every similarity, and floors and merge rules were simulated before the spec run.
+    - The highest no-answer knowledge score is 0.816 (kn4, "who is your supplier", scoring the showroom entry). Floors at or below 0.81 return it, and 0.82 clears it by only 0.004. 0.83 gives up one hit (17 instead of 18) for 0.014 of headroom, because knowledge results become policy references.
+    - The B2 rule (0.78 floor plus a margin over the shop mean) was rejected. It falls from 19 hits to 13 between margins 0.04 and 0.05, too sensitive for six no-answer cases.
+    - Bangla-script questions score lowest (most correct answers at 0.80–0.83), so Bangla gains least: knowledge `bn` recall is 0.167.
+    - The floor needs rechecking on more shops and real questions. That needs approval (A7 or later).
+  - **Evaluation modes:** `search_evaluation_spec.rb` indexes shop A (as the restricted role, through the indexer policy) and applies `meaning_baseline` only when `PLUGENT_TEXT_ENCODER_URL` is set. Otherwise it applies the keyword `baseline` as before. `meaning_baseline` records the model version, and the spec fails if it differs from `TextEncoder::VERSION`. WebMock allows only the configured encoder host.
+  - Specs:
+    - `meaning_search_spec.rb` (2): timeout capped by the turn, then fallback when off, down, blank or nearly out of time.
+    - `rank_fusion_spec.rb` (2).
+    - `tool_registry_spec.rb` (+1): only timed tools receive the budget.
+    - `orchestrator_spec.rb` (+1): the timed tool receives 45.0 s after a 15 s round of a 60 s turn.
+    - `search_shop_knowledge_meaning_spec.rb` (4), as the restricted role with a fake concept encoder: a meaning-only match with its current reference; item scope still applies; private entries and other shops are excluded; nothing below the floor; nothing with the encoder off; keyword kept when the encoder fails; a changed revision or digest is ignored.
+    - Mutation checks: removing the digest check fails the changed-record example, and removing the floor fails all 4.
+  - Run:
+    - Encoder off: `spec/db`, `spec/services/plugent`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent` and `spec/configs`: 581 examples, 0 failures, 1 pending. Option B scorecard: 29 runs, 487 assertions, 0 failures.
+    - Encoder on (local container on the stack's internal network): evaluation plus the meaning spec, 7 examples, 0 failures.
+    - New files RuboCop clean. Changed files have no new offenses against HEAD.
+  - Noted: onnxruntime 1.32 logs "Failed to persist telemetry device ID" at start-up. The encoder runs read-only on an internal network with no route out, so nothing can leave. Check the telemetry setting before running it anywhere with outbound access.
 - [ ] **B6 Catalogue meaning match.** Do the same for `search_catalogue`. Results remain candidates, and claims still need `get_product_details`.
 - [ ] **B7 Owner view.**
   - Record how each search matched (exact, keyword, spelling or meaning) as counts in the trace, without text. Show this in the Test Chat trace.

@@ -242,6 +242,29 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(runner.call(context: context, message: 'How much is the panjabi?')[:reply_text]).to include('Here you go.', '1850.00')
   end
 
+  it 'gives a timed search tool the time left in the turn when the call starts' do
+    budgets = []
+    registry = Plugent::Assistant::Agent::ToolRegistry.new
+    registry.register(name: 'search_shop_knowledge', description: 'Search policies', timed: true,
+                      parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }) do |time_budget:, **|
+      budgets << time_budget
+      { ok: true, data: { entries: [] }, sources: [] }
+    end
+    provider = fake_provider(responses: [
+                               lambda { |_request|
+                                 now[0] += 15.0
+                                 tool_response([build_call(id: 'c1', name: 'search_shop_knowledge', arguments: { 'query' => 'returns' })])
+                               },
+                               text_response('I’m not sure about returns. Please check with the shop owner.')
+                             ])
+    orchestrator = described_class.new(provider: provider, tools: registry, budget: budget, logger: Logger.new(logs), clock: clock)
+
+    result = orchestrator.call(context: context, message: 'Can I return this?')
+
+    expect(result[:trace]).to include(tool_calls: 1)
+    expect(budgets).to eq([45.0])
+  end
+
   it 'executes multi-step tool calls, feeds results back to the model, and returns a grounded answer with observable trace' do
     provider = fake_provider(responses: [
                                tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'cotton panjabi' })]),

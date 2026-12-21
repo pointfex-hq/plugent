@@ -5,7 +5,8 @@ class Plugent::Assistant::Agent::ToolRegistry
   DEFAULT_MAX_STRING = 200
   DEFAULT_MAX_ITEMS = 20
 
-  Tool = Data.define(:name, :description, :parameters, :read_only, :handler)
+  # A timed tool also receives time_budget: the turn's remaining seconds when the call starts.
+  Tool = Data.define(:name, :description, :parameters, :read_only, :timed, :handler)
   ValidationResult = Data.define(:ok, :arguments, :error, :message) do
     def ok?
       ok == true
@@ -16,7 +17,7 @@ class Plugent::Assistant::Agent::ToolRegistry
     @tools = {}
   end
 
-  def register(name:, description:, parameters:, read_only: true, &handler)
+  def register(name:, description:, parameters:, read_only: true, timed: false, &handler)
     raise ArgumentError, 'write_tools_not_allowed' unless read_only == true
     raise ArgumentError, 'invalid_tool_name' unless name.is_a?(String) && NAME_PATTERN.match?(name)
     raise ArgumentError, 'missing_tool_handler' unless handler
@@ -24,7 +25,7 @@ class Plugent::Assistant::Agent::ToolRegistry
     normalized_schema = Plugent::Assistant::Agent::ToolSchema.normalize(parameters.deep_dup)
     @tools[name] = Tool.new(
       name: name.dup.freeze, description: description.to_s.dup.freeze,
-      parameters: normalized_schema, read_only: true, handler: handler
+      parameters: normalized_schema, read_only: true, timed: timed == true, handler: handler
     )
     self
   end
@@ -57,11 +58,12 @@ class Plugent::Assistant::Agent::ToolRegistry
     validate_object(raw_arguments, tool.parameters, path: nil)
   end
 
-  def execute(name:, arguments:, context:, max_result_bytes:)
+  def execute(name:, arguments:, context:, max_result_bytes:, time_budget: nil)
     raise ArgumentError, 'assistant_context_required' unless context.is_a?(Plugent::AssistantContext)
 
     tool = @tools.fetch(name)
-    raw = tool.handler.call(arguments: arguments, context: context)
+    options = tool.timed ? { time_budget: time_budget } : {}
+    raw = tool.handler.call(arguments: arguments, context: context, **options)
     payload = raw.is_a?(Hash) ? raw : { ok: true, data: raw }
     bounded_result(payload, max_result_bytes)
   rescue StandardError

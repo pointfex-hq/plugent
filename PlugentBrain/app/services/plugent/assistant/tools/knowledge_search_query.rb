@@ -3,13 +3,17 @@
 class Plugent::Assistant::Tools::KnowledgeSearchQuery
   SearchText = Plugent::Assistant::Tools::SearchText
   Matching = Plugent::Assistant::Tools::TextMatching
+  MeaningSearch = Plugent::Assistant::Tools::MeaningSearch
   # similarity maps the id of each candidate found only by spelling match to its pg_trgm score.
-  Result = Data.define(:entries, :scan_capped, :similarity) do
-    def initialize(entries:, scan_capped:, similarity: {})
+  # meaning maps the id of each current meaning match to its cosine similarity, nearest first.
+  Result = Data.define(:entries, :scan_capped, :similarity, :meaning) do
+    def initialize(entries:, scan_capped:, similarity: {}, meaning: {})
       super
     end
   end
   MAX_QUERY_TERMS = 12
+  # Knowledge matches become policy references, so a meaning match must be close. Calibrated on T0.2 (B5).
+  MEANING_FLOOR = 0.83
 
   def initialize(account_id:, item:, max_scan:, variant_id: nil)
     @variant_id = variant_id
@@ -19,7 +23,15 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
     @table = Plugent::Facts.source::KnowledgeEntry.arel_table
   end
 
-  def fetch(query)
+  def fetch(query, vector: nil)
+    lexical = lexical_result(query)
+    meaning = meaning_matches(vector)
+    known = lexical.entries.to_set(&:id)
+    extra = meaning.map(&:row).reject { |entry| known.include?(entry.id) }
+    lexical.with(entries: lexical.entries + extra, meaning: meaning.to_h { |candidate| [candidate.row.id, candidate.similarity] })
+  end
+
+  def lexical_result(query)
     raw_terms = extract_terms(query)
     terms = raw_terms.first(MAX_QUERY_TERMS)
     collected, lexical_capped = append_lexical_candidates(terms)
@@ -39,6 +51,13 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
   end
 
   private
+
+  def meaning_matches(vector)
+    return [] unless vector
+
+    candidates = MeaningSearch.candidates(applicable_scope, kind: 'knowledge_entry', vector: vector, floor: MEANING_FLOOR)
+    MeaningSearch.current(candidates) { |entry| Plugent::SearchIndex::PublicText.knowledge(entry) }
+  end
 
   def applicable_scope
     scope = Plugent::Facts.source::KnowledgeEntry.eligible_for_assistant(@account_id)
