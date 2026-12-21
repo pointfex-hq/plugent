@@ -75,6 +75,7 @@ module ActiveRecord
           if @connection.data_source_exists?('plugent.publication_versions')
             emit_plugent_helper(stream, 'publication_version_schema_v1', 'PlugentPublicationVersionSchemaV1', force: true)
           end
+          emit_plugent_helper(stream, 'preview_transcript_schema_v1', 'PlugentPreviewTranscriptSchemaV1', force: true) if @connection.data_source_exists?('plugent.preview_transcript_turns')
           emit_plugent_helper(stream, 'publication_boundary_v1', 'PlugentPublicationBoundaryV1') if @connection.data_source_exists?('plugent.publication_requests')
         end
 
