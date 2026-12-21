@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::CatalogueVariantsController < Api::V1::Accounts::Plugent::BaseController
+  after_action :queue_search_index, only: %i[create update destroy]
   MAX_VARIANTS = 50
 
   rescue_from ActiveRecord::RecordNotUnique, with: :render_duplicate_options

@@ -61,7 +61,11 @@ RSpec.describe 'Plugent database foundation (P2.1-01)', type: :model do
         'PlugentOptionOrderSchemaV1.install(connection)',
         'PlugentKnowledgeScopeSchemaV1.install(connection)',
         'PlugentOwnerCatalogueV1.install(connection)',
-        'PlugentPreviewTranscriptSchemaV1.install(connection, force: :cascade)'
+        'PlugentPublicationVersionSchemaV1.install(connection, force: :cascade)',
+        'PlugentPreviewTranscriptSchemaV1.install(connection, force: :cascade)',
+        'PlugentPublicationBoundaryV1.install(connection)',
+        'PlugentSearchEmbeddingsSchemaV1.install(connection, force: :cascade)',
+        'PlugentLlmCacheUsageSchemaV1.install(connection)'
       ]
 
       positions = expected_helpers.map { |helper| dumped.index(helper) }

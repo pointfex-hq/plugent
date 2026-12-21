@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::ShopFieldsController < Api::V1::Accounts::Plugent::BaseController
+  after_action :queue_search_index, only: %i[create update]
   def index
     data = with_shop do |account|
       ::Plugent::ShopField.where(account_id: account.id).order(:id).map { |field| serialize(field) }

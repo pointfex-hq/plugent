@@ -1,0 +1,21 @@
+# Add to a local stack with an internal default network. Off unless PLUGENT_TEXT_ENCODER_URL is set.
+# The private model volume holds model.onnx and tokenizer.json from intfloat/multilingual-e5-small
+# at revision 614241f622f53c4eeff9890bdc4f31cfecc418b3 (onnx/ folder). encoder.py checks both digests.
+services:
+  text-encoder:
+    image: plugent-text-encoder:local
+    mem_limit: 1024m
+    read_only: true
+    volumes:
+      - text_model:/model:ro
+  rails:
+    environment:
+      PLUGENT_TEXT_ENCODER_URL: http://text-encoder:8091
+  sidekiq:
+    environment:
+      PLUGENT_TEXT_ENCODER_URL: http://text-encoder:8091
+
+volumes:
+  text_model:
+    external: true
+    name: ${PLUGENT_TEXT_MODEL_VOLUME:?create and populate a private text model volume}

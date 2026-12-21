@@ -23,6 +23,8 @@ GRANT INSERT (account_id, actor_id, expected) ON plugent.publication_requests TO
 GRANT USAGE ON SEQUENCE plugent.item_field_values_id_seq, plugent.variant_identities_id_seq, plugent.shop_fields_id_seq TO gate1_runtime;
 GRANT SELECT, INSERT ON plugent.preview_transcript_turns TO gate1_runtime;
 GRANT USAGE ON SEQUENCE plugent.preview_transcript_turns_id_seq TO gate1_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON plugent.search_embeddings TO gate1_runtime;
+GRANT USAGE ON SEQUENCE plugent.search_embeddings_id_seq TO gate1_runtime;
 \else
 \echo This script is for the isolated Phase 1 database.
 \quit 2

@@ -1963,6 +1963,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_21_120000) do
   PlugentPreviewTranscriptSchemaV1.install(connection, force: :cascade)
   require_relative 'plugent/publication_boundary_v1'
   PlugentPublicationBoundaryV1.install(connection)
+  require_relative 'plugent/search_embeddings_schema_v1'
+  PlugentSearchEmbeddingsSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/llm_cache_usage_schema_v1'
+  PlugentLlmCacheUsageSchemaV1.install(connection)
   create_trigger("accounts_after_insert_row_tr", :generated => true, :compatibility => 1).
       on("accounts").
       after(:insert).

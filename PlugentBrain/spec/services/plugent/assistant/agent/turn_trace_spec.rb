@@ -15,7 +15,7 @@ RSpec.describe Plugent::Assistant::Agent::TurnTrace do
 
   it 'S07-08 counts known rounds and marks the whole turn unknown after a failed attempt' do
     trace.record_model_round(response, 100.0)
-    expect(trace.to_h).to include(attempts: 1, usage: { input_tokens: 40, output_tokens: 10, thinking_tokens: 2 })
+    expect(trace.to_h).to include(attempts: 1, usage: { input_tokens: 40, output_tokens: 10, thinking_tokens: 2, cached_input_tokens: nil })
 
     trace.record_provider_error(Plugent::Assistant::ProviderAdapter::Error.new('provider_timeout', {}))
     expect(trace.to_h).to include(attempts: 2, usage: nil)

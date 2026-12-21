@@ -29,3 +29,5 @@ SELECT format('GRANT INSERT (account_id, actor_id, expected) ON plugent.publicat
 SELECT format('GRANT USAGE ON SEQUENCE plugent.item_field_values_id_seq, plugent.variant_identities_id_seq, plugent.shop_fields_id_seq TO %I', :'runtime_role') \gexec
 SELECT format('GRANT SELECT, INSERT ON plugent.preview_transcript_turns TO %I', :'runtime_role') \gexec
 SELECT format('GRANT USAGE ON SEQUENCE plugent.preview_transcript_turns_id_seq TO %I', :'runtime_role') \gexec
+SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON plugent.search_embeddings TO %I', :'runtime_role') \gexec
+SELECT format('GRANT USAGE ON SEQUENCE plugent.search_embeddings_id_seq TO %I', :'runtime_role') \gexec

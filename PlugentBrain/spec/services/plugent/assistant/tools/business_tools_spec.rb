@@ -322,6 +322,32 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     end
   end
 
+  it 'matches misspelled catalogue words after keyword matches and never across shops, hidden items or numbers' do
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      create_catalog_item('Everyday Shirt 90', 'SHT-90', category: 'Shirts', price_bdt: 650, stock: 3)
+    end
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      search = ->(query) { run_tool('search_catalogue', { 'query' => query }, context_a).dig(:data, :items).pluck(:id) }
+
+      expect(search.call('punjabi')).to contain_exactly(seeded[:panjabi].id, seeded[:out_of_stock].id)
+      expect(search.call('midnight punjabi')).to eq([seeded[:panjabi].id, seeded[:out_of_stock].id])
+      expect(search.call('পান্জাবি')).to eq([seeded[:panjabi].id])
+      expect(search.call('velvat')).to be_empty
+      expect(search.call('901')).to be_empty
+    end
+  end
+
+  it 'matches misspelled knowledge words inside the shop and never returns private entries' do
+    as_restricted_role do
+      context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+
+      found = run_tool('search_shop_knowledge', { 'query' => 'shoroom' }, context_a)
+      expect(found.dig(:data, :entries).pluck(:id)).to eq([seeded[:showroom].id])
+      expect(run_tool('search_shop_knowledge', { 'query' => 'suplier' }, context_a).dig(:data, :entries)).to be_empty
+    end
+  end
+
   it 'finds late visible exact SKUs and Bangla/Banglish/English items beyond the 200-row scan window' do
     late = seed_bulk_catalogue_items!
     seed_foreign_lookalike!

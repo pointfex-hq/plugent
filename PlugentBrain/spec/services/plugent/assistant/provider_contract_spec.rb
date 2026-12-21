@@ -234,6 +234,57 @@ RSpec.describe Plugent::Assistant::ProviderContract do
     end
   end
 
+  describe 'cached prompt tokens' do
+    it 'reads OpenAI-shaped cached tokens and keeps a missing or inconsistent count unknown' do
+      adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
+      read = ->(usage) { adapter.send(:extract_completion_usage, { 'usage' => usage }, {}) }
+
+      reported = read.call({ 'prompt_tokens' => 3000, 'completion_tokens' => 40, 'prompt_tokens_details' => { 'cached_tokens' => 2816 } })
+      expect(reported).to include(input_tokens: 3000, cached_input_tokens: 2816)
+      expect(read.call({ 'prompt_tokens' => 3000, 'completion_tokens' => 40 })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 3000, 'prompt_tokens_details' => 'cached' })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 100, 'prompt_tokens_details' => { 'cached_tokens' => 101 } })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 100, 'prompt_tokens_details' => { 'cached_tokens' => -1 } })).to include(cached_input_tokens: nil)
+    end
+
+    it 'reads Gemini cachedContentTokenCount' do
+      provider = Plugent::Assistant::Gemini.new(key: 'synthetic-gemini-key', model: 'gemini-2.5-flash')
+      read = ->(usage) { provider.send(:extract_gemini_usage, { 'usageMetadata' => usage }, {}) }
+
+      expect(read.call({ 'promptTokenCount' => 2000, 'candidatesTokenCount' => 30, 'cachedContentTokenCount' => 1024 }))
+        .to include(input_tokens: 2000, cached_input_tokens: 1024)
+      expect(read.call({ 'promptTokenCount' => 2000, 'candidatesTokenCount' => 30 })).to include(cached_input_tokens: nil)
+    end
+  end
+
+  describe 'a per-turn system block before the buyer message' do
+    let(:turn_request) do
+      contract.request(messages: [
+                         contract.system_message('Fixed rules. This shop is Kotha.'),
+                         contract.user_message('earlier question'),
+                         contract.system_message('This turn: detected bn.'),
+                         contract.user_message('দাম কত?')
+                       ])
+    end
+
+    it 'keeps it in place for OpenAI-compatible and Groq payloads' do
+      adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
+      groq = Plugent::Assistant::Groq.new(key: 'synthetic-groq-secret-key', model: 'llama-3.3-70b-versatile')
+      [adapter, groq].each do |provider|
+        messages = provider.send(:completion_payload, turn_request)[:messages]
+        expect(messages.pluck(:role)).to eq(%w[system user system user])
+        expect(messages.first[:content]).to eq('Fixed rules. This shop is Kotha.')
+      end
+    end
+
+    it 'merges it into the Gemini system instruction after the fixed rules' do
+      provider = Plugent::Assistant::Gemini.new(key: 'synthetic-gemini-key', model: 'gemini-2.5-flash')
+      body = provider.send(:gemini_completion_payload, turn_request)
+      expect(body.dig(:systemInstruction, :parts, 0, :text)).to eq("Fixed rules. This shop is Kotha.\n\nThis turn: detected bn.")
+      expect(body[:contents].pluck(:role)).to eq(%w[user user])
+    end
+  end
+
   describe 'ProviderConfig' do
     it 'does not promote the fallback when the selected primary is invalid' do
       with_modified_env(PLUGENT_LLM_PROVIDER: 'invalid', PLUGENT_LLM_FALLBACK_PROVIDER: 'groq',

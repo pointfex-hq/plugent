@@ -54,6 +54,18 @@ function exampleReply(item) {
   });
 }
 
+// Meaning search status from the owner summary: off, waiting for indexing, or up to date.
+function meaningSearchStatus(status) {
+  if (!status.enabled) return t('PLUGENT_ANSWER_PREVIEW.meaningSearchOff');
+  const count = Number.isSafeInteger(status.waiting_count)
+    ? status.waiting_count
+    : 0;
+  if (count > 0) {
+    return t('PLUGENT_ANSWER_PREVIEW.meaningSearchWaiting', { count });
+  }
+  return t('PLUGENT_ANSWER_PREVIEW.meaningSearchReady');
+}
+
 function deliveryAreaLabel(area) {
   return t(deliveryAreaLabels[area] || deliveryAreaLabels.general);
 }
@@ -585,6 +597,13 @@ onBeforeUnmount(() => {
             class="mt-2 text-sm text-n-slate-11"
           >
             {{ t('PLUGENT_ANSWER_PREVIEW.noGaps') }}
+          </p>
+          <p
+            v-if="owner.meaning_search"
+            class="mt-2 text-sm text-n-slate-11"
+            data-testid="meaning-search-status"
+          >
+            {{ meaningSearchStatus(owner.meaning_search) }}
           </p>
         </section>
       </template>
