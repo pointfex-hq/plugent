@@ -142,6 +142,14 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
     - Scorecard: 29 runs, 487 assertions, 0 failures.
     - RuboCop: new files clean, changed files no new offenses against HEAD.
 - [ ] **A7 Live measurement.** Only after separate written approval with caps. Record per-round hit rate, latency and cost in the roadmap.
+  - **Prepared procedure, not run.** It uses existing views only.
+    1. Get written approval that names the provider (Torve AI), the model (`laguna-xs-2-1`), the daily BDT cap, the maximum number of turns, and that only fictional shop data is sent.
+    2. Start the local stack. As an Owner of a fictional shop, import the sample CSV, add fictional knowledge and publish it in **What can Plugent answer?**.
+    3. Run `node scripts/local.cjs live-init`. You fill in `live.json` yourself, with `dailyBdt` set to the approved cap. The key never goes into chat, logs or Git. Then run `node scripts/local.cjs live`.
+    4. In Test Chat, ask one fixed set of questions twice: single lookups, a quote that takes several rounds, and two follow-ups in the same chat so the history grows. The second pass shows whether the cache warms up.
+    5. Record for each round: prompt tokens, cached tokens or "not reported" (Test Chat trace), and `duration_ms` on the `model_round` events in the turn details. Also record the Platform Admin "Prompt cache today" figure, and the shop's settled spend from Test Chat usage before and after.
+    6. Run `node scripts/local.cjs offline`. In `docs/ROADMAP.md` record whether Torve reports cached tokens at all, the hit rate per round, latency and cost. Also record whether Laguna renders the per-turn system message in place (A2) and how often a correction round runs (A3).
+  - Not run, because this checkout has no private live profile and the approval with caps has not been given.
 
 ## Part B · Hybrid search
 
@@ -312,6 +320,16 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
     - Vitest Plugent folder: 7 files, 64 tests passed.
     - ESLint and RuboCop: no new findings on changed files against HEAD, and new files are clean.
 
+## Follow-ups after C2
+
+- **Preflight inventory** (`bafaa6f`). `tools/preflight/preflight.py` now expects the five `live_*` snapshots, `publication_versions`, `publication_requests` and `search_embeddings`. The runtime may only read snapshots and versions, may only insert publication requests (three columns), and keeps full access to seller, spend and index tables, with DELETE on `search_embeddings`. Snapshots and requests need RLS without FORCE, because the owner-run publisher writes them. All other tables need forced RLS. The query moved into `database_sql()`. It was run on a fresh schema for a restricted role with the local runtime grants and passed. Six deliberate breakages each failed it: insert on a snapshot, update on versions, delete on requests, no delete on the index, unforced RLS on a seller table, and RLS disabled on a snapshot. `test_preflight.py`: 16 tests OK.
+- **Platform Admin on phones** (`2a3d378`). The LLM controls layout had no viewport tag, so a phone rendered it at 980px, and a narrow window overflowed to 464px. It now has the tag, and both tables scroll inside their own containers. With 375px phone emulation over the Chrome DevTools protocol, the page lays out at 375px with no overflow in English, Bangla and the empty state. `plugent_llm_controls_spec.rb`: 4 examples, 0 failures.
+  - Measurement note: headless Chrome reports `innerWidth` 500 to scripts in a 375px window, but lays out CSS at 375px when it takes the screenshot. So the earlier 375px screenshots are valid, and widths were measured through DevTools emulation instead.
+- **Launcher text encoder** (`cb9e2c7`). An optional `textModelVolume` in the private `local.json` adds `PlugentBrain/docker/plugent-text/compose.local.yaml`. On `start` it also builds `plugent-text-encoder:local`, and the encoder is part of the health check and `resume`. Tests never use it.
+  - Checked with throwaway settings under a scratch HOME: no setting keeps the old services; a volume adds `text-encoder`; a malformed name and a missing volume fail with clear messages.
+  - In a scratch Compose project with the same two files, Rails reached the encoder at `http://text-encoder:8091`, got a 384-value unit vector, and had no outbound DNS. Everything scratch was removed.
+  - `README.md` explains how to download the pinned files, fill the volume, and turn the encoder on and off.
+
 ## Finish
 
 - [x] **C1 Regression.** Run `node scripts/local.cjs test`, the Option B scorecard and `python3 tools/preflight/test_preflight.py`. Record the real pass, fail and pending counts.
@@ -333,7 +351,7 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
 
 ## Known issues outside this plan
 
-`tools/preflight/preflight.py` lists the `plugent` tables from before B09. It lacks the five `live_*` tables, `publication_requests`, `publication_versions` and now `search_embeddings`, and its grant check expects insert and update on every table. A receipt from today's schema would fail. Found while running C1. The unit tests pass because they build the receipt from that same list.
+Fixed after C2 (see follow-ups): `tools/preflight/preflight.py` listed the `plugent` tables from before B09 and expected insert and update on every table, so a receipt from today's schema would have failed.
 
 `get_delivery_fee.rb:123` matches area names anywhere in the location text. "Mohammadpur, Magura" would likely get the inside-Dhaka fee, although `docs/SYSTEM.md` describes exact matching. This was found by reading the code, not by running it.
 
