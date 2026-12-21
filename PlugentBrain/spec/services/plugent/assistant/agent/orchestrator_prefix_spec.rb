@@ -92,8 +92,8 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     end
 
     it 'sends the same tool list in every round' do
-      pending 'A3: submit_reply joins the list only after facts exist'
-      expect(provider.requests.map { |request| tool_names(request) }.uniq.size).to eq(1)
+      expect(provider.requests.map { |request| tool_names(request) }.uniq)
+        .to eq([%w[search_catalogue get_product_details submit_reply report_uncertainty]])
     end
   end
 
@@ -118,9 +118,10 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       expect(starts_with?(provider.requests[2], provider.requests[1])).to be(true)
     end
 
-    it 'keeps the tool list for the correction round' do
-      pending 'A3: the correction round sends only the final tools'
-      expect(tool_names(provider.requests[2])).to eq(tool_names(provider.requests[1]))
+    # A3 keeps the correction final-only: a lookup there would lose the correction. It accepts one cache miss.
+    it 'limits the correction round to the final tools' do
+      expect(tool_names(provider.requests[1])).to eq(%w[search_catalogue get_product_details submit_reply report_uncertainty])
+      expect(tool_names(provider.requests[2])).to eq(%w[submit_reply report_uncertainty])
     end
   end
 

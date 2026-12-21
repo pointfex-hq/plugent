@@ -19,6 +19,10 @@ class Plugent::Assistant::Agent::Orchestrator
       required: ['parts'], additionalProperties: false }
   )
 
+  FINAL_TOOLS = [SUBMIT.name, UNCERTAIN.name].freeze
+  FINAL_CALL_HINT = 'Call submit_reply alone and only with references from current tool results. ' \
+                    'Without them, look up the facts or finish alone with report_uncertainty.'
+
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
                  tools: Plugent::Assistant::Agent::ToolRegistry.new,
                  limits: Plugent::Assistant::Agent::Limits.from_env,
@@ -256,10 +260,8 @@ class Plugent::Assistant::Agent::Orchestrator
     trace.next_round!
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
-    definitions = final_only ? [] : @tools.definitions
-    definitions = definitions + [SUBMIT] if selectable
-    definitions = definitions + [UNCERTAIN] if final_only || @tools.any?
-    request = Contract.request(messages: messages, tools: definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
+    tools = round_tools(final_only, selectable)
+    request = Contract.request(messages: messages, tools: tools, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
@@ -273,6 +275,18 @@ class Plugent::Assistant::Agent::Orchestrator
     @guard.record_cooldown(meta: last_meta, telemetry: e.telemetry)
     @guard.settle(account_id: context.account_id, reservation: reservation, usage: nil, telemetry: e.telemetry)
     raise
+  end
+
+  # Lookup rounds send one unchanging list so providers can reuse the request prefix. An early or
+  # combined final call is rejected as a tool result and the model can still look facts up.
+  # The correction round stays final-only: a lookup there would lose the correction, so it accepts
+  # one cache miss after the system text.
+  def round_tools(final_only, selectable)
+    final = selectable ? [SUBMIT] : []
+    return [*final, UNCERTAIN] if final_only
+    return final unless @tools.any?
+
+    [*@tools.definitions, SUBMIT, UNCERTAIN]
   end
 
   def pre_send_checker(trace)
@@ -294,7 +308,8 @@ class Plugent::Assistant::Agent::Orchestrator
 
   def execute_single_tool_call(tool_call, context, trace, evidence)
     started = @clock.call
-    return reject_call(tool_call, 'malformed_arguments', 'Malformed JSON arguments.', started, trace) if tool_call.malformed?
+    error, message = precheck(tool_call)
+    return reject_call(tool_call, error, message, started, trace) if error
 
     validation = @tools.validate(tool_call.name, tool_call.arguments)
     return reject_call(tool_call, validation.error, validation.message, started, trace) unless validation.ok?
@@ -308,6 +323,12 @@ class Plugent::Assistant::Agent::Orchestrator
     result = execute_validated(tool_call.name, validation.arguments, context, evidence)
     trace.record_tool_result(tool: tool_call.name, arguments: validation.arguments, result: result, started: started)
     result
+  end
+
+  def precheck(tool_call)
+    return ['malformed_arguments', 'Malformed JSON arguments.'] if tool_call.malformed?
+
+    ['invalid_final_call', FINAL_CALL_HINT] if FINAL_TOOLS.include?(tool_call.name)
   end
 
   def execute_validated(name, arguments, context, evidence)

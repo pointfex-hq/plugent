@@ -418,6 +418,44 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect(tool_events.map { |event| [event[:status], event[:error]] }).to eq(expected_statuses)
   end
 
+  it 'rejects an early submit_reply as a tool result and lets the model read facts in the next round' do
+    early = build_call(id: 'early', name: 'submit_reply', arguments: { 'parts' => [{ 'text' => 'It is cotton.' }] })
+    provider = fake_provider(responses: [
+                               tool_response([early]),
+                               lambda { |request|
+                                 expect(JSON.parse(request.messages.last.content)).to include('ok' => false, 'error' => 'invalid_final_call')
+                                 tool_response([build_call(id: 'read', name: 'get_product_details', arguments: { 'item_id' => 101 })])
+                               },
+                               lambda { |request|
+                                 ref = JSON.parse(request.messages.last.content).fetch('claims').first.fetch('ref')
+                                 tool_response([build_call(id: 'done', name: 'submit_reply', arguments: { 'parts' => [{ 'ref' => ref }] })])
+                               }
+                             ])
+    result = described_class.new(provider: provider, tools: tools, budget: budget).call(context: context, message: 'What is the panjabi made of?')
+
+    expect(result).to include(outcome: 'answer', reply_text: include('100% Cotton'))
+    events = result.dig(:trace, :events).select { |event| event[:type] == 'tool_call' }
+    expect(events.map { |event| [event[:tool], event[:status], event[:error]] })
+      .to eq([%w[submit_reply rejected invalid_final_call], ['get_product_details', 'ok', nil]])
+    expect(provider.requests.map { |request| request.tools.map(&:name) }.uniq)
+      .to eq([%w[search_catalogue get_product_details submit_reply report_uncertainty]])
+  end
+
+  it 'rejects a final call sent together with a lookup and still runs the lookup' do
+    combined = [build_call(id: 'look', name: 'search_catalogue', arguments: { 'query' => 'panjabi' }),
+                build_call(id: 'end', name: 'report_uncertainty', arguments: { 'text' => 'Not sure.' })]
+    wording = 'I am not sure about that. Please check with the shop owner.'
+    provider = fake_provider(responses: [
+                               tool_response(combined),
+                               tool_response([build_call(id: 'final', name: 'report_uncertainty', arguments: { 'text' => wording })])
+                             ])
+    result = described_class.new(provider: provider, tools: tools, budget: budget).call(context: context, message: 'Can you gift wrap it?')
+
+    expect(result).to include(reply_text: wording, reason_code: 'evidence_unavailable')
+    events = result.dig(:trace, :events).select { |event| event[:type] == 'tool_call' }
+    expect(events.map { |event| [event[:status], event[:error]] }).to eq([['ok', nil], %w[rejected invalid_final_call]])
+  end
+
   it 'stops with safe_fallback when round budget, tool budget, or turn timeout is exhausted' do
     loop_provider = fake_provider(responses: [
                                     tool_response([build_call(id: 'c1', name: 'search_catalogue', arguments: { 'query' => 'a' })]),
