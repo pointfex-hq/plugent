@@ -3,6 +3,15 @@
 require 'rails_helper'
 
 RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
+  it 'S01-10 gives a temporary retry in English, Bangla and Banglish without referring to the Owner' do
+    { 'en' => 'try again', 'bn' => 'আবার চেষ্টা করুন', 'banglish' => 'abar try korun' }.each do |language, phrase|
+      result = described_class.retry_later(language, 'provider_timeout')
+      expect(result).to include(outcome: 'safe_fallback', reason_code: 'provider_timeout', language: language, sources: [])
+      expect(result[:reply_text]).to include(phrase)
+      expect(result[:reply_text]).not_to match(/owner|মালিক/i)
+    end
+  end
+
   let(:context) { instance_double(Plugent::AssistantContext, account_id: 17) }
   let(:message) { 'Suggest something in cotton' }
   let(:language) { 'en' }

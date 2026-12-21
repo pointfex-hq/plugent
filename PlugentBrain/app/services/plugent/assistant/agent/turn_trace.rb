@@ -19,6 +19,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @events = []
     @sources = []
     @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0 }
+    @usage_known = true
     @reserved_micro_bdt = 0
     @provider = 'openai_compatible' if ENV['PLUGENT_LIVE_PROFILE'].present? && initial_model == ENV['PLUGENT_OPENAI_COMPATIBLE_MODEL']
     @model = initial_model
@@ -70,6 +71,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @model = response.model
     telemetry = response.telemetry.is_a?(Hash) ? response.telemetry : {}
     @attempts += count_attempts(telemetry)
+    @usage_known &&= usage_complete?(response.usage)
     accumulate_usage(response.usage)
     @events << {
       type: 'model_round', round: @rounds, provider: response.provider, model: response.model,
@@ -99,6 +101,7 @@ class Plugent::Assistant::Agent::TurnTrace
     telemetry = error.telemetry.is_a?(Hash) ? error.telemetry : {}
     classifier = Plugent::Assistant::ProviderErrorClassifier
     @attempts += count_attempts(telemetry)
+    @usage_known = false
     @events << {
       type: 'provider_error', round: @rounds, error: error.message,
       http_status: telemetry[:http_status],
@@ -127,7 +130,7 @@ class Plugent::Assistant::Agent::TurnTrace
       tool_calls: @tool_calls,
       duration_ms: elapsed_ms(@started),
       reserved_micro_bdt: @reserved_micro_bdt,
-      usage: @usage.dup,
+      usage: @usage_known ? @usage.dup : nil,
       events: @events.dup
     }
   end
@@ -144,6 +147,12 @@ class Plugent::Assistant::Agent::TurnTrace
 
     %i[input_tokens output_tokens thinking_tokens].each do |key|
       @usage[key] += usage[key] if usage[key].is_a?(Integer)
+    end
+  end
+
+  def usage_complete?(usage)
+    usage.is_a?(Hash) && %i[input_tokens output_tokens thinking_tokens].all? do |key|
+      usage[key].is_a?(Integer) && usage[key] >= 0
     end
   end
 

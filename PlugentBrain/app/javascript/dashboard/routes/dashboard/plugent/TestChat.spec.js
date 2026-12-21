@@ -181,7 +181,7 @@ it('renders safe fallback notice on provider failure without leaking internals',
         status: 'completed',
         outcome: 'safe_fallback',
         reason_code: 'provider_quota',
-        reply_text: 'Sorry, I cannot confirm that right now.',
+        reply_text: 'I can’t check that right now. Please try again shortly.',
         sources: [],
         trace: {
           provider: 'groq',
@@ -202,7 +202,8 @@ it('renders safe fallback notice on provider failure without leaking internals',
   await view.get('form').trigger('submit');
   await flushPromises();
 
-  expect(view.text()).toContain('Sorry, I cannot confirm that right now.');
+  expect(view.text()).toContain('I can’t check that right now. Please try again shortly.');
+  expect(view.text()).not.toContain('shop owner');
   expect(view.text()).toContain('Safe fallback used (provider_quota).');
 });
 

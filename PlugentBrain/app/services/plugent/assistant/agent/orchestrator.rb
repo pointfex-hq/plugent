@@ -178,7 +178,7 @@ class Plugent::Assistant::Agent::Orchestrator
     end
 
     if recoverable && turn[:trace].current_claim?
-      payload = Plugent::Assistant::Agent::TerminalPlan.referral(turn[:language], reason_code)
+      payload = Plugent::Assistant::Agent::TerminalPlan.retry_later(turn[:language], reason_code)
       return build_result(payload, turn[:trace], turn[:context])
     end
 

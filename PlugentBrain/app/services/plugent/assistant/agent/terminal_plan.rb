@@ -68,10 +68,20 @@ class Plugent::Assistant::Agent::TerminalPlan
     'bn' => 'এটা নিশ্চিত করে বলতে পারছি না। দোকানের মালিকের সঙ্গে সরাসরি কথা বলে জেনে নিতে পারেন।',
     'banglish' => 'Eta niye ami sure na. Shop owner-er sathe sorasori kotha bole confirm kore nite paren.'
   }.freeze
+  RETRIES = {
+    'en' => 'I can’t check that right now. Please try again shortly.',
+    'bn' => 'এখন এটি যাচাই করতে পারছি না। কিছুক্ষণ পরে আবার চেষ্টা করুন।',
+    'banglish' => 'Ekhon eta check korte parchi na. Ektu pore abar try korun.'
+  }.freeze
 
   def self.referral(language, reason = 'evidence_unavailable')
     { outcome: 'safe_fallback', reason_code: reason, language: language,
       reply_text: REFERRALS.fetch(language, REFERRALS['en']), sources: [] }
+  end
+
+  def self.retry_later(language, reason)
+    { outcome: 'safe_fallback', reason_code: reason, language: language,
+      reply_text: RETRIES.fetch(language, RETRIES['en']), sources: [] }
   end
 
   attr_reader :evidence, :rejection, :rejection_stage, :uncertainty_requested

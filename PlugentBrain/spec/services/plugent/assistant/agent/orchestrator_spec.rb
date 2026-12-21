@@ -167,10 +167,15 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       expect(result[:reply_text]).to include('out of stock')
     end
 
-    it 'offers an owner referral without guessing on timeout or unusable final wording' do
+    it 'S01-10 returns a temporary retry on provider timeout without verified facts' do
       timeout = ->(_) { raise Plugent::Assistant::ProviderAdapter::Error.new('provider_timeout', {}) }
       failed = ask('Can I choose my own wrapping?', [timeout])
-      expect(failed).to include(outcome: 'safe_fallback', sources: [], reply_text: include('shop owner'))
+      expect(failed).to include(outcome: 'safe_fallback', reason_code: 'provider_timeout', sources: [])
+      expect(failed[:reply_text]).to include('try again')
+      expect(failed[:reply_text]).not_to match(/owner|wrapping/i)
+    end
+
+    it 'offers an owner referral without guessing on missing shop facts or unusable final wording' do
       empty = tool_response([build_call(id: 'end', name: 'report_uncertainty', arguments: {})])
       result = ask('Does this service include a guide?', [empty])
       expect(result).to include(reason_code: 'evidence_unavailable', sources: [], reply_text: include('shop owner'))
@@ -178,7 +183,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       referral = ask('Can I have a custom label?', [unsafe])
       expect(referral).to include(reason_code: 'evidence_unavailable', reply_text: include('shop owner'), trace: include(rounds: 1))
       rejected = ask('Can I get special packaging?', [text_response('DIRECT: It costs 50 BDT.'), text_response('broken {')])
-      expect(rejected).to include(outcome: 'safe_fallback', sources: [], reply_text: include('shop owner'))
+      expect(rejected).to include(outcome: 'safe_fallback', sources: [], reply_text: include('try again'))
     end
 
     it 'accepts first-round uncertainty without a catalogue read or another model call' do

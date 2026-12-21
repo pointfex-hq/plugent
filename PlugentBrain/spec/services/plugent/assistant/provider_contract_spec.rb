@@ -70,7 +70,7 @@ RSpec.describe Plugent::Assistant::ProviderContract do
       expect(captured_body['tools'].first.dig('function', 'name')).to eq('search_catalogue')
       expect(result).to have_attributes(
         tool_calls?: true, content: nil,
-        usage: { input_tokens: 90, output_tokens: 20, thinking_tokens: 15 }
+        usage: { input_tokens: 90, output_tokens: 20, thinking_tokens: 15, cached_input_tokens: nil }
       )
       expect(result.tool_calls.sole).to have_attributes(
         id: 'call_abc1', name: 'search_catalogue', arguments: { 'query' => 'cotton panjabi' }, malformed?: false
@@ -132,6 +132,23 @@ RSpec.describe Plugent::Assistant::ProviderContract do
   describe 'OpenaiCompatible adapter' do
     let(:http) { instance_double(Net::HTTP).as_null_object }
     let(:logs) { StringIO.new }
+
+    it 'S05-05 treats missing or invalid cached usage as unknown without subtracting from input' do
+      adapter = Plugent::Assistant::OpenaiCompatible.allocate
+      parse = lambda do |usage|
+        adapter.send(:extract_completion_usage, { 'usage' => usage }, {})
+      end
+      valid = parse.call('prompt_tokens' => 40, 'completion_tokens' => 12,
+                         'prompt_tokens_details' => { 'cached_tokens' => 15 })
+      expect(valid).to include(input_tokens: 40, output_tokens: 12, cached_input_tokens: 15)
+      [nil, -1, 41, '15'].each do |cached|
+        usage = { 'prompt_tokens' => 40, 'completion_tokens' => 12 }
+        usage['prompt_tokens_details'] = { 'cached_tokens' => cached } unless cached.nil?
+        expect(parse.call(usage)).to include(input_tokens: 40, cached_input_tokens: nil)
+      end
+      expect(parse.call('prompt_tokens' => 40, 'prompt_tokens_details' => 'bad'))
+        .to include(input_tokens: 40, cached_input_tokens: nil)
+    end
 
     it 'distinguishes an empty completion from a missing message or refusal' do
       adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
