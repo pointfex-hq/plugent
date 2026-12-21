@@ -1,6 +1,6 @@
 # Hybrid search and prompt caching plan
 
-**Status** · In progress on `jihad/search-and-caching`. Step 0 done. **Revision** · Written 2026-12-21 against `dev-next` 6b61d8e. Line numbers refer to that revision and will drift. **Purpose** · Shared task list and context for implementing hybrid search (RAG inside the existing tools) and provider prompt caching, one task per chat.
+**Status** · Done on `jihad/search-and-caching` except A7, which waits for separate written approval. Not yet reviewed or merged. **Revision** · Written 2026-12-21 against `dev-next` 6b61d8e and completed the same day. Code last tested at `10f8b4c`. Line numbers refer to the first revision and will drift. **Continuing purpose** · Record of the decisions, calibration and results behind hybrid search and prompt caching, the procedure for A7, and the open items listed in `docs/ROADMAP.md`.
 
 Paste the [master prompt](#master-prompt) at the start of every task chat. Mark a task `[x]` and add its results under it when it is done.
 
@@ -314,12 +314,26 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
 
 ## Finish
 
-- [ ] **C1 Regression.** Run `node scripts/local.cjs test`, the Option B scorecard and `python3 tools/preflight/test_preflight.py`. Record the real pass, fail and pending counts.
-- [ ] **C2 Documentation.** Update `README.md`, `AGENTS.md`, `docs/SYSTEM.md` and `docs/ROADMAP.md` together. Mark this file with its final status, revision and continuing purpose.
+- [x] **C1 Regression.** Run `node scripts/local.cjs test`, the Option B scorecard and `python3 tools/preflight/test_preflight.py`. Record the real pass, fail and pending counts.
+  - `node scripts/local.cjs test` at `10f8b4c` (fresh test image, disposable project, volumes removed afterwards, exit 0, Rails part 2 min 22 s):
+    - Rails: 729 examples, 0 failures, 6 pending. The pending are five MFA examples skipped because MFA is not configured, and the opt-in live Groq smoke test.
+    - Vitest: 9 files, 99 tests passed.
+    - Option B scorecard: 29 runs, 487 assertions, 0 failures, 0 errors.
+  - The text encoder is not part of this run, so it covers keyword and spelling search. Meaning mode was covered by the evaluation, meaning and index specs in B5–B7.
+  - `python3 -I tools/preflight/test_preflight.py`: 14 tests OK. The preflight's own table list is out of date (see known issues).
+- [x] **C2 Documentation.** Update `README.md`, `AGENTS.md`, `docs/SYSTEM.md` and `docs/ROADMAP.md` together. Mark this file with its final status, revision and continuing purpose.
+  - `README.md`: search behaviour and the off-by-default encoder in the Test Chat section; the optional `cachedInputUsdPerMillion` and the Platform Admin cache figure in the live-mode section.
+  - `AGENTS.md`: one rule for search order, embeddings, the stable prompt prefix, no cross-turn caching and full-price reservation.
+  - `docs/SYSTEM.md`: a Search row in the code map and a "Search and prompt caching" section.
+  - `docs/ROADMAP.md`: results and open work for this branch at the top.
+  - `docs/DEVELOPER-SETUP.md`: the optional cached rate beside the `live.json` example.
+  - This file: final status, revision and continuing purpose at the top.
 
 **Order** · T0.1, T0.2, A1–A5, B1, B2–B5, B6–B7, A6, A7 when approved, then C1 and C2. Use one branch per task from the latest `dev-next`. Keep database and interface changes in separate PRs.
 
-## Known issue outside this plan
+## Known issues outside this plan
+
+`tools/preflight/preflight.py` lists the `plugent` tables from before B09. It lacks the five `live_*` tables, `publication_requests`, `publication_versions` and now `search_embeddings`, and its grant check expects insert and update on every table. A receipt from today's schema would fail. Found while running C1. The unit tests pass because they build the receipt from that same list.
 
 `get_delivery_fee.rb:123` matches area names anywhere in the location text. "Mohammadpur, Magura" would likely get the inside-Dhaka fee, although `docs/SYSTEM.md` describes exact matching. This was found by reading the code, not by running it.
 
