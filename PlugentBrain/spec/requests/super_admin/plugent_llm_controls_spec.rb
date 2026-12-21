@@ -116,6 +116,9 @@ RSpec.describe 'SuperAdmin::PlugentLlmControls', type: :request do
       expect(section).to include('আজকের প্রম্পট ক্যাশ', "তারিখ: #{today} (বাংলাদেশ সময়)", 'জানানো প্রম্পট টোকেনের 70%',
                                  '12,000টির মধ্যে 8,448টি')
 
+      tables = Nokogiri::HTML(response.body).css('table')
+      expect(tables.map { |table| table.parent['data-testid'] }).to eq(%w[table-scroll table-scroll])
+
       get '/super_admin/plugent_llm_controls', params: { locale: 'xx' }
       expect(response.body).to include('<html lang="en">', '70% of reported prompt tokens')
     end
