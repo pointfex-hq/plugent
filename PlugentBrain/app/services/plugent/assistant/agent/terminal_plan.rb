@@ -80,6 +80,7 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def self.retry_later(language, reason)
+    language = 'bn' if language == 'mixed'
     { outcome: 'safe_fallback', reason_code: reason, language: language,
       reply_text: RETRIES.fetch(language, RETRIES['en']), sources: [] }
   end

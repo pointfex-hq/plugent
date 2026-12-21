@@ -22,4 +22,10 @@ RSpec.describe Plugent::Assistant::FailureFallback do
     with_modified_env(PLUGENT_SALES_AWARE_FALLBACK: nil) { expect(described_class.enabled?).to be(false) }
     with_modified_env(PLUGENT_SALES_AWARE_FALLBACK: 'true') { expect(described_class.enabled?).to be(true) }
   end
+
+  it 'uses Bengali for mixed-script questions containing a Latin product identifier' do
+    result = described_class.reply(message: 'AB-1 দাম কত?', language: 'mixed')
+    expect(result[:text]).to eq(described_class::TEXT.fetch('bn').fetch('price'))
+    expect(Plugent::Assistant::Agent::TerminalPlan.retry_later('mixed', 'provider_timeout')[:language]).to eq('bn')
+  end
 end

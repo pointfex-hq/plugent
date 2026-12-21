@@ -114,7 +114,8 @@ it('keeps a new accepted reply when an older history request arrives late', asyn
   });
   const view = mountTestChat();
   await flushPromises();
-  await submitPreview(view, 'New question');
+  await view.get('#plugent-preview-text').setValue('New question');
+  await view.get('form').trigger('submit');
   await flushPromises();
   finishHistory({
     data: {

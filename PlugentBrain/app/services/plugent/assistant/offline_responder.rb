@@ -26,6 +26,7 @@ class Plugent::Assistant::OfflineResponder
   end
 
   def call(context:, message:, language:, session_state: nil)
+    language = 'bn' if language == 'mixed'
     parsed = Plugent::Assistant::OfflinePatterns.match(message)
     return unless parsed
 

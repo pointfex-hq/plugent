@@ -6,7 +6,8 @@ module Plugent::Assistant::FailureFallback
   INTENTS = %w[purchase price availability delivery comparison support general].freeze
   RULES = {
     'support' => /\b(?:complaint|complain|broken|damaged|refund|support)\b|অভিযোগ|নষ্ট|ভাঙা|রিফান্ড|ফেরত/i,
-    'purchase' => /\b(?:i\s+(?:want|would\s+like)\s+to\s+(?:buy|purchase|order)|kinte\s+chai|order\s+kor(?:bo|te\s+chai))\b|কিনতে\s*চাই|অর্ডার\s*কর(?:ব|তে\s*চাই)/i,
+    'purchase' => /\b(?:i\s+(?:want|would\s+like)\s+to\s+(?:buy|purchase|order)|kinte\s+chai|order\s+kor(?:bo|te\s+chai))\b|
+                   কিনতে\s*চাই|অর্ডার\s*কর(?:ব|তে\s*চাই)/ix,
     'price' => /\b(?:price|cost|dam|daam)\b|দাম|মূল্য/i,
     'availability' => /\b(?:stock|available|availability)\b|স্টক|পাওয়া\s*যা|পাওয়া\s*যা/i,
     'delivery' => /\b(?:delivery|shipping|deliver|patha(?:n|ben))\b|ডেলিভারি|পাঠাবেন/i,
@@ -51,6 +52,7 @@ module Plugent::Assistant::FailureFallback
   end
 
   def reply(message:, language:)
+    language = 'bn' if language == 'mixed'
     detected = intent(message)
     wording = TEXT.fetch(language, TEXT.fetch('en'))[detected]
     wording ||= Plugent::Assistant::Agent::TerminalPlan::RETRIES.fetch(language, Plugent::Assistant::Agent::TerminalPlan::RETRIES.fetch('en'))
