@@ -1,6 +1,6 @@
 # Working on Plugent
 
-The current S01–S07 execution record is [docs/specs/assistant/IMPLEMENTATION_STATUS.md](docs/specs/assistant/IMPLEMENTATION_STATUS.md). The user selected `naim/beta-planning-implementation` for this run. Keep measured partial changes separate from unimplemented cases and customer readiness.
+The current S01–S07 execution record is [docs/specs/assistant/IMPLEMENTATION_STATUS.md](docs/specs/assistant/IMPLEMENTATION_STATUS.md). The user reconfirmed `naim/beta-planning-implementation`; continue on it and preserve existing changes. Owner preview recording, multilingual outage fallback and bounded full knowledge reads have partial local proof. Follow [sales resilience](docs/specs/assistant/SALES_RESILIENCE.md) for the supplied fallback/handoff prompt. Saved preview history is not durable accepted-cart recovery, a buyer outbox or notification receipt. Keep displayed choices separate from undisplayed search candidates. A completed retry can retain an explicit new buyer SKU as unverified intent and suspend prior cart references; it cannot install a proposed replacement cart. Use the sales journey manifest for multi-message regressions. Keep measured partial changes separate from unimplemented cases and customer readiness.
 
 Use [the master implementation prompt](docs/MASTER_IMPLEMENTATION_PROMPT.md) when assigned the complete S01–S07 transformation. Record real execution in `docs/specs/assistant/IMPLEMENTATION_STATUS.md` when implementation begins; the master prompt does not override repository authorization or source-backed safeguards.
 
@@ -9,6 +9,8 @@ For token optimization follow [S07](docs/specs/assistant/S07_TOKEN_EFFICIENCY.md
 Check ambiguous follow-ups against published attributes before accepting a recovered price or stock answer. Keep item-level colour on a quote only when its published variants have no colour option. Treat competing delivery areas as unresolved.
 
 Keep quote recovery tied to current calculator references and explicit buyer quantities. Test rejected uncertainty and provider timeouts offline with scripted responses. Owner referrals must never invent contact details or update cart memory.
+
+For this 2026-12-21 run the user subsequently authorized bounded private Torve API verification after the offline checks. Use the existing private `laguna-xs-2-1` profile and caps; record live results separately. This does not authorize customer messages, public exposure, other models or deployment. Keep keys in the worker secret mount.
 
 For engine changes consult the matching step in docs/true-agentic-upgrade-plan-by-orion.md. Part 1 includes opt-in Docker provider settings and accepted cart memory. Keep the local stack offline during development. Live verification requires separate authorization. Preserve the B09 publication and stale-turn checks. Never grant web or worker processes permission to publish snapshots.
 

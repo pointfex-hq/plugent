@@ -48,10 +48,14 @@ begin
       end
     end
   end
-  files = %w[agent/prompt_builder.rb agent/terminal_plan.rb agent/orchestrator.rb agent/turn_trace.rb failure_fallback.rb]
+  files = %w[agent/prompt_builder.rb agent/terminal_plan.rb agent/orchestrator.rb agent/turn_trace.rb agent/limits.rb
+             agent/displayed_choice.rb agent/pending_subject.rb agent/quote_request.rb agent/session_context.rb
+             agent/session_details.rb agent/turn_evidence.rb agent/evidence_recovery.rb agent/recommendation_evaluator.rb
+             agent_runtime.rb failure_fallback.rb offline_responder.rb provider_contract.rb tools/business_tools.rb tools/search_shop_knowledge.rb]
   hashes = files.to_h { |path| [path, Digest::SHA256.file(Rails.root.join('app/services/plugent/assistant', path)).hexdigest] }
   puts JSON.generate(measurement_version: 1, corpus_sha256: Digest::SHA256.file(corpus_path).hexdigest,
-                     source_sha256: hashes, provider: 'scripted-no-network', tokens: nil, cost: nil,
+                     source_sha256: hashes, wire_schema_sha256: Digest::SHA256.file(File.join(__dir__, 'option_b_schemas.json')).hexdigest,
+                     provider: 'scripted-no-network', tokens: nil, cost: nil,
                      limitation: 'No tokenizer, provider spend, seller-answer utility, fluency or live latency evidence', cases: rows)
 ensure
   original.nil? ? ENV.delete('PLUGENT_SALES_AWARE_FALLBACK') : ENV['PLUGENT_SALES_AWARE_FALLBACK'] = original

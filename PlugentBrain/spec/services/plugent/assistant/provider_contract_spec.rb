@@ -177,6 +177,8 @@ RSpec.describe Plugent::Assistant::ProviderContract do
       )
       expect(provider).to be_configured
 
+      expect(provider.send(:build_completion_request, request)['Connection']).to eq('close')
+
       response = Net::HTTPOK.new('1.1', '200', 'OK')
       allow(response).to receive(:body).and_return(
         JSON.generate(

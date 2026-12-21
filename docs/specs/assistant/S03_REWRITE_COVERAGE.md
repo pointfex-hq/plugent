@@ -1,6 +1,6 @@
 # S03 — Contextual rewrite and retrieval coverage
 
-**Status:** Proposed, revision 2, 2026-12-21; no runtime implementation. Baseline `6b61d8e`. Owner: retrieval/engine contributor. Depends on S01 boundary; can be developed using current accepted preview fixtures while S02 is built. Durable-channel integration waits for S02. Shared [contracts and gates](CONTRACTS_AND_GATES.md) apply.
+**Status:** Partial offline implementation, revision 3, 2026-12-21. Commit `b174964` adds an opt-in full-body query through the existing bounded tool and preserves separate published conditions/exceptions. S03-04 has narrow tool/tenant/byte-bound proof. CanonicalQuestion, cursor continuation and complete S03 gates remain pending; see [execution status](IMPLEMENTATION_STATUS.md). Baseline `6b61d8e`. Owner: retrieval/engine contributor. Depends on S01 boundary; can be developed using current accepted preview fixtures while S02 is built. Durable-channel integration waits for S02. Shared [contracts and gates](CONTRACTS_AND_GATES.md) apply.
 
 ## Contract and routing
 

@@ -4,6 +4,9 @@
 # Model prose cannot independently establish prices, fees, discounts,
 # availability/sizing, shop policies, fulfillment timelines, or commitments.
 class Plugent::Assistant::Agent::DirectReplyBoundary
+  COMPATIBILITY_ASSERTION = /\b(?:it|this|that)\s+(?:(?:will|can|should|does)\s+)?(?:fits?|holds?)\b|\b(?:is|are)\s+(?:fully\s+)?compatible\b|(?:এটা|এটি|ওটা)\s+ফিট\s+হবে|\b(?:eta|oita)\s+fit\s+hobe\b/i
+  HEALTH_SUITABILITY = /\b(?:safe|suitable|effective|approved)\s+for\s+(?:fungal\s+acne|acne|eczema|rosacea|sensitive\s+skin)\b|(?:ব্রণ|একজিমা|সংবেদনশীল\s+ত্বক).{0,30}(?:নিরাপদ|উপযোগী)/i
+  TRAIT_UNCERTAINTY = /\A(?:i|we)\s+(?:cannot|can't)\s+(?:confirm|verify)\s+(?:(?:whether|if)\s+)?(?:it|this|that)\s+(?:fits?|is\s+(?:safe|suitable)\s+for\s+(?:fungal\s+acne|acne|eczema|rosacea|sensitive\s+skin))[.!?]?\z/i
   DEICTIC_COMMERCE = /
     \b(?:your|my|our|this|that|these|those|every|each|all|any)\s+(?:[a-z]+\s+){0,2}
     (?:parcel|package|shipment|courier|order|purchase|sale|transaction|payment|
@@ -167,6 +170,7 @@ class Plugent::Assistant::Agent::DirectReplyBoundary
   def self.seller_claim?(text)
     normalized = text.to_s.unicode_normalize(:nfkc).tr('’', "'")
     return true if Plugent::Assistant::Router::SKU.match?(normalized)
+    return true if (COMPATIBILITY_ASSERTION.match?(normalized) || HEALTH_SUITABILITY.match?(normalized)) && !TRAIT_UNCERTAINTY.match?(normalized)
 
     DEICTIC_COMMERCE.match?(normalized) || FULFILLMENT_NOUN.match?(normalized) ||
       protected_claim?(normalized) || policy_claim?(normalized) || COMMITMENT_AND_CONTACT.match?(normalized)

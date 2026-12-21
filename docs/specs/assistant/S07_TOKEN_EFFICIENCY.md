@@ -1,6 +1,6 @@
 # S07 — Token efficiency with preserved answer quality
 
-**Status:** Partial offline implementation, 2026-12-21; source baseline `6b61d8e`. Stable prompt prefix and 78-byte reduction on one fictional request measured; S07-08 missing usage is marked unknown in a focused test. Token/cost savings and other S07 cases remain unverified. See [execution status](IMPLEMENTATION_STATUS.md). Owner: engine contributor with provider/accounting reviewer. Uses [shared contracts and gates](CONTRACTS_AND_GATES.md). S02–S06 are not blanket prerequisites. Response reuse uses S05 eligibility. Durable context integration uses S02.
+**Status:** Partial offline implementation, 2026-12-21; source baseline `6b61d8e`. Stable prompt prefix and 78-byte reduction on one fictional request measured; S07-08 missing usage is marked unknown in a focused test. Commit `067ba20` also counts serialized request/response contract bytes across attempts and keeps router-hidden failed usage unknown. The frozen 270-run failure comparison measures bytes and functional outcomes; token/cost savings and other S07 cases remain unverified. See [execution status](IMPLEMENTATION_STATUS.md). Owner: engine contributor with provider/accounting reviewer. Uses [shared contracts and gates](CONTRACTS_AND_GATES.md). S02–S06 are not blanket prerequisites. Response reuse uses S05 eligibility. Durable context integration uses S02.
 
 ## Outcome and measurement
 

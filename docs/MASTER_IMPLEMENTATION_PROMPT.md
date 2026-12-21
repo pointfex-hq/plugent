@@ -1,6 +1,6 @@
 # Plugent master implementation prompt
 
-**Status:** Execution instructions prepared, 2026-12-21. Planning baseline `6b61d8e`; actual implementation baseline must be refreshed from `dev-next`. The instructions below describe work for an AI coding agent; saving this document does not run them or authorize a live provider/channel. Continuing purpose: one entry point for the S01–S07 transformation and resumable evidence.
+**Status:** Execution in progress on the user-selected `naim/beta-planning-implementation`, 2026-12-21; [actual results](specs/assistant/IMPLEMENTATION_STATUS.md). Planning baseline `6b61d8e`; actual implementation baseline must be refreshed from `dev-next`. The instructions below describe work for an AI coding agent; saving this document does not run them or authorize a live provider/channel. Continuing purpose: one entry point for the S01–S07 transformation and resumable evidence.
 
 Copy the following prompt into an AI coding agent opened at this repository. Keep the referenced planning files available in the implementation checkout. The short invocation at the end can be used when the agent can already read this file.
 
@@ -23,6 +23,10 @@ Improve retrieval and token efficiency based on measured misses and waste. Prese
 3. Feature work branches from updated `dev-next` and targets it; `main` is for reviewed releases and old `dev` stays available for reproduction. Fetch and inspect upstream before selecting an implementation baseline. A dirty planning checkout must not be switched/reset to do this: use a separate worktree/checkout and transfer only the reviewed planning files, preserving their original copies. Do not transfer secrets or unrelated local configuration. If upstream differs, record the compatibility assessment and adjust the active spec against current code.
 4. Planning source revision `6b61d8e` is historical context, not an instruction to overwrite newer code. Do not run destructive resets, broad rewrites or delete user data. Do not install unrelated databases/frameworks. Keep the core in PlugentBrain, using the existing Rails/Vue/Postgres/Redis/Sidekiq stack and Active Storage boundary.
 5. Inspect existing provider, database and local-stack mode before startup. Use `ops/local` and `scripts/local.cjs` according to README. Work offline with fictional data and scripted provider responses. Do not resume a previously live stack without switching it to the documented offline profile. Do not open public tunnels, send customer messages, call paid/free external AI APIs, enable photo matching, run independent holdouts, push/merge or deploy under this prompt. These require separate explicit authorization. API keys being available is not that authorization.
+
+## Supplied sales-resilience prompt
+
+Apply [sales resilience](specs/assistant/SALES_RESILIENCE.md) alongside S01/S02/S06. Provider failure, unresolved shop facts and explicit buyer intent are separate axes. Preserve meaningful unanswered input through the durable ingress/inquiry path when implemented. Only acknowledge inquiry persistence after its transaction commits; only acknowledge notification delivery after the channel receipt exists. Keep Owner tasks and takeover separate from operational retry. Reuse existing notification preferences and transport boundaries after inspecting their actual contracts; a buyer WhatsApp channel does not establish a configured Owner alert integration. The execution ledger records implemented versus pending inquiry/outbox cases.
 
 ## Requirements that every slice preserves
 

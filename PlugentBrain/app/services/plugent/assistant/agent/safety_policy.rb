@@ -35,7 +35,8 @@ class Plugent::Assistant::Agent::SafetyPolicy
   end
 
   def self.text_boundary(text, language)
-    if COMPLAINT.match?(text) || LegacyReply::MISSED_VISIT.match?(text) || handoff_request?(text)
+    if COMPLAINT.match?(text) || LegacyReply::MISSED_VISIT.match?(text) || handoff_request?(text) ||
+       Plugent::Assistant::Agent::OrderActionRequest.human_required?(text)
       return handoff_result('human_needed', language, HUMAN_HANDOFF_REPLIES.fetch(language))
     end
     return result('safe_fallback', 'unsafe_prompt', language, fallback_reply(language)) if LegacyReply::INJECTION.match?(text)

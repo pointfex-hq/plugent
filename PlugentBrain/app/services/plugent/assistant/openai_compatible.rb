@@ -22,6 +22,8 @@ class Plugent::Assistant::OpenaiCompatible < Plugent::Assistant::ProviderAdapter
     http_request = Net::HTTP::Post.new("#{base_path}/chat/completions")
     http_request['Authorization'] = "Bearer #{@key}" if @key.present?
     http_request['Content-Type'] = 'application/json'
+    # Each call owns its connection; EOF-delimited gateways must close it after the reply.
+    http_request['Connection'] = 'close'
     http_request.body = JSON.generate(completion_payload(request))
     http_request
   end
