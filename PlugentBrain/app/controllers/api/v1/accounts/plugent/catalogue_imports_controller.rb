@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::CatalogueImportsController < Api::V1::Accounts::Plugent::BaseController
+  after_action :queue_search_index, only: :confirm
   PREVIEW_ID = /\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z/i
 
   def template

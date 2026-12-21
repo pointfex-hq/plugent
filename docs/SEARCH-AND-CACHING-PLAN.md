@@ -171,11 +171,31 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
     - constraints reject duplicates, unknown kinds, other vector sizes and bad digests;
     - the migration runs down and back up with its policies.
   - Run: fresh `db:drop db:create db:schema:load` on a new disposable stack (the machine had rebooted), then `spec/db`, `spec/services/plugent`, `spec/jobs/plugent` and `spec/requests/api/v1/accounts/plugent`: 556 examples, 0 failures, 1 pending. Option B scorecard 29 runs, 0 failures. A schema dump from the loaded database ends with `PlugentSearchEmbeddingsSchemaV1.install(connection, force: :cascade)` at version `2026_12_21_090000`. RuboCop: new files clean. The dumper keeps its 3 earlier offenses.
-- [ ] **B4 Indexing.**
+- [x] **B4 Indexing.**
   - Add a job modelled on `IndexCataloguePhotoJob`, enqueued after an owner saves a knowledge entry or catalogue item. It embeds the public text at the current revision.
   - Public text means: knowledge title, body, aliases and category; item name, category, description, public custom fields, aliases and public variant options.
   - Add a reconcile cron in `config/schedule.yml` for live rows without a vector. Decide which database context it runs in without granting broad access.
   - Skip quietly when the encoder is off or down.
+  - **Result.** `Plugent::SearchIndex` (`app/services/plugent/search_index.rb`) brings one shop's vectors into line with its published rows. `Plugent::SearchEmbedding` is the model (`has_neighbors :embedding, dimensions: 384`).
+  - **Decision, what text:** the indexer embeds published (`live_*`) rows, not seller drafts. Search joins live rows, and a trigger can withdraw a live value (custom fields, price or stock) without bumping the revision. So a vector is kept only while its live row has the same kind, id, revision, model version **and** content digest. Only rows search can return are indexed: `visible_to_assistant` items and `eligible_for_assistant` knowledge. The scheduled-window and private filters therefore apply too.
+  - Public text (`SearchIndex::PublicText`):
+    - knowledge: title, aliases, category and body;
+    - items: name, category, description, public template fields as "material: Cotton", values of published owner fields, string `assistant_aliases` and public variant option values.
+    - Private custom fields, variant `internal_notes`, hidden items, private, inactive or expired knowledge and other shops never reach the encoder. The spec checks for markers.
+  - **Decision, which database context:** reads use a read-only transaction with runtime role `assistant` (the published read policy). Writes use runtime role `indexer` (B3's single-shop policy). Neither sets an actor, and both check that the account is active and not marked for deletion. `SearchIndex::Context` mirrors `AssistantContext` and requires a top-level transaction. Jobs never act as the owner.
+  - Each run removes every vector that no longer matches: deleted, hidden or changed records, old revisions and other model versions. It reuses an existing vector when only the revision changed and the text did not, as with a price edit. It embeds the rest in batches of 32, at most 256 a run. On `TextEncoder::Unavailable` it keeps what it has, still applies removals, and reports the rest as `pending` for the next run. Inserts use `insert_all` with the unique index, so repeated or concurrent runs do no harm.
+  - Triggers:
+    - `after_action :queue_search_index` on successful Owner writes: knowledge create and update, catalogue create, update and destroy, variants, import confirm, shop fields, and publication submit (`AnswerPreviewController#create`). The publisher consumes requests every second.
+    - `IndexSearchEmbeddingsJob.enqueue` queues a shop at most once per 15 s (Redis `SET NX EX`), waits 15 s, and does nothing if Redis fails.
+    - Cron `plugent_reconcile_search_embeddings_job` runs every 10 minutes (`ReconcileSearchEmbeddingsJob`) and queues one job per active account with `plugent_catalogue_started`.
+    - All of these do nothing when `PLUGENT_TEXT_ENCODER_URL` is unset.
+    - Known limit: vectors left over after the encoder is turned off are never read, because search needs a query vector. They are removed on the first run after it is back on, and account deletion cascades.
+  - Specs:
+    - `search_index_spec.rb` (6) runs as the restricted role with published fixtures and a fake encoder. It covers public text only; no shop-version bump; a no-op second run; reuse on a new revision; re-embedding on new text; removal for hidden records and old model versions; removals during an encoder outage; and per-shop isolation.
+    - `index_search_embeddings_job_spec.rb` (3) and `reconcile_search_embeddings_job_spec.rb` (1) cover debounce, encoder off, Redis down, unavailable shop, and which accounts are queued.
+    - `search_index_enqueue_spec.rb` (2): a successful Owner save queues the shop, a rejected save or a staff request does not, and nothing is queued with the encoder off.
+  - Run: `spec/db`, `spec/services/plugent`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent` and `spec/configs`: 571 examples, 0 failures, 1 pending. New files RuboCop clean.
+  - The owner-visible count of entries waiting for indexing is B7.
 - [ ] **B5 Knowledge meaning match.**
   - In `search_shop_knowledge`, embed the buyer query before opening the read transaction. Join live rows to vectors on ID, revision and model version inside the existing applicable scope. Take the top results above a minimum similarity and merge with keyword and spelling results by rank.
   - Encoder time counts against the turn deadline. On timeout, fall back to keyword.

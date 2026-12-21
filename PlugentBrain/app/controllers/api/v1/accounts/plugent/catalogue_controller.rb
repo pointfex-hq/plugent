@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::CatalogueController < Api::V1::Accounts::Plugent::BaseController
+  after_action :queue_search_index, only: %i[create update destroy]
   PAGE_SIZE = 50
   CURSOR = /\A[1-9]\d{0,18}\z/
   TEXT_FIELDS = %w[kind name sku price_mode status description category].freeze
