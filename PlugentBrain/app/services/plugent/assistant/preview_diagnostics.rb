@@ -25,8 +25,16 @@ module Plugent::Assistant::PreviewDiagnostics
       model: known_model(value[:model]),
       rounds: number(value[:rounds]), attempts: number(value[:attempts]), tool_calls: number(value[:tool_calls]),
       duration_ms: number(value[:duration_ms]), reserved_micro_bdt: number(value[:reserved_micro_bdt]),
+      usage: usage(value[:usage]),
       events: events.filter_map { |entry| event(entry) }
     }
+  end
+
+  # Token counts only. Cached input stays absent when the provider did not report it.
+  def usage(value)
+    return unless value.is_a?(Hash)
+
+    %i[input_tokens output_tokens cached_input_tokens].to_h { |key| [key, number(value[key])] }.compact
   end
 
   def known_model(value)
@@ -55,7 +63,13 @@ module Plugent::Assistant::PreviewDiagnostics
       provider_error_code: classifier.allowlisted_error_code(entry[:provider_error_code]),
       wire_bytes: number(entry[:wire_bytes]),
       estimated_input_tokens: number(entry[:estimated_input_tokens])
-    }
+    }.merge(round_usage(entry))
+  end
+
+  def round_usage(entry)
+    return {} unless entry[:type] == 'model_round' && entry[:usage].is_a?(Hash)
+
+    { input_tokens: number(entry[:usage][:input_tokens]), cached_input_tokens: number(entry[:usage][:cached_input_tokens]) }
   end
 
   def http_status(value)

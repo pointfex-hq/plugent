@@ -214,6 +214,13 @@ class Plugent::Assistant::ProviderAdapter
     value if value.is_a?(Integer) && value >= 0
   end
 
+  # Cached prompt tokens are a subset of input tokens. A missing or inconsistent count stays unknown
+  # (nil) rather than zero, so it can never lower a charge or overstate cache use.
+  def cached_count(value, input_tokens)
+    cached = count(value)
+    cached if cached && (input_tokens.nil? || cached <= input_tokens)
+  end
+
   def attempt_meta(http_request)
     { provider: provider_name, model: model, rates: Plugent::Assistant::ProviderPricing.resolve_rates(self),
       profile_key: profile_key, profile_fingerprint: profile_fingerprint,

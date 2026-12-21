@@ -134,8 +134,11 @@ class Plugent::Assistant::OpenaiCompatible < Plugent::Assistant::ProviderAdapter
     reasoning = [reported, completion].min if completion
     output_tokens = completion && (completion - reasoning)
     input_tokens = count(usage['prompt_tokens'])
-    trace.merge!(input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning)
-    { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning }
+    details = usage['prompt_tokens_details']
+    cached = cached_count(details['cached_tokens'], input_tokens) if details.is_a?(Hash)
+    counts = { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning, cached_input_tokens: cached }
+    trace.merge!(counts)
+    counts
   end
 
   def parse_tool_calls(raw_calls)

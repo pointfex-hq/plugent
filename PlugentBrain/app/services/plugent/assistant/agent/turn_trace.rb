@@ -18,7 +18,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @seen_calls = Hash.new(0)
     @events = []
     @sources = []
-    @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0 }
+    @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cached_input_tokens: nil }
     @reserved_micro_bdt = 0
     @provider = 'openai_compatible' if ENV['PLUGENT_LIVE_PROFILE'].present? && initial_model == ENV['PLUGENT_OPENAI_COMPATIBLE_MODEL']
     @model = initial_model
@@ -145,6 +145,9 @@ class Plugent::Assistant::Agent::TurnTrace
     %i[input_tokens output_tokens thinking_tokens].each do |key|
       @usage[key] += usage[key] if usage[key].is_a?(Integer)
     end
+    # Stays nil until a provider reports cached tokens, so "not reported" differs from zero.
+    cached = usage[:cached_input_tokens]
+    @usage[:cached_input_tokens] = @usage[:cached_input_tokens].to_i + cached if cached.is_a?(Integer)
   end
 
   def summarize_result(result)

@@ -191,8 +191,10 @@ class Plugent::Assistant::Gemini < Plugent::Assistant::ProviderAdapter
     input_tokens = count(usage['promptTokenCount'])
     output_tokens = count(usage['candidatesTokenCount'])
     thinking_tokens = count(usage.fetch('thoughtsTokenCount', 0)) unless usage.empty?
-    trace.merge!(input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: thinking_tokens)
-    { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: thinking_tokens }
+    cached = cached_count(usage['cachedContentTokenCount'], input_tokens)
+    counts = { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: thinking_tokens, cached_input_tokens: cached }
+    trace.merge!(counts)
+    counts
   end
 
   def normalize_gemini_finish_reason(raw, tool_calls)

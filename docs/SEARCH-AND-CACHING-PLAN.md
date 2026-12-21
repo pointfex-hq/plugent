@@ -88,11 +88,20 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
   - Because A3 keeps the correction final-only, Laguna and OpenAI-style providers still lose the cache after the system text on this round. A4 makes the messages ready if A7 shows a full tool list is safe there.
   - Specs: the A1 correction example is no longer pending and checks that exactly one message, the feedback, is appended. Two correction-round lambdas (`orchestrator_spec.rb` "allows the correction round…" and the A1 spec) now read claims from the last tool message instead of the last message.
   - Run: `spec/services/plugent/assistant`, `spec/jobs/plugent` and `spec/requests/api/v1/accounts/plugent`, 488 examples, 0 failures, 1 pending (existing live-provider example). Option B scorecard 29 runs, 0 failures. RuboCop: no new offenses.
-- [ ] **A5 Read cached tokens.**
+- [x] **A5 Read cached tokens.**
   - In `openai_compatible.rb` `extract_completion_usage`, read `usage.prompt_tokens_details.cached_tokens`, or the field T0.1 found. In `gemini.rb`, read `usageMetadata.cachedContentTokenCount`. Check Groq's usage shape.
   - Add the value to the trace, then to the `PreviewDiagnostics` allowlist, then show it in the Test Chat execution trace in English and Bangla.
   - While editing the trace, add `calculate_quote` and `list_catalogue_overview` to the tool list at `TestChat.vue:244`. They currently show as "-".
   - Specs: `provider_contract_spec.rb`, `preview_diagnostics_spec.rb`, `TestChat.spec.js`.
+  - **Result.** `OpenaiCompatible#extract_completion_usage` reads `usage.prompt_tokens_details.cached_tokens`, which Groq's agent path also uses through inheritance. The Groq-only `parse` is the legacy structured path and is unchanged. `Gemini#extract_gemini_usage` reads `usageMetadata.cachedContentTokenCount`.
+  - `ProviderAdapter#cached_count` keeps a missing, malformed, negative or larger-than-input count as `nil`, never zero, per T0.1.
+  - `TurnTrace` sums `cached_input_tokens` and leaves the turn total `nil` until some round reports a count. Model-round events already carry each round's usage.
+  - `PreviewDiagnostics` now allowlists turn `usage` (input, output and cached counts only) and per-round `input_tokens` and `cached_input_tokens` on `model_round` events. Unreported cached tokens stay absent.
+  - Test Chat's execution trace shows "Prompt tokens … · output … · reused from cache …" and one line per model round, with "not reported" / "জানানো হয়নি" when the provider sent no count, in English and Bangla. `list_catalogue_overview` and `calculate_quote` now show by name.
+  - The ledger still charges full price. A6 will use the cached count.
+  - Specs: OpenAI-compatible and Gemini parsing (present, absent, malformed, inconsistent), the diagnostics allowlist with markers, turn accumulation in `orchestrator_prefix_spec.rb`, and a TestChat test covering both languages and the new tool names. The Groq usage expectation in `provider_contract_spec.rb` now includes `cached_input_tokens: nil`.
+  - Run: Rails (`spec/services/plugent/assistant`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent`), 491 examples, 0 failures, 1 pending (existing live-provider example), plus 8 examples in `orchestrator_prefix_spec.rb`, 0 failures. Frontend Plugent folder 95 tests passed. ESLint shows the 9 earlier findings and nothing new. RuboCop: no new offenses.
+  - **Pending:** the 375px browser check in English and Bangla. The local stack needs a production image build and the disk had 8 GB free, so this check is batched with B7, which changes the same trace.
 - [ ] **A6 Ledger and pricing (separate DB PR).**
   - Add cached input tokens to `plugent.llm_attempt_ledgers`.
   - Add a cached input rate to the profile: `live.json`, its validation in `scripts/local.cjs`, `ops/local/live.yaml` and `llm_profile.rb`.

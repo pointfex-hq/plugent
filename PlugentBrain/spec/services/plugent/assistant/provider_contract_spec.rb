@@ -70,7 +70,7 @@ RSpec.describe Plugent::Assistant::ProviderContract do
       expect(captured_body['tools'].first.dig('function', 'name')).to eq('search_catalogue')
       expect(result).to have_attributes(
         tool_calls?: true, content: nil,
-        usage: { input_tokens: 90, output_tokens: 20, thinking_tokens: 15 }
+        usage: { input_tokens: 90, output_tokens: 20, thinking_tokens: 15, cached_input_tokens: nil }
       )
       expect(result.tool_calls.sole).to have_attributes(
         id: 'call_abc1', name: 'search_catalogue', arguments: { 'query' => 'cotton panjabi' }, malformed?: false
@@ -212,6 +212,29 @@ RSpec.describe Plugent::Assistant::ProviderContract do
         name: 'search_catalogue', arguments: { 'query' => 'panjabi' }, malformed?: false
       )
       expect(logs.string).not_to include('synthetic-gemini-key', 'hidden thought')
+    end
+  end
+
+  describe 'cached prompt tokens' do
+    it 'reads OpenAI-shaped cached tokens and keeps a missing or inconsistent count unknown' do
+      adapter = Plugent::Assistant::OpenaiCompatible.new(base_url: 'http://127.0.0.1:11434/v1', model: 'fictional', key: nil)
+      read = ->(usage) { adapter.send(:extract_completion_usage, { 'usage' => usage }, {}) }
+
+      reported = read.call({ 'prompt_tokens' => 3000, 'completion_tokens' => 40, 'prompt_tokens_details' => { 'cached_tokens' => 2816 } })
+      expect(reported).to include(input_tokens: 3000, cached_input_tokens: 2816)
+      expect(read.call({ 'prompt_tokens' => 3000, 'completion_tokens' => 40 })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 3000, 'prompt_tokens_details' => 'cached' })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 100, 'prompt_tokens_details' => { 'cached_tokens' => 101 } })).to include(cached_input_tokens: nil)
+      expect(read.call({ 'prompt_tokens' => 100, 'prompt_tokens_details' => { 'cached_tokens' => -1 } })).to include(cached_input_tokens: nil)
+    end
+
+    it 'reads Gemini cachedContentTokenCount' do
+      provider = Plugent::Assistant::Gemini.new(key: 'synthetic-gemini-key', model: 'gemini-2.5-flash')
+      read = ->(usage) { provider.send(:extract_gemini_usage, { 'usageMetadata' => usage }, {}) }
+
+      expect(read.call({ 'promptTokenCount' => 2000, 'candidatesTokenCount' => 30, 'cachedContentTokenCount' => 1024 }))
+        .to include(input_tokens: 2000, cached_input_tokens: 1024)
+      expect(read.call({ 'promptTokenCount' => 2000, 'candidatesTokenCount' => 30 })).to include(cached_input_tokens: nil)
     end
   end
 

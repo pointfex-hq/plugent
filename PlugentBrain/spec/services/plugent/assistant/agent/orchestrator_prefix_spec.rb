@@ -43,10 +43,10 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     provider
   end
 
-  def response(content: nil, tool_calls: [])
+  def response(content: nil, tool_calls: [], cached: nil)
     contract::Response.new(
       content: content, tool_calls: tool_calls, finish_reason: tool_calls.any? ? 'tool_calls' : 'stop',
-      usage: { input_tokens: 50, output_tokens: 20, thinking_tokens: 0 },
+      usage: { input_tokens: 50, output_tokens: 20, thinking_tokens: 0, cached_input_tokens: cached },
       provider: 'test', model: 'test/model', model_version: 'test/model', telemetry: { http_status: 200 }
     )
   end
@@ -124,6 +124,25 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     it 'limits the correction round to the final tools' do
       expect(tool_names(provider.requests[1])).to eq(%w[search_catalogue get_product_details submit_reply report_uncertainty])
       expect(tool_names(provider.requests[2])).to eq(%w[submit_reply report_uncertainty])
+    end
+  end
+
+  describe 'cached prompt tokens in the trace' do
+    it 'adds reported counts per round and in total' do
+      provider = recording_provider([
+                                      response(tool_calls: [call('get_product_details', { 'item_id' => 101 })]),
+                                      ->(request) { response(content: { mode: 'grounded', parts: [{ ref: first_ref(request) }] }.to_json, cached: 40) }
+                                    ])
+      trace = run(provider, 'What is the kurta made of?', language: 'en')[:trace]
+
+      expect(trace[:usage]).to include(input_tokens: 100, cached_input_tokens: 40)
+      rounds = trace[:events].select { |event| event[:type] == 'model_round' }
+      expect(rounds.map { |event| event[:usage][:cached_input_tokens] }).to eq([nil, 40])
+    end
+
+    it 'keeps the total unknown when no round reports cached tokens' do
+      provider = recording_provider([response(content: { mode: 'unavailable', text: 'I am not sure.' }.to_json)])
+      expect(run(provider, 'Do you sell hats?', language: 'en').dig(:trace, :usage)).to include(cached_input_tokens: nil)
     end
   end
 
