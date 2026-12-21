@@ -53,9 +53,13 @@ The assistant reads the five `plugent.live_*` snapshot tables through `Plugent::
 
 The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, reply format 2.8k and tool schemas 3.4k. Every round resends everything before it, so rounds 2 and later gain the most.
 
-- [ ] **A1 Prefix spec.** Use a recording fake provider to capture each round's `ProviderContract::Request`. Assert that each round's messages start with the previous round's messages and that the tool list is identical.
+- [x] **A1 Prefix spec.** Use a recording fake provider to capture each round's `ProviderContract::Request`. Assert that each round's messages start with the previous round's messages and that the tool list is identical.
   - It fails today because of A3 and A4. Mark the failing parts pending until those tasks land.
   - File: `spec/services/plugent/assistant/agent/orchestrator_spec.rb` or a new spec beside it.
+  - **Result.** `spec/services/plugent/assistant/agent/orchestrator_prefix_spec.rb` (RuboCop requires the `orchestrator` prefix). Two examples pass today: lookup rounds (search, details, answer) resend every earlier message unchanged, and the correction runs as a third round.
+  - Four are pending, each failing on its expectation: same tool list across lookup rounds (A3), same tool list in the correction round (A3), correction keeps the previous round as its prefix (A4), and two turns in one shop open with the same system message whatever the language or session (A2, added here because cross-turn reuse needs it).
+  - A detail read without a price question yields only a material claim, so the scripted answers cite the first claim.
+  - Run: with `orchestrator_spec.rb`, 38 examples, 0 failures, 4 pending. RuboCop: no offenses.
 - [ ] **A2 Prompt order.** In `agent/prompt_builder.rb`:
   - The shop name is on line 31, the detected language on line 49, session context on lines 51–55, persona on line 57 and shop guidance on line 58.
   - Move the fixed rules and `TerminalPlan::PROMPT` first, then shop name, persona and guidance. Put the language and session context in a per-turn block just before the buyer message.
