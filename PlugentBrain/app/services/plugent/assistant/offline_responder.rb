@@ -84,6 +84,9 @@ class Plugent::Assistant::OfflineResponder
   def resolve_product_target(context, parsed, session_state)
     return lookup_by_sku(context, parsed[:sku]) if parsed[:sku].present?
 
+    pending = Plugent::Assistant::Agent::PendingSubject.sanitize(session_state.to_h['pending_subject'])
+    return lookup_by_sku(context, pending.fetch('sku')) if parsed[:use_selected] && pending
+
     lookup_by_selection(context, session_state)
   end
 

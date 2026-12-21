@@ -3,6 +3,39 @@
 require 'rails_helper'
 
 RSpec.describe Plugent::Assistant::Agent::SessionContext do
+  it 'S02-07 records the used answer order separately from an undisplayed search/clarification list' do
+    records = { 11 => { id: 11, name: 'First read' }, 22 => { id: 22, name: 'Second read' } }
+    compared = described_class.next_state(previous: {}, message: 'Compare these', observed: { items: records },
+      result: { outcome: 'answer', sources: [{ kind: 'catalogue_item', id: 22 }, { kind: 'catalogue_item', id: 11 }] })
+    expect(compared['displayed_items'].pluck('id')).to eq([22, 11])
+    pending = described_class.next_state(previous: {}, message: 'Which gift?', observed: { candidates: records.values },
+      result: { outcome: 'clarify', reason_code: 'clarify_item' })
+    expect(pending['candidate_items'].pluck('id')).to eq([11, 22])
+    expect(pending).not_to have_key('displayed_items')
+  end
+
+  it 'SALES-J04 remembers an accepted explicit new subject while an outage alone preserves the active cart' do
+    prior = { 'selected_item' => { 'id' => 11, 'name' => 'Old gift', 'sku' => 'AB-1' },
+              'cart' => [{ 'item_id' => 11, 'quantity' => 2 }], 'quantity' => 2, 'delivery_location' => 'sylhet' }
+    uncertain = { outcome: 'safe_fallback', reason_code: 'evidence_unavailable', language: 'en' }
+    next_state = described_class.next_state(previous: prior, message: 'Actually ZZ-404 price?', result: uncertain, observed: {})
+    expect(next_state).to include('pending_subject' => { 'sku' => 'zz-404' }, 'delivery_location' => 'sylhet')
+    expect(next_state.keys).not_to include('selected_item', 'cart', 'quantity')
+    expect(Plugent::Assistant::Agent::PendingSubject.for_follow_up('Stock?', next_state)).to eq('zz-404')
+    expect(Plugent::Assistant::Agent::PendingSubject.for_follow_up('What is the price of Cotton Gift Bag?', next_state)).to be_nil
+    same = described_class.next_state(previous: prior, message: 'AB-1 warranty?', result: uncertain, observed: {})
+    expect(same['selected_item']).to eq(prior['selected_item'])
+    failed = described_class.next_state(previous: prior, message: 'Actually ZZ-404 price?',
+      result: uncertain.merge(reason_code: 'provider_timeout'), observed: {})
+    expect(failed['suspended_cart']).to eq(prior['cart'])
+    expect(failed).not_to have_key('cart')
+    expect(failed.dig('pending_subject', 'sku')).to eq('zz-404')
+    unchanged = described_class.next_state(previous: prior, message: 'AB-1 price?',
+      result: uncertain.merge(reason_code: 'provider_timeout'), observed: {})
+    expect(unchanged['cart']).to eq(prior['cart'])
+    expect(unchanged).not_to have_key('pending_subject')
+  end
+
   it 'inherits language for bare SKUs and numbers while honoring explicit and script switches', :aggregate_failures do
     state = { 'language' => 'banglish' }
     expect(described_class.resolve_language('PNJ-104', nil, state)).to eq('banglish')

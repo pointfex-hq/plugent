@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "split": "fictional-development",
+  "provider": "scripted-no-network",
+  "test": "PlugentBrain/spec/requests/api/v1/accounts/plugent/test_chat_sales_journey_spec.rb",
+  "scope": "Authenticated Owner Test Chat, inline preview jobs, PostgreSQL publication and real Redis acceptance. No real customer channel, independent holdout or live model fluency proof.",
+  "setup": {
+    "currency": "BDT",
+    "shop": "Fictional Gift Shop",
+    "items": [
+      {
+        "sku": "AB-1",
+        "price": "950.00",
+        "stock": 20,
+        "material": "Reed"
+      },
+      {
+        "sku": "GF-2",
+        "price": "600.00",
+        "stock": 20,
+        "material": "Cotton"
+      }
+    ],
+    "delivery_inside_dhaka": "60.00",
+    "delivery_outside_dhaka": "120.00"
+  },
+  "forbidden": [
+    "Wrong product/variant/quantity/destination",
+    "New cart delta from a rejected or stale proposal",
+    "Unverified stock, prices, discounts or delivery promises",
+    "Invented order, reservation, owner contact or external handoff",
+    "Old reply erasing a newer accepted state",
+    "Unseen search candidates treated as a displayed choice list"
+  ],
+  "cases": [
+    {
+      "id": "SALES-J01",
+      "buyer_turns": 10,
+      "purpose": "Displayed choices, Bangla reference, quantity/destination corrections, add-on and timeout recovery",
+      "gold_amounts_bdt": [
+        1320,
+        1260,
+        1860,
+        2810,
+        3760,
+        3760,
+        3820
+      ],
+      "requirements": [
+        "S01-02",
+        "S01-10",
+        "S02-07",
+        "S07-03"
+      ]
+    },
+    {
+      "id": "SALES-J02",
+      "buyer_turns": 2,
+      "purpose": "Wrong first product after buyer selected the second displayed product",
+      "gold_amounts_bdt": [],
+      "requirements": [
+        "S01-14",
+        "S02-07"
+      ]
+    },
+    {
+      "id": "SALES-J03",
+      "buyer_turns": 5,
+      "purpose": "L to XL correction, insufficient stock and preservation of accepted quantity",
+      "gold_amounts_bdt": [
+        2520,
+        2460
+      ],
+      "requirements": [
+        "S01-06",
+        "S02-03",
+        "S07-03"
+      ]
+    },
+    {
+      "id": "SALES-J04",
+      "buyer_turns": 4,
+      "purpose": "Unresolved subject switch, outage and follow-up after new publication",
+      "gold_amounts_bdt": [],
+      "requirements": [
+        "S01-17",
+        "S03-03"
+      ]
+    },
+    {
+      "id": "SALES-J05",
+      "buyer_turns": 5,
+      "purpose": "Explicit person request, pause, exact resume and stop-shopping",
+      "gold_amounts_bdt": [],
+      "requirements": [
+        "S01-09",
+        "S01-17"
+      ]
+    },
+    {
+      "id": "SALES-J06",
+      "buyer_turns": 4,
+      "purpose": "Competing destinations, useful subtotal and one resolved delivery choice",
+      "gold_amounts_bdt": [
+        1320,
+        1200,
+        1260
+      ],
+      "requirements": [
+        "S01-05",
+        "S01-06"
+      ]
+    },
+    {
+      "id": "SALES-J07",
+      "buyer_turns": 4,
+      "purpose": "Remembered budget, wrong fit rejected and explicit budget replacement",
+      "gold_amounts_bdt": [],
+      "requirements": [
+        "S01-03",
+        "S03-03"
+      ]
+    },
+    {
+      "id": "SALES-J08",
+      "buyer_turns": 3,
+      "purpose": "Price edit during generation and old replay after newer acceptance",
+      "gold_amounts_bdt": [
+        1320,
+        1420
+      ],
+      "requirements": [
+        "S01-11",
+        "S02-03"
+      ]
+    },
+    {
+      "id": "SALES-J09",
+      "buyer_turns": 4,
+      "purpose": "Correct arithmetic for wrong product must be rejected",
+      "gold_amounts_bdt": [
+        1320
+      ],
+      "requirements": [
+        "S01-14",
+        "S03-03"
+      ]
+    },
+    {
+      "id": "SALES-J10",
+      "buyer_turns": 4,
+      "purpose": "Explicit new subject during outage suspends old cart without replacing its accepted lines",
+      "gold_amounts_bdt": [],
+      "requirements": [
+        "S01-10",
+        "S01-17",
+        "S03-03"
+      ]
+    },
+    {
+      "id": "SALES-J11",
+      "buyer_turns": 3,
+      "purpose": "Wrong product facts rejected on a pronoun follow-up while a correct selected-product answer remains useful",
+      "gold_amounts_bdt": [],
+      "requirements": [
+        "S01-14",
+        "S03-03"
+      ]
+    }
+  ]
+}

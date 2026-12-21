@@ -80,7 +80,8 @@ class Plugent::Assistant::AgentRuntime
   end
 
   def build_proposal(snapshot, message, result, policy_revision)
-    return unless %w[answer clarify].include?(result[:outcome]) && result[:reply_text].present?
+    uncertainty = Plugent::Assistant::Agent::PendingSubject.capture(message, result, previous: snapshot[:state]).present?
+    return unless (%w[answer clarify].include?(result[:outcome]) || uncertainty) && result[:reply_text].present?
 
     next_state = Plugent::Assistant::Agent::SessionContext.next_state(
       previous: snapshot[:state], message: message, result: result,
@@ -88,8 +89,8 @@ class Plugent::Assistant::AgentRuntime
     )
     {
       expected_version: snapshot[:version],
-      user_message: result[:outcome] == 'answer' ? message : nil,
-      assistant_message: result[:outcome] == 'answer' ? result[:reply_text] : nil,
+      user_message: result[:outcome] == 'answer' || uncertainty ? message : nil,
+      assistant_message: result[:outcome] == 'answer' || uncertainty ? result[:reply_text] : nil,
       state: next_state
     }
   end

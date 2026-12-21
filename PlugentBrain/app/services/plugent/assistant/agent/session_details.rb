@@ -65,14 +65,23 @@ module Plugent::Assistant::Agent::SessionDetails
   end
 
   def update_location(state, previous, message)
+    normalized = message.to_s.unicode_normalize(:nfkc).downcase
+    if normalized.scan(Plugent::Assistant::Agent::QuoteRequest::AREA).uniq.many?
+      state.delete('delivery_location')
+      state['pending_clarification'] = 'location'
+      return
+    end
+
     match = DELIVERY_TO.match(message.to_s.strip)
     if locality(message)
       state['delivery_location'] = locality(message)
+      state.delete('pending_clarification') if state['pending_clarification'] == 'location'
       return
     end
     return unless match || previous['pending_clarification'] == 'location'
 
     state['delivery_location'] = locality(match ? match[1] : message)
+    state.delete('pending_clarification') if state['delivery_location'] && state['pending_clarification'] == 'location'
   end
 
   def locality(value)
@@ -103,6 +112,7 @@ module Plugent::Assistant::Agent::SessionDetails
 
   def update_selected_item(state, prev, used, observed)
     item_ids = used.select { |s| s[:kind] == 'catalogue_item' }.pluck(:id).uniq
+    state.delete('pending_subject') if item_ids.any?
     if item_ids.many?
       state['selected_item'] = nil
       state['selected_variant'] = nil
@@ -114,6 +124,7 @@ module Plugent::Assistant::Agent::SessionDetails
     return unless item
 
     state['selected_item'] = Plugent::Assistant::Agent::SessionContext.sanitize_item(item)
+    state.delete('displayed_items') unless Array(state['displayed_items']).pluck('id').include?(item[:id])
     state['candidate_items'] = nil
     state['selected_variant'] = nil if prev.dig('selected_item', 'id') != item[:id]
   end

@@ -368,8 +368,9 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     end
     memory.commit_proposal(
       account_id: shop.id, session_key: session_key, expected_version: 0,
-      proposal: { user_message: 'Black L', assistant_message: 'L ok',
+      proposal: { user_message: 'One Black L', assistant_message: 'L ok',
                   state: { 'selected_item' => { 'id' => nila.id, 'name' => nila.name, 'sku' => 'NILA-01' },
+                           'quantity' => 1,
                            'selected_variant' => { 'id' => l_var.id, 'item_id' => nila.id,
                                                    'options' => { 'colour' => 'Black', 'size' => 'L' } } } }
     )
