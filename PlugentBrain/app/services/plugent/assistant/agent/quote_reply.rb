@@ -69,12 +69,17 @@ module Plugent::Assistant::Agent::QuoteReply
     [yield('fee', text, [fee_source(setting, field)])].compact
   end
 
-  def policy_fact_entry(payload, entry)
+  def policy_fact_entry(payload, entry, language = 'en')
     return unless valid_policy_entry?(payload, entry)
-    return unless [entry[:conditions], entry[:exceptions]].compact_blank.all? { |condition| entry[:body].include?(condition) }
+    return unless [entry[:conditions], entry[:exceptions]].all? { |value| value.nil? || value.is_a?(String) }
 
-    text = [entry[:scope_label], entry[:title], entry[:body]].compact.join(' — ')
-    src = { kind: 'faq', id: entry[:id], revision: entry[:revision], label: entry[:title], fields_used: ['body'] }
+    labels = { 'en' => ['Conditions', 'Exceptions'], 'bn' => ['শর্ত', 'ব্যতিক্রম'], 'banglish' => ['Shart', 'Byatikrom'] }.fetch(language)
+    fields = %i[conditions exceptions].select { |field| entry[field].present? }
+    qualifications = fields.filter_map do |field|
+      "#{labels[field == :conditions ? 0 : 1]}: #{entry[field]}" unless entry[:body].include?(entry[field])
+    end
+    text = [entry[:scope_label], entry[:title], entry[:body], *qualifications].compact.join(' — ')
+    src = { kind: 'faq', id: entry[:id], revision: entry[:revision], label: entry[:title], fields_used: ['body', *fields.map(&:to_s)] }
     yield('policy', entry[:expires_at] ? "#{text} (#{entry[:expires_at]})" : text, [src])
   end
 

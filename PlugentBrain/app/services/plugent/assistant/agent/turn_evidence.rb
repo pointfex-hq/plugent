@@ -236,7 +236,7 @@ class Plugent::Assistant::Agent::TurnEvidence
 
   def policy_facts(payload)
     @policies.observe(payload.fetch(:data)) do |entry|
-      Plugent::Assistant::Agent::QuoteReply.policy_fact_entry(payload, entry) { |k, t, s| fact(k, t, s) }
+      Plugent::Assistant::Agent::QuoteReply.policy_fact_entry(payload, entry, @language) { |k, t, s| fact(k, t, s) }
     end
   end
 

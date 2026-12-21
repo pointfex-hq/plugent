@@ -20,7 +20,8 @@ class Plugent::Assistant::Tools::BusinessTools
     },
     {
       name: 'search_shop_knowledge',
-      description: 'Search active public shop policies, FAQs, opening hours, showroom addresses, and published offers.',
+      description: 'Search active public shop policies, FAQs, opening hours, showroom addresses, and published offers. ' \
+                   'When enabled, full_body with limit 1 reads an incomplete body without clipping; normal tool byte limits apply.',
       klass: Plugent::Assistant::Tools::SearchShopKnowledge
     },
     {

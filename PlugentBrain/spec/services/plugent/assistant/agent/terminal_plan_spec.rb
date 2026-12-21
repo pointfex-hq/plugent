@@ -370,6 +370,18 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(attach(read, tool: 'search_shop_knowledge')).to be_empty
   end
 
+  it 'S01-07 preserves separate published conditions and exceptions in a complete policy statement' do
+    entry = { id: 5, revision: 3, title: 'Tray returns', body: 'Returns within seven days.', body_complete: true,
+              conditions: 'Original packaging required.', exceptions: 'Personalised trays excluded.' }
+    payload = { ok: true, data: { entries: [entry], coverage_complete: true },
+                sources: [entry.slice(:id, :revision).merge(kind: 'faq')] }
+    claims = attach(payload, tool: 'search_shop_knowledge')
+    expect(claims).not_to be_empty
+    reply = render({ mode: 'grounded', claims: claims })
+    expect(reply[:reply_text]).to include(entry[:body], entry[:conditions], entry[:exceptions])
+    expect(reply[:sources].sole[:fields_used]).to include('body', 'conditions', 'exceptions')
+  end
+
   it 'keeps clearly distinct published topics and clarifies competing answers', :aggregate_failures do
     hours = { id: 21, revision: 1, kind: 'hours', title: 'Hours', body: 'Open Sunday.', body_complete: true }
     delivery = { id: 22, revision: 1, kind: 'delivery', title: 'Delivery coverage', body: 'We serve Sylhet.', body_complete: true }
