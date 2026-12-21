@@ -175,6 +175,25 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       expect(failed[:reply_text]).not_to match(/owner|wrapping/i)
     end
 
+    %w[provider_timeout provider_quota provider_unavailable provider_auth_failed invalid_output].each do |failure|
+      %w[en bn banglish].each do |language|
+        it "SALES-01/02 preserves purchase intent on #{failure} in #{language} without an extra call or human task" do
+          provider = fake_provider(responses: [->(_) { raise Plugent::Assistant::ProviderAdapter::Error.new(failure, {}) }])
+          runner = described_class.new(provider: provider, tools: catalogue, budget: budget, offline_responder: nil,
+                                       logger: Logger.new(logs), clock: clock)
+          with_modified_env(PLUGENT_SALES_AWARE_FALLBACK: 'true') do
+            result = runner.call(context: context, message: 'I want to buy the tray', language: language)
+            expect(result).to include(outcome: 'safe_fallback', reason_code: failure, sources: [], handoff: nil)
+            expect(result.dig(:trace, :usage)).to be_nil
+            expect(result.dig(:trace, :events)).to include(include(type: 'fallback', intent: 'purchase', classification_source: 'buyer_text_rule'))
+            expect(result[:reply_text]).to eq(Plugent::Assistant::FailureFallback::TEXT.fetch(language).fetch('purchase'))
+            expect(provider.requests.length).to eq(1)
+            expect(result).not_to have_key(:memory_proposal)
+          end
+        end
+      end
+    end
+
     it 'offers an owner referral without guessing on missing shop facts or unusable final wording' do
       empty = tool_response([build_call(id: 'end', name: 'report_uncertainty', arguments: {})])
       result = ask('Does this service include a guide?', [empty])

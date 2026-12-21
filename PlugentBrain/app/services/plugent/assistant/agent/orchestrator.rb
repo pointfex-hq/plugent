@@ -179,6 +179,11 @@ class Plugent::Assistant::Agent::Orchestrator
 
     if recoverable && turn[:trace].current_claim?
       payload = Plugent::Assistant::Agent::TerminalPlan.retry_later(turn[:language], reason_code)
+      if Plugent::Assistant::FailureFallback.enabled?
+        fallback = Plugent::Assistant::FailureFallback.reply(message: turn[:message], language: turn[:language])
+        payload[:reply_text] = fallback.fetch(:text)
+        turn[:trace].record_fallback(fallback.fetch(:intent))
+      end
       return build_result(payload, turn[:trace], turn[:context])
     end
 
@@ -260,6 +265,7 @@ class Plugent::Assistant::Agent::Orchestrator
     definitions = definitions + [SUBMIT] if selectable
     definitions = definitions + [UNCERTAIN] if final_only || @tools.any?
     request = Contract.request(messages: messages, tools: definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
+    trace.record_request(request)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
@@ -340,6 +346,7 @@ class Plugent::Assistant::Agent::Orchestrator
                    event: 'plugent_agent_turn', account_id: context.account_id, channel: context.channel,
                    outcome: payload.fetch(:outcome), reason_code: payload.fetch(:reason_code),
                    provider: diagnostics[:provider], model: diagnostics[:model], rounds: summary[:rounds],
+                   attempts: summary[:attempts], usage: summary[:usage], serialized_bytes: summary[:serialized_bytes],
                    tool_calls: summary[:tool_calls], duration_ms: summary[:duration_ms]
                  ))
     payload.merge(handoff: payload[:handoff], sources: payload.fetch(:sources, []).uniq, trace: summary)
