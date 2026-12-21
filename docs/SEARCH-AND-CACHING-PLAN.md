@@ -145,13 +145,32 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
   - Speed on 2 CPU threads: a query takes about 5 ms inside the container and 9 ms from Rails over the internal network. About 15 ms per passage in a batch.
   - Run: `test_encoder_server.py` 6 tests OK (fake tokenizer and session, `--network none`, read-only root). `text_encoder_spec.rb` 7 examples, 0 failures. RuboCop clean. End to end on the focus stack's internal network: the Rails client got 384-d vectors from the real model. The jacket scored 0.909 and the sandal 0.816 for "something warm for cold weather", and a 1 ms budget raised `Unavailable`.
   - onnxruntime prints a telemetry warning at start-up. The encoder disables telemetry events and runs on an internal network with no egress.
-- [ ] **B3 Embedding table (DB PR).**
+- [x] **B3 Embedding table (DB PR).**
   - Create `plugent.search_embeddings` with: account, record kind (knowledge entry or catalogue item), record ID, record revision, model version, vector and content digest. Make it unique per record, revision and model.
   - Turn on forced row-level security with an owner write policy and an assistant read policy modelled on `publication_versions`. `PlugentOwnerTablesV1.secure` only accepts its listed tables, so add a new versioned helper rather than editing v1.
   - Do not add the table to `PlugentPublicationVersionSchemaV1::SOURCES`.
   - Add grants in `ops/local/phase1-runtime.sql`, and check `db/plugent/runtime_grants.sql` and `docker/postgres/init-plugent-runtime.sh`.
   - Add a migration, a versioned helper in `db/plugent/`, the `db/schema.rb` require and a schema dumper check.
   - Test a fresh load, an upgrade, a cross-shop read denial and that the runtime role cannot bypass row-level security.
+  - **Result.** Separate database-only commit, so it can become its own PR. **Needs schema-owner sign-off before merge:** the migration timestamp `20261221090000` and the `indexer_write` policy below.
+  - `db/plugent/search_embeddings_schema_v1.rb` creates `plugent.search_embeddings` with these columns: `id`, `account_id` (foreign key to accounts, cascade delete), `record_kind` (`knowledge_entry` or `catalogue_item`, check constraint), `record_id`, `record_revision`, `model_version`, `embedding vector(384)`, `content_digest` (64 lowercase hex characters, check constraint) and timestamps. It is unique on (account, kind, record, revision, model).
+  - There is no vector index: each search reads one shop's rows, and an approximate index across shops would filter after the search. `record_id` has no foreign key because it points to either seller table. B4 removes vectors for deleted records and old revisions, and account deletion cascades.
+  - Forced RLS with three policies:
+    - `owner_access` is the same owner rule as `PlugentOwnerTablesV1`, copied because v1 accepts only its own tables.
+    - `assistant_read` (`FOR SELECT`) is copied from `publication_versions`: runtime role `assistant`, no actor, matching account, account active and not marked for deletion.
+    - **Decision, `indexer_write`:** runtime role `indexer`, no actor, matching account, account active. Indexing jobs and the reconcile cron write vectors for one shop without acting as its owner. B4's "without granting broad access" question is answered here, because the context is limited to one account and this table.
+  - Not added to `PlugentPublicationVersionSchemaV1::SOURCES`, so a vector write leaves the shop version unchanged. The spec checks this.
+  - Migration `20261221090000_add_plugent_search_embeddings.rb`. `db/schema.rb` gets the version bump and a require. The schema dumper emits the helper last (`emit_plugent_search_helpers`), and its spec now also expects the publication helpers. Grants: `SELECT, INSERT, UPDATE, DELETE` and sequence `USAGE` in `ops/local/phase1-runtime.sql` and `db/plugent/runtime_grants.sql`. `docker/postgres/init-plugent-runtime.sh` grants only `public` schema access, so it needs no change.
+  - Specs (`spec/db/plugent_search_embeddings_spec.rb`, run as a restricted `NOBYPASSRLS` role built from `phase1-runtime.sql`):
+    - forced RLS and the three policies;
+    - no trigger, and the publication version is unchanged after a vector write;
+    - the assistant reads only its own active shop, never writes, and sees nothing with an actor set or once the shop is suspended;
+    - the indexer writes its shop, inserts nothing into another shop, and its updates and deletes there touch 0 rows;
+    - owners stay in their own shop;
+    - no context means no rows, and the role is neither superuser nor `BYPASSRLS`;
+    - constraints reject duplicates, unknown kinds, other vector sizes and bad digests;
+    - the migration runs down and back up with its policies.
+  - Run: fresh `db:drop db:create db:schema:load` on a new disposable stack (the machine had rebooted), then `spec/db`, `spec/services/plugent`, `spec/jobs/plugent` and `spec/requests/api/v1/accounts/plugent`: 556 examples, 0 failures, 1 pending. Option B scorecard 29 runs, 0 failures. A schema dump from the loaded database ends with `PlugentSearchEmbeddingsSchemaV1.install(connection, force: :cascade)` at version `2026_12_21_090000`. RuboCop: new files clean. The dumper keeps its 3 earlier offenses.
 - [ ] **B4 Indexing.**
   - Add a job modelled on `IndexCataloguePhotoJob`, enqueued after an owner saves a knowledge entry or catalogue item. It embeds the public text at the current revision.
   - Public text means: knowledge title, body, aliases and category; item name, category, description, public custom fields, aliases and public variant options.

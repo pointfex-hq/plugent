@@ -21,6 +21,7 @@ module ActiveRecord
         def plugent_schema_trailer(stream)
           emit_plugent_table_helpers(stream)
           emit_plugent_extension_helpers(stream)
+          emit_plugent_search_helpers(stream)
         end
 
         def emit_plugent_table_helpers(stream)
@@ -76,6 +77,13 @@ module ActiveRecord
             emit_plugent_helper(stream, 'publication_version_schema_v1', 'PlugentPublicationVersionSchemaV1', force: true)
           end
           emit_plugent_helper(stream, 'publication_boundary_v1', 'PlugentPublicationBoundaryV1') if @connection.data_source_exists?('plugent.publication_requests')
+        end
+
+        # Emitted last: the table only needs accounts, the vector extension and the plugent schema.
+        def emit_plugent_search_helpers(stream)
+          return unless @connection.data_source_exists?('plugent.search_embeddings')
+
+          emit_plugent_helper(stream, 'search_embeddings_schema_v1', 'PlugentSearchEmbeddingsSchemaV1', force: true)
         end
 
         def emit_plugent_helper(stream, file, constant, force: false)
