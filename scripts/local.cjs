@@ -39,6 +39,20 @@ async function local() {
   env.GATE1_PUBLISHER_PASSWORD=crypto.createHmac('sha256',env.GATE1_MIGRATOR_PASSWORD).update('publisher/v1').digest('hex');
   env.PLUGENT_IMAGE=testing?'plugent-test:'+id:'plugent-local:'+id;
   const flags=['compose','-p',project,'-f','ops/local/compose.yaml'];
+  // Optional meaning search: local.json can name a private Docker volume holding the pinned text model.
+  // Tests always run without it, so they cover keyword and spelling search.
+  const textModel = testing ? undefined : settings.textModelVolume;
+  const textEncoder = textModel !== undefined && textModel !== null && textModel !== '';
+  if (textEncoder) {
+    if (typeof textModel !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(textModel)) throw Error('Invalid textModelVolume in local.json');
+    if (!['stop', 'status'].includes(mode)) {
+      try { run('docker', ['volume', 'inspect', '--format', '{{.Name}}', textModel], true); }
+      catch { throw Error('Create and fill the Docker volume named by textModelVolume first (see README).'); }
+    }
+    env.PLUGENT_TEXT_MODEL_VOLUME = textModel;
+    flags.push('-f', 'PlugentBrain/docker/plugent-text/compose.local.yaml');
+  }
+  const extraServices = textEncoder ? ['text-encoder'] : [];
   const compose=(...args)=>run('docker',[...flags,...args]);
   if(mode==='stop')return compose('stop');
   if(mode==='status')return compose('ps');
@@ -47,7 +61,7 @@ async function local() {
     compose('ps');
     for(let i=0;i<60;i++){
       const ids=run('docker',[...flags,'ps','--status','running','--services'],true).trim().split(/\s+/);
-      const missing=['rails','sidekiq','publisher','redis','postgres','mailpit','loopback'].filter(name=>!ids.includes(name));
+      const missing=['rails','sidekiq','publisher','redis','postgres','mailpit','loopback',...extraServices].filter(name=>!ids.includes(name));
       if(missing.length){
         if(i>=10)throw Error('Not running: '+missing.join(', '));
         await new Promise(resolve=>setTimeout(resolve,1000));
@@ -123,7 +137,7 @@ async function local() {
   if(mode==='check')return health();
   if (mode === 'resume') {
     // Start only the existing services. The setup profile runs migrations on a full start.
-    compose('start', 'postgres', 'redis', 'mailpit', 'rails', 'sidekiq', 'publisher', 'loopback');
+    compose('start', 'postgres', 'redis', 'mailpit', 'rails', 'sidekiq', 'publisher', 'loopback', ...extraServices);
     return health();
   }
   // Read this checkout explicitly, even if it was moved from a nested directory.
@@ -148,6 +162,7 @@ async function local() {
   }else{
     run('docker',[...build,'PlugentBrain']);
   }
+  if (textEncoder) run('docker', ['build', '-t', 'plugent-text-encoder:local', 'PlugentBrain/docker/plugent-text']);
   if(testing){
     // Every test gets its own random Compose project, database, Redis and storage.
     try{
@@ -192,7 +207,7 @@ async function local() {
   compose('stop','rails','sidekiq','publisher','loopback');
   compose('run','--no-deps','--rm','migrate');
   for(const sql of ['restricted-runtime','phase1-runtime','publisher'])compose('exec','-T','postgres','psql','-X','-v','ON_ERROR_STOP=1','-U','gate1_migrator','-d','plugent_gate1','-f','/gate1/'+sql+'.sql');
-  compose('up','-d','--pull','never','rails','sidekiq','publisher','loopback');
+  compose('up','-d','--pull','never','rails','sidekiq','publisher','loopback',...extraServices);
   await health();
 }
 

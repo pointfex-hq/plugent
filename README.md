@@ -74,13 +74,26 @@ Test Chat defaults to 20 seconds per provider call and 60 seconds per turn. Expl
 
 The model writes the conversational wording in Owner Test Chat. Shop facts display from verified published records and quotes.
 
-Search finds exact SKUs, keywords and close spellings such as `jaket` or `sandel`. Matching by meaning, such as coat for jacket, needs the optional local text encoder (`PlugentBrain/docker/plugent-text/`). The launcher does not start it, so meaning search is off in the local stack and keyword search works as before. **What can Plugent answer?** says whether meaning search is off, waiting for records or up to date. The Test Chat trace shows how each search matched. Search results are candidates. Answers still come from product details, knowledge references and the quote tool.
+Search finds exact SKUs, keywords and close spellings such as `jaket` or `sandel`. Matching by meaning, such as coat for jacket, needs the optional local text encoder and is off by default (see below). **What can Plugent answer?** says whether meaning search is off, waiting for records or up to date. The Test Chat trace shows how each search matched. Search results are candidates. Answers still come from product details, knowledge references and the quote tool.
 
 ### Optional OpenAI-compatible development mode
 
 Start with the running local stack. Run `node scripts/local.cjs live-init` to create a private `live.json` beside `local.json`. Fill in `apiKey`, the HTTPS `baseUrl` including the provider's API version path (the adapter appends `/chat/completions`), `model`, numeric `inputUsdPerMillion` and `outputUsdPerMillion` rates, and a positive `dailyBdt` cap. The proposed Torve model is `laguna-xs-2-1`. The ledger reserves conservatively using 125 BDT per USD by default. An optional `cachedInputUsdPerMillion`, at most the input rate, prices prompt tokens the provider reports as reused from its cache. Without it they cost the full input rate. Reservations always use the full input rate. The Platform Admin LLM controls page shows today's cache hits. Add `?locale=bn` for Bangla.
 
 For an authorized fictional pilot run `node scripts/local.cjs live`. Only Sidekiq receives the profile file and outbound network. The switch applies across local shops. It recreates Rails and Sidekiq, keeps data volumes, and limits each turn to six model rounds and ten tools with a twelve-call per minute limit. Run the switch again after settings edits. Platform Admin can pause the runtime. A previously activated named profile takes precedence over the environment default. Run `node scripts/local.cjs offline` before stopping or resuming an offline session. Resume starts existing containers in their previous mode.
+
+### Optional meaning search
+
+1. Download `onnx/model.onnx` and `onnx/tokenizer.json` from `https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/` into one folder, about 490 MB. The encoder refuses any other files. Their SHA-256 values are `ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665` and `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39`.
+2. Build the encoder image and copy both files into a new private volume. Replace FOLDER with the download folder.
+
+        docker build -t plugent-text-encoder:local PlugentBrain/docker/plugent-text
+        docker volume create plugent_text_model
+        docker run --rm --user 0 --entrypoint cp -v FOLDER:/src:ro -v plugent_text_model:/model plugent-text-encoder:local /src/model.onnx /src/tokenizer.json /model/
+
+3. Add `"textModelVolume": "plugent_text_model"` to the private `local.json` and run `node scripts/local.cjs start`.
+
+The encoder runs on the internal network without outbound access and never logs buyer text. Plugent indexes published records shortly after each change and checks again every ten minutes. Keyword search keeps working if the encoder stops. To turn it off, remove the setting, run `start` and delete the leftover `text-encoder` container. The test command always runs without it.
 
 For local live and offline profiles, a production build in `PlugentBrain/public/vite` takes precedence over cached showcase assets. Rebuild after dashboard changes and restart the same profile.
 
