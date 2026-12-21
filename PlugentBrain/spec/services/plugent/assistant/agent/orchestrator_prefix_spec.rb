@@ -56,7 +56,8 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
   end
 
   def first_ref(request)
-    JSON.parse(request.messages.last.content).fetch('claims').first.fetch('ref')
+    read = request.messages.reverse.find { |message| message.role == 'tool' }
+    JSON.parse(read.content).fetch('claims').first.fetch('ref')
   end
 
   def grounded_answer
@@ -113,9 +114,10 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       expect(starts_with?(provider.requests[1], provider.requests[0])).to be(true)
     end
 
-    it 'resends the rejected round unchanged before the correction' do
-      pending 'A4: the correction rewrites the first system message'
+    it 'resends the rejected round unchanged and appends the feedback last' do
       expect(starts_with?(provider.requests[2], provider.requests[1])).to be(true)
+      expect(provider.requests[2].messages.size).to eq(provider.requests[1].messages.size + 1)
+      expect(provider.requests[2].messages.last).to have_attributes(role: 'system', content: include('previous reply was rejected'))
     end
 
     # A3 keeps the correction final-only: a lookup there would lose the correction. It accepts one cache miss.

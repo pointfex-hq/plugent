@@ -241,7 +241,8 @@ class Plugent::Assistant::Agent::Orchestrator
       feedback += ' Ask a clarifying question. Set the question field to budget or policy, as appropriate.'
     end
     feedback += ' For verified facts use submit_reply with only the exact current references.' if terminal.evidence.selectable?
-    corrected = [Contract.system_message("#{messages.first.content}\n#{feedback}"), *messages.drop(1)]
+    # Append the feedback so the correction resends the rejected round unchanged as its prefix.
+    corrected = [*messages, Contract.system_message(feedback)]
     retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context,
                                          final_only: true, selectable: terminal.evidence.selectable?)
     retry_response = terminal_response(retry_response, terminal) if retry_response.tool_calls?

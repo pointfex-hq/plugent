@@ -80,9 +80,14 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
   - A `submit_reply` or `report_uncertainty` that cannot finish the turn (sent before current references exist, or together with other calls) is now rejected as a tool result with `invalid_final_call` and a short hint. The model can still look facts up in the next round, as with the earlier `unknown_tool` path. The rejection counts as a tool call, as before. Diagnostics drop tool error codes, so nothing changes there.
   - The assertions at `orchestrator_spec.rb:199`, `339` and `356` check correction rounds, so they stay as they are. New examples cover an early `submit_reply` followed by a read and a correct answer, and a final call sent together with a lookup. The A1 tool-list examples now assert the stable lookup list and the final-only correction.
   - Run: `spec/services/plugent/assistant`, `spec/jobs/plugent` and `spec/requests/api/v1/accounts/plugent`, 488 examples, 0 failures, 2 pending (A4 and the existing live-provider example). Option B scorecard 29 runs, 0 failures. RuboCop on `orchestrator.rb` and `orchestrator_spec.rb`: 39 offenses, down from 43, none new.
-- [ ] **A4 Repair feedback last.**
+- [x] **A4 Repair feedback last.**
   - `orchestrator.rb:240` rewrites the first system message with the feedback, which breaks the whole prefix on the most expensive round.
   - Append the feedback as the last message instead. For Gemini use a user-role message, for the same reason as A2.
+  - **Result.** `repair_output` sends the earlier messages unchanged and appends the feedback as a final system message. Laguna's template renders it in place after the tool responses.
+  - Gemini is left unchanged, as in A2. It merges the feedback into `systemInstruction` after the fixed rules and the per-turn block, which matches the earlier wording position (end of the system text). A user-role message would mix server instructions with buyer text.
+  - Because A3 keeps the correction final-only, Laguna and OpenAI-style providers still lose the cache after the system text on this round. A4 makes the messages ready if A7 shows a full tool list is safe there.
+  - Specs: the A1 correction example is no longer pending and checks that exactly one message, the feedback, is appended. Two correction-round lambdas (`orchestrator_spec.rb` "allows the correction round…" and the A1 spec) now read claims from the last tool message instead of the last message.
+  - Run: `spec/services/plugent/assistant`, `spec/jobs/plugent` and `spec/requests/api/v1/accounts/plugent`, 488 examples, 0 failures, 1 pending (existing live-provider example). Option B scorecard 29 runs, 0 failures. RuboCop: no new offenses.
 - [ ] **A5 Read cached tokens.**
   - In `openai_compatible.rb` `extract_completion_usage`, read `usage.prompt_tokens_details.cached_tokens`, or the field T0.1 found. In `gemini.rb`, read `usageMetadata.cachedContentTokenCount`. Check Groq's usage shape.
   - Add the value to the trace, then to the `PreviewDiagnostics` allowlist, then show it in the Test Chat execution trace in English and Bangla.

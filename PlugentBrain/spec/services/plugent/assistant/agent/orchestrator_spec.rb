@@ -354,7 +354,9 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
         tool_response([lookup]), text_response(''),
         lambda { |request|
           expect(request.tools.map(&:name)).to contain_exactly('report_uncertainty', 'submit_reply')
-          ref = JSON.parse(request.messages.last.content)['claims'].find { |claim| claim['kind'] == 'price' }['ref']
+          expect(request.messages.last).to have_attributes(role: 'system', content: include('previous reply was rejected'))
+          read = request.messages.reverse.find { |message| message.role == 'tool' }
+          ref = JSON.parse(read.content)['claims'].find { |claim| claim['kind'] == 'price' }['ref']
           tool_response([build_call(id: 'answer', name: 'submit_reply', arguments: { 'parts' => [{ 'ref' => ref, 'text' => nil }] })])
         }
       ])
