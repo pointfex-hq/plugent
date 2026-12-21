@@ -49,14 +49,21 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def accept_turn(store, row, payload, proposal, account_id, actor)
     id = row.fetch(:turn_id)
     deps = Array(payload[:evidence_dependencies])
-    return complete_turn(store, id, row, payload, proposal) unless payload[:outcome] == 'answer' && deps.any?
+    unless payload[:outcome] == 'answer' && deps.any?
+      committed = complete_turn(store, id, row, payload, proposal)
+      record_preview_turn(account_id, actor, row, payload) if committed
+      return committed
+    end
 
     context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
     committed = false
     admitted = Plugent::Assistant::Agent::EvidenceRechecker.new.admit(context: context, sources: payload[:sources], dependencies: deps) do
       committed = complete_turn(store, id, row, payload, proposal)
     end
-    return committed if admitted
+    if admitted
+      record_preview_turn(account_id, actor, row, payload) if committed
+      return committed
+    end
 
     store.complete(id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED.merge(reason_code: 'stale_evidence'))
     false
@@ -65,7 +72,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def complete_turn(store, turn_id, row, payload, proposal)
     return false if row[:claim_token] && !store.current_claim?(turn_id, row[:claim_token])
 
-    if proposal && payload[:outcome] != 'suppressed'
+    accepted = if proposal && payload[:outcome] != 'suppressed'
       store.complete_with_memory(
         turn_id, row, payload,
         memory: Plugent::Assistant::ConversationMemory.new,
@@ -74,6 +81,14 @@ class Plugent::PreviewTurnJob < ApplicationJob
     else
       store.complete(turn_id, row, payload)
     end
+    !!accepted
+  end
+
+  def record_preview_turn(account_id, actor, row, payload)
+    Plugent::Assistant::PreviewTranscript.record(account_id: account_id, actor: actor, row: row, payload: payload)
+  rescue ActiveRecord::ActiveRecordError, PG::Error, Plugent::ShopContext::MissingMembership,
+         Plugent::ShopContext::WriteDenied, Plugent::ShopContext::DeletionPending => e
+    Rails.logger.warn(event: 'plugent_preview_record_failed', error_class: e.class.name)
   end
 
   def policy_allows?(policy, expected_revision, row)

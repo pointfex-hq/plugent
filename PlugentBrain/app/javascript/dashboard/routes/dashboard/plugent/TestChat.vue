@@ -26,7 +26,7 @@ const resumedHandoff = ref(null);
 const resuming = ref(false);
 const resumableHandoff = computed(() => {
   const handoff = turns.value.findLast(
-    turn => turn.outcome === 'would_handoff'
+    turn => !turn.recorded && turn.outcome === 'would_handoff'
   );
   return handoff?.turn_id === resumedHandoff.value ? null : handoff;
 });
@@ -176,6 +176,27 @@ async function loadUsage() {
   }
 }
 
+async function loadHistory() {
+  if (!isAdmin.value || !accountId.value) return;
+  const shop = accountId.value;
+  const version = generation;
+  try {
+    const response = await getWorkspace(shop, path);
+    if (version !== generation || shop !== accountId.value || !isAdmin.value)
+      return;
+    const history = Array.isArray(response.data.data) ? response.data.data : [];
+    const currentIds = new Set(turns.value.map(turn => turn.turn_id));
+    turns.value = [
+      ...history
+        .filter(turn => !currentIds.has(turn.turn_id))
+        .map(turn => ({ ...turn, recorded: true })),
+      ...turns.value,
+    ];
+  } catch (failure) {
+    if (version === generation) lostAccess(failure);
+  }
+}
+
 async function toggleAssistant(event) {
   const nextValue = Boolean(event.target.checked);
   if (!settingsLoaded.value || savingSettings.value) return;
@@ -223,6 +244,7 @@ watch(
     settingsError.value = '';
     loadSettings();
     loadUsage();
+    loadHistory();
   },
   { immediate: true }
 );
@@ -470,6 +492,9 @@ function send() {
             :key="turn.turn_id"
             class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4 sm:p-6"
           >
+            <p v-if="turn.recorded" class="text-xs text-n-slate-11">
+              {{ t('PLUGENT_TEST_CHAT.recorded') }}
+            </p>
             <p
               class="ms-auto w-fit max-w-prose whitespace-pre-wrap break-words rounded-xl bg-n-alpha-2 px-4 py-3 text-sm leading-6 text-n-slate-12"
             >
@@ -513,7 +538,11 @@ function send() {
                 {{ locale === 'bn' ? 'স্থানীয় উত্তর' : 'Local reply' }}
               </span>
               <span v-if="turn.trace.provider || turn.trace.model">
-                {{ [turn.trace.provider, turn.trace.model].filter(Boolean).join(' · ') }}
+                {{
+                  [turn.trace.provider, turn.trace.model]
+                    .filter(Boolean)
+                    .join(' · ')
+                }}
               </span>
             </p>
             <TestChatHandoff :handoff="turn.handoff" :locale="locale" />

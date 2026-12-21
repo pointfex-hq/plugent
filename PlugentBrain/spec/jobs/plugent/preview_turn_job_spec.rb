@@ -17,6 +17,8 @@ RSpec.describe Plugent::PreviewTurnJob do
   let(:runtime) { instance_double(Plugent::Assistant::AgentRuntime) }
 
   before do
+    # Recording uses a top-level shop transaction; request specs exercise that boundary.
+    allow(Plugent::Assistant::PreviewTranscript).to receive(:record)
     allow(Plugent::Assistant::PreviewTurns).to receive(:new).with(account_id: account_id, actor_id: actor.id).and_return(store)
     allow(User).to receive(:find).with(actor.id).and_return(actor)
     allow(Plugent::Assistant::PreviewPolicy).to receive(:load).with(account_id: account_id, actor: actor).and_return(policy)

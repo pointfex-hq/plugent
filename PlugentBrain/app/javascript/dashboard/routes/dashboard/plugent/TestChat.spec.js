@@ -55,8 +55,112 @@ beforeEach(() => {
         },
       });
     }
+    if (path === 'test_chat/turns') {
+      return Promise.resolve({ data: { data: [] } });
+    }
     return Promise.resolve({ data: { data: {} } });
   });
+});
+
+it('reloads an accepted fictional turn from durable Owner history after mounting', async () => {
+  getWorkspace.mockImplementation((_shop, path) => {
+    if (path === 'test_chat/turns') {
+      return Promise.resolve({
+        data: {
+          data: [
+            {
+              turn_id: 'accepted-1',
+              status: 'completed',
+              message: 'AB-1 কত?',
+              reply_text: 'AB-1 এর দাম ৫০০ টাকা।',
+              sources: [],
+            },
+          ],
+        },
+      });
+    }
+    if (path === 'settings')
+      return Promise.resolve({
+        data: { data: { revision: 4, assistant_enabled: true } },
+      });
+    return Promise.resolve({ data: { data: {} } });
+  });
+  const view = mountTestChat();
+  await flushPromises();
+  expect(view.text()).toContain('AB-1 কত?');
+  expect(view.text()).toContain('AB-1 এর দাম ৫০০ টাকা।');
+});
+
+it('keeps a new accepted reply when an older history request arrives late', async () => {
+  const original = getWorkspace.getMockImplementation();
+  let finishHistory;
+  getWorkspace.mockImplementation((shop, path, ...args) => {
+    if (path === 'test_chat/turns')
+      return new Promise(resolve => {
+        finishHistory = resolve;
+      });
+    return original(shop, path, ...args);
+  });
+  createWorkspaceRecord.mockResolvedValueOnce({
+    data: {
+      data: {
+        turn_id: 'fresh',
+        status: 'completed',
+        outcome: 'answer',
+        reply_text: 'Fresh reply',
+        sources: [],
+      },
+    },
+  });
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view, 'New question');
+  await flushPromises();
+  finishHistory({
+    data: {
+      data: [
+        {
+          turn_id: 'old',
+          status: 'completed',
+          message: 'Old question',
+          reply_text: 'Old reply',
+          sources: [],
+        },
+      ],
+    },
+  });
+  await flushPromises();
+  expect(view.text()).toContain('Fresh reply');
+  expect(view.text()).toContain('Old reply');
+});
+
+it('does not restore a historical handoff as a resumable active session', async () => {
+  const original = getWorkspace.getMockImplementation();
+  getWorkspace.mockImplementation((shop, path, ...args) => {
+    if (path === 'test_chat/turns')
+      return Promise.resolve({
+        data: {
+          data: [
+            {
+              turn_id: 'old-handoff',
+              outcome: 'would_handoff',
+              reply_text: 'Historical handoff',
+              handoff: {},
+              sources: [],
+            },
+          ],
+        },
+      });
+    return original(shop, path, ...args);
+  });
+  const view = mountTestChat();
+  await flushPromises();
+  expect(view.text()).toContain('Historical handoff');
+  expect(
+    view
+      .findAllComponents({ name: 'Button' })
+      .some(button => button.props('label') === 'Resume assistant')
+  ).toBe(false);
 });
 
 afterEach(() => wrapper?.unmount());
@@ -202,7 +306,9 @@ it('renders safe fallback notice on provider failure without leaking internals',
   await view.get('form').trigger('submit');
   await flushPromises();
 
-  expect(view.text()).toContain('I can’t check that right now. Please try again shortly.');
+  expect(view.text()).toContain(
+    'I can’t check that right now. Please try again shortly.'
+  );
   expect(view.text()).not.toContain('shop owner');
   expect(view.text()).toContain('Safe fallback used (provider_quota).');
 });
@@ -366,7 +472,9 @@ it('pauses when the polling budget runs out and resumes with a read', async () =
       path.endsWith('/turn') ? Promise.resolve(running) : defaultGet(shop, path)
     );
     await submitPreview(view);
-    await vi.advanceTimersByTimeAsync(PREVIEW_MAX_POLLS * PREVIEW_POLL_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(
+      PREVIEW_MAX_POLLS * PREVIEW_POLL_INTERVAL_MS
+    );
     expect(view.get('#plugent-preview-text').element.disabled).toBe(true);
     getWorkspace.mockResolvedValueOnce(completed);
     await view.get('[data-testid="resume-preview"]').trigger('click');
@@ -446,7 +554,9 @@ it('retains the request after a failed cancel and releases it on expiry', async 
 
 it('hides the photo input when matching is disabled', async () => {
   getWorkspace.mockResolvedValue({
-    data: { data: { revision: 4, assistant_enabled: true, photo_enabled: false } },
+    data: {
+      data: { revision: 4, assistant_enabled: true, photo_enabled: false },
+    },
   });
   const view = mountTestChat();
   await flushPromises();

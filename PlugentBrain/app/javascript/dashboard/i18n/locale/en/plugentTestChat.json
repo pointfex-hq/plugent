@@ -8,6 +8,7 @@
     "title": "Test Chat",
     "hint": "Try fictional messages here. Nothing goes to customers.",
     "reset": "New chat",
+    "recorded": "Saved preview. New messages start a new session.",
     "message": "Test message",
     "send": "Send test message",
     "wait": "Checking shop information…",

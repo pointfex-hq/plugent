@@ -1,6 +1,6 @@
 # S02 — Durable continuity and delivery
 
-**Status:** Proposed, revision 2, 2026-12-21; implementation and database proof pending. Baseline `6b61d8e`. Contract owner: engine/reliability contributor; schema owner: database contributor; assignment required in the implementation PR. Depends on S01 outcome mapping, B09 publication and current preview acceptance tests. Read [shared contracts and gates](CONTRACTS_AND_GATES.md).
+**Status:** Partial offline recording projection, revision 3, 2026-12-21; schema commit `ff9595b`. Owner history/request isolation and schema probes have narrow local proof in [the execution ledger](IMPLEMENTATION_STATUS.md). Durable accepted context, outbox, receipts and the complete S02 case gates remain pending. Baseline `6b61d8e`. Contract owner: engine/reliability contributor; schema owner: database contributor; assignment required in the implementation PR. Depends on S01 outcome mapping, B09 publication and current preview acceptance tests. Read [shared contracts and gates](CONTRACTS_AND_GATES.md).
 
 ## State and persistence
 
