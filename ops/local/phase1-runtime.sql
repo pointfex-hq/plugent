@@ -21,6 +21,8 @@ REVOKE INSERT, UPDATE ON plugent.publication_versions FROM gate1_runtime;
 GRANT SELECT ON plugent.publication_versions, plugent.live_catalogue_items, plugent.live_catalogue_variants, plugent.live_business_settings, plugent.live_shop_fields, plugent.live_knowledge_entries TO gate1_runtime;
 GRANT INSERT (account_id, actor_id, expected) ON plugent.publication_requests TO gate1_runtime;
 GRANT USAGE ON SEQUENCE plugent.item_field_values_id_seq, plugent.variant_identities_id_seq, plugent.shop_fields_id_seq TO gate1_runtime;
+GRANT SELECT, INSERT ON plugent.preview_transcript_turns TO gate1_runtime;
+GRANT USAGE ON SEQUENCE plugent.preview_transcript_turns_id_seq TO gate1_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON plugent.search_embeddings TO gate1_runtime;
 GRANT USAGE ON SEQUENCE plugent.search_embeddings_id_seq TO gate1_runtime;
 \else

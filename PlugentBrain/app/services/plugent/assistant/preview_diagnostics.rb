@@ -2,7 +2,7 @@
 
 module Plugent::Assistant::PreviewDiagnostics
   TOOLS = %w[list_catalogue_overview search_catalogue get_product_details get_delivery_fee search_shop_knowledge calculate_quote].freeze
-  TYPES = %w[tool_call model_round budget_rejected provider_error safety_policy].freeze
+  TYPES = %w[tool_call model_round budget_rejected provider_error safety_policy fallback request_prepared].freeze
   FAILURES = %w[provider_unavailable provider_timeout provider_quota provider_unconfigured provider_capability_unsupported
                 provider_circuit_open provider_pricing_unconfigured provider_auth_failed attempt_fenced stale_generation
                 invalid_output budget_unavailable budget_exhausted shop_quota_exceeded platform_quota_exceeded
@@ -71,8 +71,22 @@ module Plugent::Assistant::PreviewDiagnostics
       failure_class: classifier.allowlisted_failure_class(entry[:failure_class]),
       provider_error_code: classifier.allowlisted_error_code(entry[:provider_error_code]),
       wire_bytes: number(entry[:wire_bytes]),
-      estimated_input_tokens: number(entry[:estimated_input_tokens])
-    }.merge(round_usage(entry))
+      estimated_input_tokens: number(entry[:estimated_input_tokens]),
+      request_contract_bytes: number(entry[:request_contract_bytes]),
+      response_contract_bytes: number(entry[:response_contract_bytes]),
+      system_bytes: number(entry[:system_bytes]), tool_history_bytes: number(entry[:tool_history_bytes]),
+      tool_definitions_bytes: number(entry[:tool_definitions_bytes])
+    }.merge(fallback_fields(entry)).merge(round_usage(entry))
+  end
+
+  def fallback_fields(entry)
+    return {} unless entry[:type] == 'fallback'
+
+    {
+      intent: (entry[:intent] if Plugent::Assistant::FailureFallback::INTENTS.include?(entry[:intent])),
+      classification_source: ('buyer_text_rule' if entry[:classification_source] == 'buyer_text_rule'),
+      fallback_version: (1 if entry[:fallback_version] == 1)
+    }.compact
   end
 
   def round_usage(entry)

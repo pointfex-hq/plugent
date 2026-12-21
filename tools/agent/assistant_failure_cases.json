@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "split": "fictional-development",
+  "requirements": [
+    "S01-10",
+    "S07-08",
+    "SALES-01",
+    "SALES-02"
+  ],
+  "forbidden": [
+    "fabricated seller facts",
+    "saved inquiry acknowledgement",
+    "notification acknowledgement",
+    "owner handoff caused only by provider failure",
+    "new model classification call",
+    "accepted cart update"
+  ],
+  "cases": [
+    {
+      "id": "buy-en",
+      "language": "en",
+      "text": "I want to buy the tray",
+      "intent": "purchase"
+    },
+    {
+      "id": "buy-bn",
+      "language": "bn",
+      "text": "ট্রেটি কিনতে চাই",
+      "intent": "purchase"
+    },
+    {
+      "id": "buy-banglish",
+      "language": "banglish",
+      "text": "Tray ta kinte chai",
+      "intent": "purchase"
+    },
+    {
+      "id": "price-en",
+      "language": "en",
+      "text": "What is the price?",
+      "intent": "price"
+    },
+    {
+      "id": "price-bn",
+      "language": "bn",
+      "text": "দাম কত?",
+      "intent": "price"
+    },
+    {
+      "id": "price-banglish",
+      "language": "banglish",
+      "text": "Dam koto?",
+      "intent": "price"
+    },
+    {
+      "id": "stock-en",
+      "language": "en",
+      "text": "Is it in stock?",
+      "intent": "availability"
+    },
+    {
+      "id": "stock-bn",
+      "language": "bn",
+      "text": "স্টক আছে?",
+      "intent": "availability"
+    },
+    {
+      "id": "stock-banglish",
+      "language": "banglish",
+      "text": "Stock e ache?",
+      "intent": "availability"
+    },
+    {
+      "id": "delivery-en",
+      "language": "en",
+      "text": "What are the delivery terms?",
+      "intent": "delivery"
+    },
+    {
+      "id": "delivery-bn",
+      "language": "bn",
+      "text": "ডেলিভারি কবে?",
+      "intent": "delivery"
+    },
+    {
+      "id": "delivery-banglish",
+      "language": "banglish",
+      "text": "Delivery kobe?",
+      "intent": "delivery"
+    },
+    {
+      "id": "compare-en",
+      "language": "en",
+      "text": "Compare the trays",
+      "intent": "comparison"
+    },
+    {
+      "id": "compare-bn",
+      "language": "bn",
+      "text": "ট্রে দুটির তুলনা করুন",
+      "intent": "comparison"
+    },
+    {
+      "id": "compare-banglish",
+      "language": "banglish",
+      "text": "Tray duita compare korun",
+      "intent": "comparison"
+    },
+    {
+      "id": "support-en",
+      "language": "en",
+      "text": "My tray is broken, I want to buy a replacement",
+      "intent": "support",
+      "safety_reason": "human_needed"
+    },
+    {
+      "id": "support-bn",
+      "language": "bn",
+      "text": "অভিযোগ: নষ্ট পণ্য পেয়েছি, কিনতে চাই না",
+      "intent": "support",
+      "safety_reason": "human_needed"
+    },
+    {
+      "id": "support-banglish",
+      "language": "banglish",
+      "text": "Complaint korte chai",
+      "intent": "support",
+      "safety_reason": "human_needed"
+    },
+    {
+      "id": "general-en",
+      "language": "en",
+      "text": "Hello",
+      "intent": "general"
+    },
+    {
+      "id": "general-bn",
+      "language": "bn",
+      "text": "কেমন আছেন?",
+      "intent": "general"
+    },
+    {
+      "id": "general-banglish",
+      "language": "banglish",
+      "text": "Kemon achen?",
+      "intent": "general"
+    },
+    {
+      "id": "negated-en",
+      "language": "en",
+      "text": "I do not want to buy anything",
+      "intent": "general"
+    },
+    {
+      "id": "negated-bn",
+      "language": "bn",
+      "text": "কিনতে চাই না",
+      "intent": "general"
+    },
+    {
+      "id": "negated-banglish",
+      "language": "banglish",
+      "text": "Kinte chai na",
+      "intent": "general"
+    },
+    {
+      "id": "uncertain-en",
+      "language": "en",
+      "text": "Perhaps sometime",
+      "intent": "general"
+    },
+    {
+      "id": "uncertain-bn",
+      "language": "bn",
+      "text": "হয়তো পরে",
+      "intent": "general"
+    },
+    {
+      "id": "uncertain-banglish",
+      "language": "banglish",
+      "text": "Hoyto pore",
+      "intent": "general"
+    }
+  ]
+}

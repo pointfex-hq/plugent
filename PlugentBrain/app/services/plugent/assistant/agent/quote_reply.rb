@@ -6,6 +6,7 @@ module Plugent::Assistant::Agent::QuoteReply
     'banglish' => ['Delivery chara', 'Delivery', 'Mot', 'Delivery fee ekhono confirm korte parchi na.'],
     'bn' => ['ডেলিভারি ছাড়া', 'ডেলিভারি ফি', 'মোট', 'ডেলিভারি ফি এখনো নিশ্চিত করতে পারছি না।']
   }.freeze
+  POLICY_LABELS = { 'en' => %w[Conditions Exceptions], 'bn' => %w[শর্ত ব্যতিক্রম], 'banglish' => %w[Shart Byatikrom] }.freeze
 
   module_function
 
@@ -69,13 +70,23 @@ module Plugent::Assistant::Agent::QuoteReply
     [yield('fee', text, [fee_source(setting, field)])].compact
   end
 
-  def policy_fact_entry(payload, entry)
+  def policy_fact_entry(payload, entry, language = 'en')
     return unless valid_policy_entry?(payload, entry)
-    return unless [entry[:conditions], entry[:exceptions]].compact_blank.all? { |condition| entry[:body].include?(condition) }
 
-    text = [entry[:scope_label], entry[:title], entry[:body]].compact.join(' — ')
-    src = { kind: 'faq', id: entry[:id], revision: entry[:revision], label: entry[:title], fields_used: ['body'] }
+    fields = %i[conditions exceptions].select { |field| entry[field].present? }
+    return unless fields.all? { |field| entry[field].is_a?(String) }
+
+    qualifications = policy_qualifications(entry, fields, language)
+    text = [entry[:scope_label], entry[:title], entry[:body], *qualifications].compact.join(' — ')
+    src = { kind: 'faq', id: entry[:id], revision: entry[:revision], label: entry[:title], fields_used: ['body', *fields.map(&:to_s)] }
     yield('policy', entry[:expires_at] ? "#{text} (#{entry[:expires_at]})" : text, [src])
+  end
+
+  def policy_qualifications(entry, fields, language)
+    labels = POLICY_LABELS.fetch(language, POLICY_LABELS.fetch('en'))
+    fields.filter_map do |field|
+      "#{labels[field == :conditions ? 0 : 1]}: #{entry[field]}" unless entry[:body].include?(entry[field])
+    end
   end
 
   def valid_policy_entry?(payload, entry)

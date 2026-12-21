@@ -59,6 +59,7 @@ Rails.application.routes.draw do
           namespace :plugent do
             post 'test_chat/resume', to: 'test_chat#resume'
             post 'test_chat/turns', to: 'test_chat#create'
+            get 'test_chat/turns', to: 'test_chat#index'
             get 'test_chat/usage', to: 'test_chat#usage'
             get 'test_chat/turns/:id', to: 'test_chat#show'
             delete 'test_chat/turns/:id', to: 'test_chat#destroy'

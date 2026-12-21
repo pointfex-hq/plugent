@@ -491,6 +491,32 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     end
   end
 
+  it 'S03-04 reads a complete long source on request with its late exception and the original scope' do
+    body = ('Fictional returns require the original packaging. ' * 18) + 'EXCEPTION: Personalised trays cannot be returned.'
+    note = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'policy', title: 'LongTrayReturns', body: body,
+                                      active: true, private_entry: false)
+    end
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      short = run_tool('search_shop_knowledge', { 'query' => 'LongTrayReturns' }, context)
+      expect(short.dig(:data, :entries).sole[:body_complete]).to be(false)
+      with_modified_env(PLUGENT_FULL_KNOWLEDGE_READS: 'true') do
+        full = run_tool('search_shop_knowledge', { 'query' => 'LongTrayReturns', 'full_body' => true, 'limit' => 1 }, context)
+        expect(full.dig(:data, :entries).sole).to include(id: note.id, body: body, body_complete: true)
+        expect(full.dig(:data, :coverage_complete)).to be(true)
+        foreign = Plugent::AssistantContext.for_owner_preview(account_id: shop_b.id, actor: owner_b)
+        expect(run_tool('search_shop_knowledge', { 'query' => 'LongTrayReturns', 'full_body' => true }, foreign).dig(:data, :entries)).to be_empty
+        arguments = registry.validate('search_shop_knowledge', { 'query' => 'LongTrayReturns', 'full_body' => true }).arguments
+        bounded = registry.execute(name: 'search_shop_knowledge', arguments: arguments, context: context, max_result_bytes: 512)
+        expect(bounded).to include(ok: false, error: 'tool_result_too_large')
+      end
+      with_modified_env(PLUGENT_FULL_KNOWLEDGE_READS: nil) do
+        expect(run_tool('search_shop_knowledge', { 'query' => 'LongTrayReturns', 'full_body' => true }, context)).to include(error: 'full_source_disabled')
+      end
+    end
+  end
+
   it 'quotes flat and zoned delivery fees accurately across Banglish/Bangla/English and clarifies peri-urban areas' do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)

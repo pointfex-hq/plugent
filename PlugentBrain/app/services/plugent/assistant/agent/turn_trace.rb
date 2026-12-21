@@ -18,8 +18,7 @@ class Plugent::Assistant::Agent::TurnTrace
     @seen_calls = Hash.new(0)
     @events = []
     @sources = []
-    @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cached_input_tokens: nil }
-    @reserved_micro_bdt = 0
+    initialize_accounting
     @provider = 'openai_compatible' if ENV['PLUGENT_LIVE_PROFILE'].present? && initial_model == ENV['PLUGENT_OPENAI_COMPATIBLE_MODEL']
     @model = initial_model
   end
@@ -48,13 +47,9 @@ class Plugent::Assistant::Agent::TurnTrace
     @tool_calls += 1
   end
 
-  def seen_count(call_key)
-    @seen_calls[call_key]
-  end
+  def seen_count(call_key) = @seen_calls[call_key]
 
-  def record_seen(call_key)
-    @seen_calls[call_key] += 1
-  end
+  def record_seen(call_key) = @seen_calls[call_key] += 1
 
   def call_key(tool_name, arguments)
     [tool_name, JSON.generate(canonical_structure(arguments))]
@@ -69,13 +64,13 @@ class Plugent::Assistant::Agent::TurnTrace
     @provider = response.provider
     @model = response.model
     telemetry = response.telemetry.is_a?(Hash) ? response.telemetry : {}
-    @attempts += count_attempts(telemetry)
-    accumulate_usage(response.usage)
+    response_bytes = record_response_accounting(response, telemetry)
     @events << {
       type: 'model_round', round: @rounds, provider: response.provider, model: response.model,
       finish_reason: response.finish_reason, tool_call_count: response.tool_calls.size,
       duration_ms: elapsed_ms(round_started), usage: response.usage,
-      wire_bytes: telemetry[:wire_bytes], estimated_input_tokens: telemetry[:estimated_input_tokens]
+      wire_bytes: telemetry[:wire_bytes], estimated_input_tokens: telemetry[:estimated_input_tokens],
+      response_contract_bytes: response_bytes
     }.compact
   end
 
@@ -102,8 +97,10 @@ class Plugent::Assistant::Agent::TurnTrace
     telemetry = error.telemetry.is_a?(Hash) ? error.telemetry : {}
     classifier = Plugent::Assistant::ProviderErrorClassifier
     @attempts += count_attempts(telemetry)
+    @usage_known = false
+    record_attempt_bytes(telemetry)
     @events << {
-      type: 'provider_error', round: @rounds, error: error.message,
+      type: 'provider_error', round: @rounds, error: Plugent::Assistant::PreviewDiagnostics.failure(error.message),
       http_status: telemetry[:http_status],
       stage: classifier.allowlisted_stage(telemetry[:stage]),
       failure_class: classifier.allowlisted_failure_class(telemetry[:failure_class]),
@@ -113,8 +110,27 @@ class Plugent::Assistant::Agent::TurnTrace
     }.compact
   end
 
+  # Counts serialized contracts, not model tokens or provider framing. No prose leaves this method.
+  def record_request(request)
+    messages = request.messages.map(&:to_h)
+    tools = request.tools.map(&:to_h)
+    @current_request_bytes = JSON.generate(messages: messages, tools: tools).bytesize
+    @events << {
+      type: 'request_prepared', round: @rounds, request_contract_bytes: @current_request_bytes,
+      system_bytes: JSON.generate(messages.select { |message| message[:role] == 'system' }).bytesize,
+      tool_history_bytes: JSON.generate(messages.select { |message| message[:role] == 'tool' || message[:tool_calls].present? }).bytesize,
+      tool_definitions_bytes: JSON.generate(tools).bytesize
+    }
+  end
+
   def record_budget_reservation(micro_bdt)
     @reserved_micro_bdt += micro_bdt.to_i
+  end
+
+  def record_fallback(intent)
+    return unless Plugent::Assistant::FailureFallback::INTENTS.include?(intent)
+
+    @events << { type: 'fallback', intent: intent, classification_source: 'buyer_text_rule', fallback_version: 1 }
   end
 
   def record_budget_rejection(reason_code)
@@ -130,12 +146,35 @@ class Plugent::Assistant::Agent::TurnTrace
       tool_calls: @tool_calls,
       duration_ms: elapsed_ms(@started),
       reserved_micro_bdt: @reserved_micro_bdt,
-      usage: @usage.dup,
+      usage: @usage_known ? @usage.dup : nil,
+      serialized_bytes: { request_contract: @request_bytes, successful_response_contract: @response_bytes },
       events: @events.dup
     }
   end
 
   private
+
+  def initialize_accounting
+    @usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cached_input_tokens: nil }
+    @usage_known = true
+    @request_bytes = @response_bytes = @reserved_micro_bdt = 0
+    @current_request_bytes = nil
+  end
+
+  def record_response_accounting(response, telemetry)
+    @attempts += count_attempts(telemetry)
+    # Router usage covers the final attempt only; earlier failures remain unmeasured.
+    @usage_known &&= count_attempts(telemetry) == 1 && usage_complete?(response.usage)
+    accumulate_usage(response.usage)
+    record_attempt_bytes(telemetry)
+    bytes = JSON.generate(content: response.content, tool_calls: response.tool_calls.map(&:to_h)).bytesize
+    @response_bytes += bytes
+    bytes
+  end
+
+  def record_attempt_bytes(telemetry)
+    @request_bytes += @current_request_bytes * count_attempts(telemetry) if @current_request_bytes
+  end
 
   def count_attempts(telemetry)
     attempts = telemetry[:attempts]
@@ -161,6 +200,12 @@ class Plugent::Assistant::Agent::TurnTrace
       value = matches[kind]
       value if value.is_a?(Integer) && value.between?(0, 1_000)
     end.compact
+  end
+
+  def usage_complete?(usage)
+    usage.is_a?(Hash) && %i[input_tokens output_tokens thinking_tokens].all? do |key|
+      usage[key].is_a?(Integer) && usage[key] >= 0
+    end
   end
 
   def summarize_result(result)

@@ -92,6 +92,15 @@ RSpec.describe Plugent::Assistant::OfflineResponder do
     expect(responder.call(context: context, message: 'Price of this item and delivery?', language: 'en', session_state: state)).to be_nil
   end
 
+  it 'S07-03 answers Bengali with a Latin SKU in Bengali rather than falling back to English' do
+    message = 'PNJ-104 দাম কত?'
+    detected = Plugent::Assistant::Interpreter.language_for(message)
+    expect(detected).to eq('mixed')
+    result = responder.call(context: context, message: message, language: detected)
+    expect(result).to include(language: 'bn', outcome: 'answer')
+    expect(result[:reply_text]).to include('দাম', '1850.00')
+  end
+
   it 'does not quote a fee when policy lookup failed' do
     knowledge = instance_double(Plugent::Assistant::Tools::SearchShopKnowledge, call: { ok: false })
     result = described_class.new(knowledge_tool: knowledge).call(

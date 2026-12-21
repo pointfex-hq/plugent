@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_21_100000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_21_120000) do
   create_schema "plugent"
 
   # These extensions should be enabled to support this database
@@ -1959,6 +1959,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_21_100000) do
   PlugentOwnerCatalogueV1.install(connection)
   require_relative 'plugent/publication_version_schema_v1'
   PlugentPublicationVersionSchemaV1.install(connection, force: :cascade)
+  require_relative 'plugent/preview_transcript_schema_v1'
+  PlugentPreviewTranscriptSchemaV1.install(connection, force: :cascade)
   require_relative 'plugent/publication_boundary_v1'
   PlugentPublicationBoundaryV1.install(connection)
   require_relative 'plugent/search_embeddings_schema_v1'

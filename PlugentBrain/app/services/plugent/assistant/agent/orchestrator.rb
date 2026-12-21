@@ -181,12 +181,18 @@ class Plugent::Assistant::Agent::Orchestrator
       return build_result(offline, turn[:trace], turn[:context]) if offline
     end
 
-    if recoverable && turn[:trace].current_claim?
-      payload = Plugent::Assistant::Agent::TerminalPlan.referral(turn[:language], reason_code)
-      return build_result(payload, turn[:trace], turn[:context])
-    end
+    return build_result(temporary_retry(turn, reason_code), turn[:trace], turn[:context]) if recoverable && turn[:trace].current_claim?
 
     fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
+  end
+
+  def temporary_retry(turn, reason_code)
+    payload = Plugent::Assistant::Agent::TerminalPlan.retry_later(turn[:language], reason_code)
+    return payload unless Plugent::Assistant::FailureFallback.enabled?
+
+    fallback = Plugent::Assistant::FailureFallback.reply(message: turn[:message], language: turn[:language])
+    turn[:trace].record_fallback(fallback.fetch(:intent))
+    payload.merge(reply_text: fallback.fetch(:text))
   end
 
   def finish_turn(terminal, response, turn, messages)
@@ -263,6 +269,7 @@ class Plugent::Assistant::Agent::Orchestrator
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
     tools = round_tools(final_only, selectable)
     request = Contract.request(messages: messages, tools: tools, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
+    trace.record_request(request)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
@@ -363,6 +370,7 @@ class Plugent::Assistant::Agent::Orchestrator
                    event: 'plugent_agent_turn', account_id: context.account_id, channel: context.channel,
                    outcome: payload.fetch(:outcome), reason_code: payload.fetch(:reason_code),
                    provider: diagnostics[:provider], model: diagnostics[:model], rounds: summary[:rounds],
+                   attempts: summary[:attempts], usage: summary[:usage], serialized_bytes: summary[:serialized_bytes],
                    tool_calls: summary[:tool_calls], duration_ms: summary[:duration_ms]
                  ))
     payload.merge(handoff: payload[:handoff], sources: payload.fetch(:sources, []).uniq, trace: summary)

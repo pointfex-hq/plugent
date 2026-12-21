@@ -64,11 +64,12 @@ class PreflightTests(unittest.TestCase):
 
 
     def test_inventory_covers_publication_and_search_tables(self):
-        for name in ("live_catalogue_items", "publication_requests", "publication_versions", "search_embeddings"):
+        for name in ("live_catalogue_items", "publication_requests", "publication_versions", "search_embeddings", "preview_transcript_turns"):
             self.assertIn(name, preflight.TABLES)
         self.assertEqual(len(preflight.TABLES), len(set(preflight.TABLES)))
         self.assertFalse(set(preflight.READ_ONLY) & set(preflight.WRITABLE))
-        for missing in ("search_embeddings", "live_shop_fields"):
+        self.assertFalse(set(preflight.APPEND_ONLY) & (set(preflight.READ_ONLY) | set(preflight.WRITABLE)))
+        for missing in ("search_embeddings", "live_shop_fields", "preview_transcript_turns"):
             with self.subTest(missing=missing), self.assertRaises(ValueError):
                 receipt = copy.deepcopy(self.receipt)
                 receipt["database"]["tables"] = [name for name in preflight.TABLES if name != missing]
@@ -80,7 +81,11 @@ class PreflightTests(unittest.TestCase):
         for name in preflight.READ_ONLY:
             self.assertIn(f"'{name}'", read_only_clause)
         self.assertNotIn("'search_embeddings'", read_only_clause)
+        self.assertNotIn("'preview_transcript_turns'", read_only_clause)
         self.assertIn("NOT has_any_column_privilege('gate1_runtime',oid,'INSERT')", sql)
+        append_only_clause = sql.split("WHEN relname IN (", 2)[2].split(")", 1)[0]
+        self.assertIn("'preview_transcript_turns'", append_only_clause)
+        self.assertIn("has_sequence_privilege('gate1_runtime','plugent.'||relname||'_id_seq','USAGE')", sql)
         with self.assertRaises(ValueError):
             preflight.database_sql("gate1_runtime; DROP ROLE x")
 

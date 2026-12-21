@@ -21,9 +21,11 @@ llm_budget_windows llm_platform_budgets llm_runtime_controls llm_control_audits 
 # The owner-run publisher writes the snapshots, so those tables and the requests use RLS without FORCE.
 SNAPSHOTS = sorted("live_business_settings live_catalogue_items live_catalogue_variants live_knowledge_entries live_shop_fields".split())
 READ_ONLY = sorted(SNAPSHOTS + ["publication_versions"])
+# Owner-only preview transcript projection: append-only with forced RLS.
+APPEND_ONLY = ["preview_transcript_turns"]
 REQUESTS = "publication_requests"
 UNFORCED = sorted(SNAPSHOTS + [REQUESTS])
-TABLES = sorted(WRITABLE + READ_ONLY + [REQUESTS])
+TABLES = sorted(WRITABLE + READ_ONLY + APPEND_ONLY + [REQUESTS])
 
 
 def identifier(name):
@@ -81,6 +83,11 @@ def database_sql(role):
         AND has_function_privilege('{role}', 'plugent.trim_expired_imports()', 'EXECUTE')
         AND (SELECT bool_and(CASE
           WHEN relname IN ({sql_list(READ_ONLY)}) THEN has_table_privilege('{role}',oid,'SELECT') AND {no_writes}
+          WHEN relname IN ({sql_list(APPEND_ONLY)}) THEN
+            has_table_privilege('{role}',oid,'SELECT') AND has_table_privilege('{role}',oid,'INSERT')
+            AND NOT has_any_column_privilege('{role}',oid,'UPDATE') AND NOT has_table_privilege('{role}',oid,'DELETE')
+            AND NOT has_table_privilege('{role}',oid,'TRUNCATE')
+            AND has_sequence_privilege('{role}','plugent.'||relname||'_id_seq','USAGE')
           WHEN relname = '{REQUESTS}' THEN
             (SELECT bool_and(has_column_privilege('{role}',inventory.oid,col,'INSERT'))
              FROM unnest(ARRAY['account_id','actor_id','expected']) col)

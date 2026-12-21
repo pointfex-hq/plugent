@@ -62,6 +62,7 @@ RSpec.describe 'Plugent database foundation (P2.1-01)', type: :model do
         'PlugentKnowledgeScopeSchemaV1.install(connection)',
         'PlugentOwnerCatalogueV1.install(connection)',
         'PlugentPublicationVersionSchemaV1.install(connection, force: :cascade)',
+        'PlugentPreviewTranscriptSchemaV1.install(connection, force: :cascade)',
         'PlugentPublicationBoundaryV1.install(connection)',
         'PlugentSearchEmbeddingsSchemaV1.install(connection, force: :cascade)',
         'PlugentLlmCacheUsageSchemaV1.install(connection)'

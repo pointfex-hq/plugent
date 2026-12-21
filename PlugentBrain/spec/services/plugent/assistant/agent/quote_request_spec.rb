@@ -15,8 +15,16 @@ RSpec.describe Plugent::Assistant::Agent::QuoteRequest do
     end
     expect(described_class.new('AA-93 Mirpur', nil).matches?(quote)).to be(false)
     expect(described_class.new('Total for 2 AA-93 to Mirpur or Sylhet?', nil).matches?(quote)).to be(false)
+    expect(described_class.new('Total for 2 AA-93 to Mirpur or Sylhet?', nil).matches?(quote.merge(location: nil))).to be(true)
     expect(described_class.new('AA-93 ২টা', nil).matches?(quote)).to be(false)
     expect(described_class.new('AA-93 ২টা', nil).matches?(quote.merge(location: nil))).to be(true)
+  end
+
+  it 'does not let the model invent a quantity for a fresh quote' do
+    expect(described_class.new('AA-93 to Sylhet total?', nil).matches?(quote)).to be(false)
+    saved = { 'selected_item' => { 'id' => 8 }, 'quantity' => 2, 'delivery_location' => 'sylhet' }
+    expect(described_class.new('Total again?', saved).matches?(quote)).to be(true)
+    expect(described_class.new('Total again?', saved).matches?(quote.merge(cart: [line.merge(quantity: 1)]))).to be(false)
   end
 
   it 'binds size-only variants to an explicitly published product colour' do
@@ -51,5 +59,32 @@ RSpec.describe Plugent::Assistant::Agent::QuoteRequest do
     expect(request.matches?(data)).to be(true)
     expect(request.explicit?(data)).to be(true)
     expect(described_class.new('Total for Oak_77 and R9 to Sylhet?', nil).explicit?(data)).to be(false)
+  end
+
+  it 'SALES-J01 adds one explicitly requested new line while preserving every accepted line and count' do
+    previous = { 'cart' => [line.stringify_keys], 'delivery_location' => 'sylhet' }
+    added = { item_id: 9, quantity: 1 }
+    ['Add one BB-45', 'ar ek BB-45 add koren', 'আর এক BB-45 যোগ করুন'].each do |text|
+      request = described_class.new(text, previous)
+      expect(request.matches?(quote.merge(cart: [line, added]))).to be(true)
+      expect(request.matches?(quote.merge(cart: [line.merge(quantity: 3), added]))).to be(false)
+      expect(request.matches?(quote.merge(cart: [line, added.merge(quantity: 2)]))).to be(false)
+      expect(request.matches?(quote.merge(cart: [added]))).to be(false)
+    end
+    expect(described_class.new('Do not add one BB-45', previous).matches?(quote.merge(cart: [line, added]))).to be(false)
+  end
+
+  it 'checks added variant identity and increments only one explicitly identified accepted line' do
+    previous = { 'cart' => [line.stringify_keys], 'delivery_location' => 'sylhet' }
+    added = { item_id: 9, variant_id: 55, quantity: 1 }
+    wrong_variant = quote.merge(cart: [line, added], variants: { 55 => { options: { 'color' => 'White', 'size' => 'L' } } })
+    request = described_class.new('Add one BB-45 Black XL', previous)
+    expect(request.matches?(wrong_variant)).to be(false)
+    correct = wrong_variant.merge(variants: { 55 => { options: { 'color' => 'Black', 'size' => 'XL' } } })
+    expect(request.matches?(correct)).to be(true)
+    increase = described_class.new('Add one more AA-93', previous)
+    expect(increase.matches?(quote.merge(cart: [line.merge(quantity: 3)]))).to be(true)
+    expect(increase.matches?(quote.merge(cart: [line.merge(quantity: 1)]))).to be(false)
+    expect(increase.matches?(quote.merge(cart: [line.merge(quantity: 4)]))).to be(false)
   end
 end
