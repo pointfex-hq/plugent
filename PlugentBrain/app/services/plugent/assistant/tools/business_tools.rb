@@ -10,7 +10,7 @@ class Plugent::Assistant::Tools::BusinessTools
     {
       name: 'search_catalogue',
       description: 'Search visible shop products and services by name, SKU, category, description, custom attributes, or variants. Use variant_options for exact field/value pairs all on the same option.',
-      klass: Plugent::Assistant::Tools::SearchCatalogue
+      klass: Plugent::Assistant::Tools::SearchCatalogue, timed: true
     },
     {
       name: 'get_product_details',

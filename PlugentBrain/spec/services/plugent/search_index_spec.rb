@@ -2,9 +2,11 @@
 
 require 'rails_helper'
 require Rails.root.join('spec/support/plugent_publication')
+require Rails.root.join('spec/support/plugent_meaning_search')
 
 RSpec.describe Plugent::SearchIndex, type: :model do
   include PlugentPublication
+  include PlugentMeaningSearch
   self.use_transactional_tests = false
 
   let(:connection) { ActiveRecord::Base.connection }
@@ -18,7 +20,7 @@ RSpec.describe Plugent::SearchIndex, type: :model do
   let!(:records) { seed_shop }
 
   before do
-    create_restricted_role!
+    create_restricted_role!(connection, role_name)
     publish_fixture(shop, owner)
     publish_fixture(other_shop, other_owner)
   end
@@ -31,7 +33,7 @@ RSpec.describe Plugent::SearchIndex, type: :model do
         [Plugent::KnowledgeEntry, Plugent::CatalogueVariant, Plugent::CatalogueItem].each { |model| model.where(account_id: account.id).delete_all }
       end
     end
-    drop_role!
+    drop_restricted_role!(connection, role_name)
     [owner, other_owner].each do |user|
       user.account_users.delete_all
       user.destroy!
@@ -89,28 +91,8 @@ RSpec.describe Plugent::SearchIndex, type: :model do
                                       active: true, private_entry: false }.merge(overrides))
   end
 
-  def create_restricted_role!
-    drop_role!
-    connection.execute("CREATE ROLE #{role_name} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS")
-    connection.execute("GRANT USAGE ON SCHEMA public TO #{role_name}")
-    connection.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO #{role_name}")
-    File.readlines(Rails.root.join('../ops/local/phase1-runtime.sql')).map(&:strip).select { |line| line.start_with?('GRANT ') }.each do |statement|
-      connection.execute(statement.gsub('gate1_runtime', role_name))
-    end
-  end
-
-  def drop_role!
-    return unless connection.select_value("SELECT 1 FROM pg_roles WHERE rolname = #{connection.quote(role_name)}")
-
-    connection.execute("DROP OWNED BY #{role_name}")
-    connection.execute("DROP ROLE #{role_name}")
-  end
-
   def index!(account = shop, with: encoder)
-    connection.execute("SET ROLE #{role_name}")
-    described_class.new(account.id, encoder: with).run
-  ensure
-    connection.execute('RESET ROLE')
+    as_role(connection, role_name) { described_class.new(account.id, encoder: with).run }
   end
 
   def stored(account = shop)

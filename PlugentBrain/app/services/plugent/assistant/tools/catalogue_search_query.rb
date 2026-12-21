@@ -3,13 +3,17 @@
 class Plugent::Assistant::Tools::CatalogueSearchQuery
   SearchText = Plugent::Assistant::Tools::SearchText
   Matching = Plugent::Assistant::Tools::TextMatching
+  MeaningSearch = Plugent::Assistant::Tools::MeaningSearch
   # similarity maps the id of each candidate found only by spelling match to its pg_trgm score.
-  Result = Data.define(:items, :scan_capped, :similarity) do
-    def initialize(items:, scan_capped:, similarity: {})
+  # meaning maps the id of each current meaning match to its cosine similarity, nearest first.
+  Result = Data.define(:items, :scan_capped, :similarity, :meaning) do
+    def initialize(items:, scan_capped:, similarity: {}, meaning: {})
       super
     end
   end
   MAX_QUERY_TERMS = 12
+  # Items stay candidates until get_product_details reads them. Calibrated on T0.2 (B6).
+  MEANING_FLOOR = 0.83
   PUBLIC_JSON_TYPES = %w[string number].freeze
 
   def initialize(base_scope:, max_scan:, exact_limit:)
@@ -20,9 +24,17 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
     @variants_table = Plugent::Facts.source::CatalogueVariant.arel_table
   end
 
-  def fetch(query)
+  def fetch(query, vector: nil)
     return fetch_unfiltered if query.blank?
 
+    lexical = lexical_result(query)
+    meaning = meaning_matches(vector)
+    known = lexical.items.to_set(&:id)
+    extra = meaning.map(&:row).reject { |item| known.include?(item.id) }
+    lexical.with(items: lexical.items + extra, meaning: meaning.to_h { |candidate| [candidate.row.id, candidate.similarity] })
+  end
+
+  def lexical_result(query)
     collected = fetch_exact_sku(query)
     raw_terms = extract_terms(query)
     terms = raw_terms.first(MAX_QUERY_TERMS)
@@ -46,6 +58,18 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
   end
 
   private
+
+  def meaning_matches(vector)
+    return [] unless vector
+
+    candidates = MeaningSearch.candidates(@base_scope, kind: 'catalogue_item', vector: vector, floor: MEANING_FLOOR)
+    return [] if candidates.empty?
+
+    variants = Plugent::Facts.source::CatalogueVariant.where(account_id: candidates.first.row.account_id,
+                                                             catalogue_item_id: candidates.map { |candidate| candidate.row.id })
+                                                      .order(:id).group_by(&:catalogue_item_id)
+    MeaningSearch.current(candidates) { |item| Plugent::SearchIndex::PublicText.item(item, variants.fetch(item.id, [])) }
+  end
 
   def fetch_unfiltered
     rows = @base_scope.order(:account_id, :id).limit(@max_scan + 1).to_a

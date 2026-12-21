@@ -2,26 +2,16 @@
 
 require 'rails_helper'
 require Rails.root.join('spec/support/plugent_publication')
+require Rails.root.join('spec/support/plugent_meaning_search')
 
 RSpec.describe Plugent::Assistant::Tools::SearchShopKnowledge, type: :model do
   include PlugentPublication
+  include PlugentMeaningSearch
   self.use_transactional_tests = false
-
-  # Maps text to one of a few fixed directions, so a query and a passage about the same concept are identical.
-  concept_encoder = Class.new do
-    def vector(text)
-      concepts = { /return|send it back|ferot/i => 0, /showroom|hours|open/i => 1 }
-      index = concepts.find { |pattern, _index| text.match?(pattern) }&.last || 2
-      Array.new(Plugent::Assistant::TextEncoder::DIMENSIONS, 0.0).tap { |values| values[index] = 1.0 }
-    end
-
-    def passages(texts, **) = texts.map { |text| vector(text) }
-    def query(text, **) = vector(text)
-  end
 
   let(:connection) { ActiveRecord::Base.connection }
   let(:role_name) { "plugent_meaning_search_role_#{Process.pid}" }
-  let(:encoder) { concept_encoder.new }
+  let(:encoder) { PlugentMeaningSearch::ConceptEncoder.new(/return|send it back|ferot/i => 0, /showroom|hours|open/i => 1) }
   let!(:shop) { create(:account, name: 'Meaning Shop') }
   let!(:other_shop) { create(:account, name: 'Other Meaning Shop') }
   let!(:owner) { create(:user, account: shop, role: :administrator) }
@@ -31,7 +21,7 @@ RSpec.describe Plugent::Assistant::Tools::SearchShopKnowledge, type: :model do
   around { |example| with_modified_env(PLUGENT_TEXT_ENCODER_URL: 'http://text-encoder:8091') { example.run } }
 
   before do
-    create_restricted_role!
+    create_restricted_role!(connection, role_name)
     publish_fixture(shop, owner)
     publish_fixture(other_shop, other_owner)
     as_runtime do
@@ -47,7 +37,7 @@ RSpec.describe Plugent::Assistant::Tools::SearchShopKnowledge, type: :model do
         [Plugent::KnowledgeEntry, Plugent::CatalogueItem].each { |model| model.where(account_id: account.id).delete_all }
       end
     end
-    drop_role!
+    drop_restricted_role!(connection, role_name)
     [owner, other_owner].each do |user|
       user.account_users.delete_all
       user.destroy!
@@ -76,28 +66,8 @@ RSpec.describe Plugent::Assistant::Tools::SearchShopKnowledge, type: :model do
                                       active: true, private_entry: false }.merge(overrides))
   end
 
-  def create_restricted_role!
-    drop_role!
-    connection.execute("CREATE ROLE #{role_name} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS")
-    connection.execute("GRANT USAGE ON SCHEMA public TO #{role_name}")
-    connection.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO #{role_name}")
-    File.readlines(Rails.root.join('../ops/local/phase1-runtime.sql')).map(&:strip).select { |line| line.start_with?('GRANT ') }.each do |statement|
-      connection.execute(statement.gsub('gate1_runtime', role_name))
-    end
-  end
-
-  def drop_role!
-    return unless connection.select_value("SELECT 1 FROM pg_roles WHERE rolname = #{connection.quote(role_name)}")
-
-    connection.execute("DROP OWNED BY #{role_name}")
-    connection.execute("DROP ROLE #{role_name}")
-  end
-
-  def as_runtime
-    connection.execute("SET ROLE #{role_name}")
-    yield
-  ensure
-    connection.execute('RESET ROLE')
+  def as_runtime(&)
+    as_role(connection, role_name, &)
   end
 
   def search(query, **arguments)

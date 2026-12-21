@@ -232,7 +232,19 @@ The fixed prompt is about 10k characters, roughly 2.5–3k tokens: rules 3.7k, r
     - Encoder on (local container on the stack's internal network): evaluation plus the meaning spec, 7 examples, 0 failures.
     - New files RuboCop clean. Changed files have no new offenses against HEAD.
   - Noted: onnxruntime 1.32 logs "Failed to persist telemetry device ID" at start-up. The encoder runs read-only on an internal network with no route out, so nothing can leave. Check the telemetry setting before running it anywhere with outbound access.
-- [ ] **B6 Catalogue meaning match.** Do the same for `search_catalogue`. Results remain candidates, and claims still need `get_product_details`.
+- [x] **B6 Catalogue meaning match.** Do the same for `search_catalogue`. Results remain candidates, and claims still need `get_product_details`.
+  - **Result.** With the local encoder, catalogue recall rose from 0.641 to 0.734 (20 to 23 of 32 answerable). New hits: c10 "শীতের জ্যাকেট", c16 "sari" and c31 "alterations". Wrong hits stayed at the earlier n03 only, and no baseline hit was lost. Knowledge stayed at 0.607. `meaning_baseline` now records both.
+  - `search_catalogue` is registered `timed: true` and embeds the query like B5. A blank query (browse) never embeds.
+  - `CatalogueSearchQuery#fetch(query, vector:)` takes meaning candidates from the same `base_scope` as keyword search: visible items, `kind`, `category` and every `CatalogueEligibility` filter (price, stock, variant options). It loads the candidates' variants to rebuild their public text and drops any whose digest changed.
+  - **Decision, SKU first:** an exact SKU match stays first. Fusion merges only the other keyword results with the meaning results. Without this, items found both ways outrank the SKU item, and the mutation check confirms that.
+  - **Decision, floor:** **0.83**. On T0.2, floors 0.82–0.84 give the same 23 hits. The closest no-answer score is n01 at 0.819 (a gift-wrap question scoring the gift-wrap service). 0.83 clears it by 0.011 and keeps the lowest new hits (c10 at 0.846, c31 at 0.848) 0.016 above the floor. Items stay candidates, and claims still need `get_product_details`. The floor needs the same recheck on more shops as B5.
+  - Specs:
+    - `search_catalogue_meaning_spec.rb` (3), as the restricted role with the fake concept encoder: meaning-only candidates with current references; the hidden item and the other shop excluded; `max_price_bdt` and `kind` still apply; nothing with the encoder off; exact SKU pinned first; a live `custom_fields` withdrawal without a revision bump ignored by the digest check.
+    - Shared helpers moved to `spec/support/plugent_meaning_search.rb` (restricted role and concept encoder), now used by the B4 and B5 specs too.
+  - Run:
+    - Encoder off: `spec/db`, `spec/services/plugent`, `spec/jobs/plugent`, `spec/requests/api/v1/accounts/plugent` and `spec/configs`: 584 examples, 0 failures, 1 pending. Scorecard: 29 runs, 487 assertions, 0 failures.
+    - Encoder on: the evaluation, meaning and index specs pass. Other specs fail in this mode only because WebMock refuses the encoder host, and `WebMock::NetConnectNotAllowedError` is an `Exception` the client does not rescue. So meaning mode is run only on the evaluation and meaning specs.
+    - New files RuboCop clean. Changed files have no new offenses against HEAD.
 - [ ] **B7 Owner view.**
   - Record how each search matched (exact, keyword, spelling or meaning) as counts in the trace, without text. Show this in the Test Chat trace.
   - Show the number of entries waiting for indexing in "What can Plugent answer?" via the `PublishedShopData` owner summary.
