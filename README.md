@@ -2,6 +2,8 @@
 
 [S07 token efficiency](docs/specs/assistant/S07_TOKEN_EFFICIENCY.md) adds a proposed measurement-first plan for smaller prompts, focused evidence, fewer redundant calls and preserved multilingual answer quality. No token saving is claimed before paired measurement.
 
+Offline S01–S07 progress on `naim/beta-planning-implementation` is recorded in [the execution status](docs/specs/assistant/IMPLEMENTATION_STATUS.md). Test Chat now gives a temporary retry after provider failure when no fact can be verified, while retaining verified recovery. Stable prompt instructions precede shop-specific text, and OpenAI-compatible cached-token metadata is range checked. This is partial implementation; the full local gates and external channels remain pending.
+
 In Test Chat, expand “What this reply used” to check which published field supplied an offline answer.
 
 See the detailed [True Agentic AI upgrade plan](docs/true-agentic-upgrade-plan-by-orion.md) for B01–B39 and the original design examples.

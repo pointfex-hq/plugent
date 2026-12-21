@@ -1,6 +1,6 @@
 # S05 — Response reuse and prompt-cache accounting
 
-**Status:** Proposed, revision 2, 2026-12-21. Baseline `6b61d8e`. Owner: engine/reliability contributor. Response cache depends on S01 current proof and S03 strict equivalence; it does **not** require S04 vector retrieval. Provider prompt usage parsing can proceed independently with scripted responses. Read [shared gates](CONTRACTS_AND_GATES.md).
+**Status:** Partial offline implementation, revision 2, 2026-12-21. OpenAI-compatible cached-input metadata has scripted range checks; response reuse, provider discount pricing and the remaining S05 cases are pending. See [execution status](IMPLEMENTATION_STATUS.md). Baseline `6b61d8e`. Owner: engine/reliability contributor. Response cache depends on S01 current proof and S03 strict equivalence; it does **not** require S04 vector retrieval. Read [shared gates](CONTRACTS_AND_GATES.md).
 
 ## Response cache
 

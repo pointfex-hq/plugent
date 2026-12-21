@@ -1,8 +1,10 @@
 # Plugent system map
 
-[The master implementation prompt](MASTER_IMPLEMENTATION_PROMPT.md) sequences the proposed S01–S07 transformation with current runtime as control. Execution status is created when code implementation starts; this document addition changes no running service.
+[The master implementation prompt](MASTER_IMPLEMENTATION_PROMPT.md) sequences the S01–S07 transformation with the protected runtime as control. Actual work and gates are tracked in the execution ledger below.
 
-[S07 token efficiency](specs/assistant/S07_TOKEN_EFFICIENCY.md) records source-based opportunities in prompt ordering, repeated tool schemas/results and context selection. These are proposed experiments; the current runtime has not been optimized by the specification.
+**Implementation revision, 2026-12-21:** [The execution ledger](specs/assistant/IMPLEMENTATION_STATUS.md) records partial offline work on `naim/beta-planning-implementation`: provider failure without verified facts yields a retry response, the agent prompt has a stable prefix before shop data, and OpenAI-compatible cached input metadata is range checked. The durable outbox, retrieval experiments, response cache and mock channel core remain pending. Existing Test Chat authority, B09 publication and accepted-turn checks remain in use.
+
+[S07 token efficiency](specs/assistant/S07_TOKEN_EFFICIENCY.md) records source-based opportunities in prompt ordering, repeated tool schemas/results and context selection. Stable prompt ordering has a small measured byte reduction; the other experiments and provider token/cost claims remain pending.
 
 **Current versus target:** This map describes the implementation at the `6b61d8e` planning baseline: an Owner Test Chat preview with bounded Redis accepted memory, approved catalogue/knowledge reads, provider and quote tools, and automatic evidence checks. Its uncertainty referral can end a preview without a real buyer-channel handoff. The [channel-neutral assistant foundation](CHANNEL_NEUTRAL_ASSISTANT_FOUNDATION.md) proposes durable per-buyer context, validated rewriting, hybrid retrieval and two distinct caches behind a shared turn contract. In that target, supported AI answers and recommendations are sent automatically; human handoff is selective. Messenger, WhatsApp and website delivery have not been activated by the plan.
 

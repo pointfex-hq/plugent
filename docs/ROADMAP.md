@@ -1,6 +1,8 @@
 # Next work
 
-**Execution entry point:** [Master implementation prompt](MASTER_IMPLEMENTATION_PROMPT.md) replaces a broad new-audit handoff with the S01–S07 implementation sequence, baseline/fixture work, per-slice checks and resumable evidence. The master prompt is prepared; implementation has not begun in this planning checkout.
+S01–S07 offline execution has started on `naim/beta-planning-implementation`; [the implementation ledger](specs/assistant/IMPLEMENTATION_STATUS.md) lists actual results and remaining gates. S01-10 provider-failure recovery and S07 prompt ordering have focused proof; S05 cached-token parsing has scripted proof. The full transformation is still in progress. Provider and customer-channel activation remain separate gates.
+
+**Execution entry point:** [Master implementation prompt](MASTER_IMPLEMENTATION_PROMPT.md) defines the S01–S07 sequence. Partial implementation and actual checks in this checkout are recorded in the execution ledger; most cases and integrated gates remain pending.
 
 **Token efficiency:** [S07](specs/assistant/S07_TOKEN_EFFICIENCY.md) can begin on current offline fixtures: baseline all attempts, then compare concise prompts and focused tool projections. Preserve complete/partial answer quality, exact quotes and language coverage before promoting a lower-token candidate.
 

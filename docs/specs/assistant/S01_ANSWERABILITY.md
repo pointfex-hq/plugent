@@ -1,6 +1,6 @@
 # S01 — Autonomous answerability and selective handoff
 
-**Status:** Proposed contract and fictional acceptance cases; no runtime change.  
+**Status:** Partial offline implementation at code commit `1d40d8d`: S01-10 temporary provider-failure retry tested; S01-03 evidence layer tested; remaining case designs and full answerability gate pending. See [execution status](IMPLEMENTATION_STATUS.md).
 **Source revision:** `6b61d8e` on `naim/beta-planning-implementation`, 2026-12-21.  
 **Related:** [architecture](../../SPEC_DRIVEN_ASSISTANT_ARCHITECTURE.md), [foundation plan](../../CHANNEL_NEUTRAL_ASSISTANT_FOUNDATION.md), [B21–B24 and Option C](../../true-agentic-upgrade-plan-by-orion.md), [current system map](../../SYSTEM.md).
 

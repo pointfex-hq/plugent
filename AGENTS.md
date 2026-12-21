@@ -1,5 +1,7 @@
 # Working on Plugent
 
+The current S01–S07 execution record is [docs/specs/assistant/IMPLEMENTATION_STATUS.md](docs/specs/assistant/IMPLEMENTATION_STATUS.md). The user selected `naim/beta-planning-implementation` for this run. Keep measured partial changes separate from unimplemented cases and customer readiness.
+
 Use [the master implementation prompt](docs/MASTER_IMPLEMENTATION_PROMPT.md) when assigned the complete S01–S07 transformation. Record real execution in `docs/specs/assistant/IMPLEMENTATION_STATUS.md` when implementation begins; the master prompt does not override repository authorization or source-backed safeguards.
 
 For token optimization follow [S07](docs/specs/assistant/S07_TOKEN_EFFICIENCY.md). Count all input/output/reasoning and auxiliary attempts, preserve evidence/conditions and multilingual usefulness, and distinguish logical token reduction from provider cache discounts. Never use truncation or needless abstention to satisfy a token target.
