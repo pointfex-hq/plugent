@@ -34,7 +34,7 @@ module Plugent::Assistant::PreviewDiagnostics
   def usage(value)
     return unless value.is_a?(Hash)
 
-    %i[input_tokens output_tokens cached_input_tokens].to_h { |key| [key, number(value[key])] }.compact
+    %i[input_tokens output_tokens cached_input_tokens].index_with { |key| number(value[key]) }.compact
   end
 
   def known_model(value)

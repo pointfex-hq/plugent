@@ -131,7 +131,9 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     it 'adds reported counts per round and in total' do
       provider = recording_provider([
                                       response(tool_calls: [call('get_product_details', { 'item_id' => 101 })]),
-                                      ->(request) { response(content: { mode: 'grounded', parts: [{ ref: first_ref(request) }] }.to_json, cached: 40) }
+                                      lambda { |request|
+                                        response(content: { mode: 'grounded', parts: [{ ref: first_ref(request) }] }.to_json, cached: 40)
+                                      }
                                     ])
       trace = run(provider, 'What is the kurta made of?', language: 'en')[:trace]
 

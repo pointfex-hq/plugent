@@ -135,7 +135,7 @@ class Plugent::Assistant::OpenaiCompatible < Plugent::Assistant::ProviderAdapter
     output_tokens = completion && (completion - reasoning)
     input_tokens = count(usage['prompt_tokens'])
     details = usage['prompt_tokens_details']
-    cached = cached_count(details['cached_tokens'], input_tokens) if details.is_a?(Hash)
+    cached = Plugent::Assistant::ProviderContract.cached_tokens(details['cached_tokens'], input_tokens) if details.is_a?(Hash)
     counts = { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning, cached_input_tokens: cached }
     trace.merge!(counts)
     counts
