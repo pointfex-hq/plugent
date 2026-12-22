@@ -542,6 +542,24 @@ function send() {
                 })
               }}
             </p>
+            <p
+              v-if="
+                ['unverified_model_text', 'rag_model_text'].includes(
+                  turn.reason_code
+                )
+              "
+              role="status"
+              class="text-xs text-n-amber-11"
+            >
+              {{
+                locale === 'bn'
+                  ? 'যাচাই না করা AI উত্তর। এই লেখার দোকানের তথ্য যাচাই করা হয়নি।'
+                  : 'Unverified AI reply. Shop facts in this text were not checked.'
+              }}
+              <template v-if="turn.reason_code === 'rag_model_text'">
+                {{ locale === 'bn' ? '(RAG মোড)' : '(RAG mode)' }}
+              </template>
+            </p>
             <p v-if="turn.trace" class="break-words text-xs text-n-slate-11">
               <span v-if="turn.reason_code === 'offline_verified_answer'">
                 {{ locale === 'bn' ? 'অফলাইন উত্তর' : 'Offline fallback' }}
