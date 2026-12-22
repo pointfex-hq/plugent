@@ -105,7 +105,12 @@ async function local() {
         const cachedRate = profile.cachedInputUsdPerMillion;
         const validCachedRate = cachedRate === undefined || cachedRate === null ||
           (Number.isFinite(cachedRate) && cachedRate >= 0 && cachedRate <= profile.inputUsdPerMillion);
-        if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
+        // Optional local opt-in that shows unverified model wording instead of a fallback. Absent means off.
+        const validRelaxed = profile.relaxedReplies === undefined || typeof profile.relaxedReplies === 'boolean';
+        // Optional single-call retrieval mode and its product count. Absent means the verified agent.
+        const validMode = [undefined, 'agent', 'rag'].includes(profile.replyMode) &&
+          (profile.ragTopK === undefined || (Number.isInteger(profile.ragTopK) && profile.ragTopK >= 1 && profile.ragTopK <= 7));
+        if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !validRelaxed || !validMode ||
             !/^[\w./:-]{1,100}$/.test(profile.model) || typeof profile.apiKey !== 'string' ||
             !/^\S+$/.test(profile.apiKey) || !validRates || !validCachedRate ||
             !Number.isFinite(profile.dailyBdt) || profile.dailyBdt > 100000 ||
@@ -122,6 +127,9 @@ async function local() {
       env.PLUGENT_CACHED_INPUT_RATE = Number.isFinite(profile.cachedInputUsdPerMillion)
         ? String(profile.cachedInputUsdPerMillion) : '';
       env.PLUGENT_DAILY_CAP = String(profile.dailyBdt * 1e6);
+      env.PLUGENT_RELAXED_REPLIES = profile.relaxedReplies === true ? 'true' : 'false';
+      env.PLUGENT_REPLY_MODE = profile.replyMode === 'rag' ? 'rag' : 'agent';
+      env.PLUGENT_RAG_TOP_K = String(profile.ragTopK ?? 5);
       flags.push('-f', 'ops/local/live.yaml');
     }
     const assets = [path.join(root, 'PlugentBrain', 'public', 'vite'), path.join(state, 'showcase-vite')]

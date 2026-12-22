@@ -636,6 +636,76 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     expect([r400, r429, r_to, r_bad, r_clar].map { |res| res[:trace] }.to_json).not_to include(marker)
   end
 
+  describe 'relaxed replies' do
+    # The question does not name the item, so no verified selection can stand in for the reply.
+    let(:lookup) { tool_response([build_call(id: 'd', name: 'get_product_details', arguments: { 'item_id' => 101 })]) }
+
+    it 'keeps the safe fallback and correction round when the switch is off' do
+      provider = fake_provider(responses: [lookup, text_response('Panjabi er dam 1850 taka.'), text_response('Still 1850 taka.')])
+      result = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+                              .call(context: context, message: 'Would this suit a wedding?')
+      expect(result).to include(outcome: 'safe_fallback', reason_code: 'invalid_output')
+      expect(provider.requests.size).to eq(3)
+    end
+
+    it 'shows the rejected wording without a correction round, sources or logged prose when the switch is on', :aggregate_failures do
+      marker = 'MARKER-RELAXED-71'
+      provider = fake_provider(responses: [lookup, text_response("Panjabi er dam 1850 taka. #{marker}")])
+      result = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock,
+                                   relaxed_replies: true).call(context: context, message: 'Would this suit a wedding?')
+      expect(result).to include(outcome: 'answer', reason_code: 'unverified_model_text', sources: [])
+      expect(result[:reply_text]).to eq("Panjabi er dam 1850 taka. #{marker}")
+      expect(provider.requests.size).to eq(2)
+      expect(logs.string).to include('plugent_output_rejected')
+      expect(logs.string).not_to include(marker)
+      expect(result[:trace].to_json).not_to include(marker)
+    end
+
+    it 'uses the corrected wording when only the correction round returns text' do
+      provider = fake_provider(responses: [lookup, text_response('{"mode":'), text_response('Dam 1850 taka.')])
+      result = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock,
+                                   relaxed_replies: true).call(context: context, message: 'Would this suit a wedding?')
+      expect(result).to include(reason_code: 'unverified_model_text', reply_text: 'Dam 1850 taka.')
+      expect(provider.requests.size).to eq(3)
+    end
+  end
+
+  describe 'rag reply mode' do
+    it 'reads matches on the host and makes one model call without tools', :aggregate_failures do
+      registry = Plugent::Assistant::Agent::ToolRegistry.new
+      registry.register(name: 'search_catalogue', description: 'Search',
+                        parameters: Plugent::Assistant::Tools::SearchCatalogue::SCHEMA) do |**|
+        { ok: true, data: { items: [{ id: 101, name: 'Black Cotton Panjabi' }] }, sources: [] }
+      end
+      register_details_tool(registry)
+      provider = fake_provider(responses: [text_response('Black Cotton Panjabi ache, dam ৳1850.')])
+      result = described_class.new(provider: provider, tools: registry, budget: budget, logger: Logger.new(logs), clock: clock,
+                                   reply_mode: 'rag', rag_top_k: 3).call(context: context, message: 'panjabi ache?')
+
+      expect(result).to include(outcome: 'answer', reason_code: 'rag_model_text', sources: [])
+      expect(result[:reply_text]).to eq('Black Cotton Panjabi ache, dam ৳1850.')
+      expect(provider.requests.size).to eq(1)
+      request = provider.requests.first
+      expect(request.tools).to be_empty
+      expect(request.max_output_tokens).to eq(Plugent::Assistant::Agent::RagTurn::MAX_OUTPUT_TOKENS)
+      expect(request.messages.map(&:content).join).to include('Black Cotton Panjabi', '৳1850')
+      expect(result[:trace]).to include(rounds: 1, tool_calls: 2)
+    end
+
+    it 'falls back when the single call fails or returns nothing' do
+      rate_err = Plugent::Assistant::ProviderAdapter::Error.new(
+        'provider_quota', { http_status: 429, stage: 'http_exchange', failure_class: 'rate_limit' }
+      )
+      failed = described_class.new(provider: fake_provider(responses: [->(_req) { raise rate_err }]), tools: tools, budget: budget,
+                                   logger: Logger.new(logs), clock: clock, reply_mode: 'rag').call(context: context, message: 'panjabi ache?')
+      empty = described_class.new(provider: fake_provider(responses: [text_response('')]), tools: tools, budget: budget,
+                                  logger: Logger.new(logs), clock: clock, reply_mode: 'rag').call(context: context, message: 'panjabi ache?')
+
+      expect([failed, empty].map { |result| result[:reason_code] }).not_to include('rag_model_text')
+      expect(failed.dig(:trace, :events).last).to include(http_status: 429)
+    end
+  end
+
   it 'omits raw buyer marker tool arguments from raw TurnTrace and PreviewDiagnostics', :aggregate_failures do
     marker = 'MARKER-P25A-9F7C2E'
     provider = fake_provider(responses: [
