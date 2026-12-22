@@ -661,4 +661,39 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     )
     expect(w_res[:missing_topics]).to be_nil
   end
+
+  describe 'relaxed replies' do
+    def raw_response(content)
+      instance_double(Plugent::Assistant::ProviderContract::Response, content: content, finish_reason: 'stop')
+    end
+
+    it 'shows rejected model wording as an unverified answer without sources or cart state', :aggregate_failures do
+      price = attach.find { |claim| claim['kind'] == 'price' && !claim['item_id'] }
+      body = { mode: 'grounded', parts: [{ text: 'PJ-101 [today] costs:' }, { ref: price['ref'] }, { ref: 'forged-ref' }] }.to_json
+      expect(render_raw(body)).to be_nil
+
+      result = plan.relaxed_reply(raw_response(body))
+      expect(result).to include(outcome: 'answer', reason_code: 'unverified_model_text', sources: [], observed: {})
+      expect(result[:reply_text]).to start_with('PJ-101 [today] costs:')
+      expect(result[:reply_text]).to include('৳80.00')
+    end
+
+    it 'reads plain, fenced and text-only replies and ignores empty or broken JSON', :aggregate_failures do
+      expect(plan.relaxed_reply(raw_response('The price is 80 taka.'))[:reply_text]).to eq('The price is 80 taka.')
+      expect(plan.relaxed_reply(raw_response("```json\n{\"mode\":\"direct\",\"text\":\"Hi 1\"}\n```"))[:reply_text]).to eq('Hi 1')
+      expect(plan.relaxed_reply(raw_response('{"mode":"grounded","parts":[{"ref":"forged"}]}'))).to be_nil
+      expect(plan.relaxed_reply(raw_response('{"mode":'))).to be_nil
+      expect(plan.relaxed_reply(raw_response('   '))).to be_nil
+      expect(plan.relaxed_reply(raw_response('x' * 5000))[:reply_text].size).to eq(limits.max_output_chars)
+    end
+
+    it 'is off unless the local switch is exactly true' do
+      expect(described_class.relaxed?).to be(false)
+      allow(ENV).to receive(:[]).and_call_original
+      allow(ENV).to receive(:[]).with('PLUGENT_RELAXED_REPLIES').and_return('1')
+      expect(described_class.relaxed?).to be(false)
+      allow(ENV).to receive(:[]).with('PLUGENT_RELAXED_REPLIES').and_return('true')
+      expect(described_class.relaxed?).to be(true)
+    end
+  end
 end

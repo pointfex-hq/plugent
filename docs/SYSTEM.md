@@ -28,12 +28,17 @@ The Rails application and Vue dashboard share PostgreSQL, Redis and Sidekiq. All
 | Seller data | app/models/plugent/ and app/services/plugent/ | Setup, products, services, variants, typed fields, import mapping, knowledge scopes and validity |
 | Assistant | app/services/plugent/assistant/ | Runtime, tools, provider router, spend controls, evidence recheck, memory and handoff |
 | Execution | app/jobs/plugent/preview_turn_job.rb | Worker claims, replay, suppression and accepted response |
-| Platform | app/controllers/super_admin/plugent_llm_controls_controller.rb | Separate platform-level controls |
+| Search | app/services/plugent/assistant/tools/ and app/services/plugent/search_index.rb | Exact, keyword, spelling and meaning match inside the catalogue and knowledge tools, and the meaning index |
+| Platform | app/controllers/super_admin/plugent_llm_controls_controller.rb | Separate platform-level controls and today's prompt cache hits |
 | Persistence | db/migrate/, db/schema.rb, db/plugent/ and config/initializers/monkey_patches/schema_dumper.rb | Existing database upgrades and reproducible fresh loads |
 
 TestChat.vue sends an owner-scoped request to TestChatController. Admission checks identity, retries and replacements before queueing PreviewTurnJob. The job rechecks access and policy and calls AgentRuntime or the limited offline responder. Tools read approved shop data under a restricted assistant context. The host rechecks evidence before committing accepted state. The agent cannot authorize a new price or a private fact.
 
 The provider proposes ordered conversational text and evidence references. Rails screens the text, resolves references from the current turn, and renders the verified statements as separate blocks. Safety stops and outages keep their deterministic fallback. The full semantic verifier remains roadmap work.
+
+Relaxed replies are a local opt-in: `relaxedReplies` in the private live.json sets `PLUGENT_RELAXED_REPLIES` for Sidekiq in live mode only. When TerminalPlan rejects a reply, the orchestrator returns the model's wording as `unverified_model_text` instead of a correction round or fallback. Current refs still render as verified blocks, but the reply records no sources, quote or cart state, and Test Chat labels it unverified. Logs keep only the rejection category.
+
+RAG reply mode is a second local opt-in: `replyMode: "rag"` and `ragTopK` in live.json set `PLUGENT_REPLY_MODE` and `PLUGENT_RAG_TOP_K` (default 5) for Sidekiq. `Orchestrator#execute_rag_turn` uses `Agent::RagTurn` to run `search_catalogue` (and, for a short follow-up, the previous question), `search_shop_knowledge` (three), `get_product_details` for the top matches and `list_catalogue_overview` through the same registry, trace and tool-call limit, in that order of value. Budget words in the buyer's message become `max_price_bdt` on the search. Recipient words (abbu, bhai, ammu, bon and Bangla forms) over-fetch up to seven rows, and `pick` drops any item whose category or published field value names the other group (Men or Women) without naming the requested one. Seven rows is the most that fits the 4 KB tool result cap, so `ragTopK` is limited to 1 to 7. When nothing matches and a filter applies, one query-free search browses in catalogue order. It adds published field labels and the delivery fees that `DeliveryPolicyEligibility` allows and a reply-language line for Banglish, Bangla or English. It then makes one call without tools (1,024 output tokens, temperature 0.3) and removes markdown bold and heading marks. Stock counts above three are not sent. The reply is `rag_model_text`, with no sources, quote or cart state.
 
 Delivery areas use config/plugent_delivery_zones.json. The pilot list is intentionally partial. Require an exact normalized, qualified match. Clarify ambiguous or unmapped locations. Bind quotes to the intended item, variant, quantity, destination and current revision. A size-only variant can inherit a verified product colour when no published variant for the item has a colour option. An ambiguous budget or policy triggers a clarification repair before an Owner referral.
 
@@ -58,6 +63,16 @@ Owner is an account administrator. Platform Admin uses the separate SuperAdmin a
 The local Compose network blocks outbound application traffic. Photos are explicitly disabled for web and jobs, while the encoder and its tests remain available. Messenger is disconnected from this preview. No customer launch or live-provider result is implied.
 
 [Roadmap](ROADMAP.md) · [Local run](../README.md)
+
+## Search and prompt caching
+
+`search_catalogue` and `search_shop_knowledge` rank exact SKUs, then keyword matches, then close spellings (`pg_trgm`), then meaning matches, merged by reciprocal rank. Results stay candidates. Claims still need product details, a knowledge reference or `calculate_quote`.
+
+Meaning match uses the optional encoder in `docker/plugent-text/` (multilingual-e5-small, 384 dimensions) through `Plugent::Assistant::TextEncoder`. It is off unless `PLUGENT_TEXT_ENCODER_URL` is set. The launcher adds the encoder and sets it when the private `local.json` names a model volume in `textModelVolume`. `Plugent::SearchIndex` embeds published public text into `plugent.search_embeddings`, keyed by shop, record, revision, model and content digest. That table is outside the publication-version trigger. Search joins the live row on ID and revision and rechecks the digest, so an old vector never matches changed text. A meaning match needs a similarity of at least 0.83. Owner writes queue a debounced index job, and a reconcile job runs every ten minutes. The index job writes under the `indexer` runtime role. The assistant role only reads vectors.
+
+Each search records how its rows matched as counts in the trace, without text. Test Chat shows them. **What can Plugent answer?** shows whether meaning search is off, waiting or up to date.
+
+Prompts keep a stable prefix for provider caching: fixed rules, shop settings, history, a per-turn system message, then the buyer message. Lookup rounds send the same tool list, the correction round stays final-only and repair feedback goes last. Answers and tool results are never cached across turns. Adapters report the provider's cached prompt tokens, and Test Chat shows them. The ledger reserves at the full input rate and settles cached tokens at the profile's optional cached rate. Platform Admin sees today's platform cache-hit percentage and never reads a shop's ledger rows.
 
 ## Storage and permissions
 

@@ -82,7 +82,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     )
     @question = messages.last.content
     @session_state = options[:session_state]
-    @history = messages[1...-1]
+    @history = messages[1...-1].reject { |message| message.role == 'system' }
     @language = language
     @tone = options.fetch(:tone, 'friendly')
     @limit = limits.max_output_chars
@@ -129,7 +129,51 @@ class Plugent::Assistant::Agent::TerminalPlan
     result if result && result[:reply_text].size <= @limit
   end
 
+  # Local opt-in (relaxedReplies in live.json). Off by default and never for customers.
+  def self.relaxed?
+    ENV['PLUGENT_RELAXED_REPLIES'] == 'true'
+  end
+
+  # Relaxed mode shows the model's own wording when its plan fails verification.
+  # Current refs still render as verified blocks, but the reply carries no sources,
+  # quote or cart change, and Test Chat labels it unverified.
+  def relaxed_reply(response)
+    text = relaxed_text(response.content)
+    return if text.blank?
+
+    payload('answer', 'unverified_model_text', text.strip[0, @limit]).merge(observed: {})
+  end
+
   private
+
+  def relaxed_text(raw)
+    return unless raw.is_a?(String) && raw.strip.present?
+
+    text = raw.strip
+    fence = /\A\x60{3}(?:json|text|plaintext)?[ \t]*\r?\n(.*?)\r?\n\x60{3}\z/im.match(text)
+    text = fence[1].strip if fence
+    return text unless text.start_with?('{', '[')
+
+    plan = JSON.parse(text, max_nesting: 5)
+    plan = { 'parts' => plan } if plan.is_a?(Array)
+    return unless plan.is_a?(Hash)
+
+    parts = plan['parts'].is_a?(Array) ? plan['parts'] : Array(plan['refs']).map { |ref| { 'ref' => ref } }
+    return plan['text'] if parts.empty? && plan['text'].is_a?(String)
+
+    parts.filter_map { |part| relaxed_part(part) }.join("\n\n")
+  rescue JSON::ParserError
+    nil
+  end
+
+  def relaxed_part(part)
+    return part if part.is_a?(String)
+    return unless part.is_a?(Hash)
+    return part['text'] if part['text'].is_a?(String)
+
+    fact = evidence.resolve_ref(part['ref'])
+    Plugent::Assistant::Agent::ReplyRealizer.grounded([fact], @language) if fact
+  end
 
   # Normalize only unambiguous transport differences. Preserve extra keys
   # and all supplied content so validation cannot silently drop a claim.

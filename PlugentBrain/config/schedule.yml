@@ -31,6 +31,13 @@ trigger_conversations_resolution_job:
   class: 'Account::ConversationsResolutionSchedulerJob'
   queue: scheduled_jobs
 
+# Embed published Plugent rows that have no current meaning-search vector. Quiet when the text encoder is off.
+plugent_reconcile_search_embeddings_job:
+  cron: '*/10 * * * *'
+  class: 'Plugent::ReconcileSearchEmbeddingsJob'
+  queue: low
+  active_job: true
+
 # Trim expired Plugent import payloads and receipts in bounded batches.
 plugent_trim_import_previews_job:
   cron: '15 * * * *'

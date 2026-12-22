@@ -42,6 +42,12 @@ module Plugent::Assistant::ProviderContract
     Message.new(role: 'tool', content: content.to_s, tool_calls: [].freeze, tool_call_id: tool_call_id.to_s, name: name.to_s)
   end
 
+  # Cached prompt tokens are a subset of input tokens. A missing or inconsistent count stays unknown
+  # (nil) rather than zero, so it can never lower a charge or overstate cache use.
+  def cached_tokens(value, input_tokens)
+    value if value.is_a?(Integer) && value >= 0 && (input_tokens.nil? || value <= input_tokens)
+  end
+
   def request(messages:, tools: [], **options)
     Request.new(
       messages: Array(messages).dup.freeze,

@@ -67,8 +67,15 @@ class Plugent::Assistant::LlmProfileRegistry
       credential_alias: ENV[spec[:key_env]].present? ? spec[:key_env] : 'PLUGENT_LLM_API_KEY',
       data_scope: 'fictional_only',
       supports_tools: ENV[spec[:supports_tools_env]].to_s.downcase != 'false',
-      input_rate_usd_per_m: rates&.first, output_rate_usd_per_m: rates&.last
+      input_rate_usd_per_m: rates&.first, output_rate_usd_per_m: rates&.last,
+      cached_input_rate_usd_per_m: default_cached_rate(provider_name, model)
     )
+  end
+
+  # Read only with the matching rates model, like the input and output rates.
+  def default_cached_rate(provider_name, model)
+    prefix = "PLUGENT_#{provider_name.upcase}"
+    ENV["#{prefix}_CACHED_INPUT_RATE_USD_PER_M"].presence if ENV["#{prefix}_RATES_MODEL"] == model
   end
 
   def resolve_default_rates(adapter_klass, provider_name, model)
@@ -86,7 +93,7 @@ class Plugent::Assistant::LlmProfileRegistry
       key: profile.resolve_credential, model: profile.model, base_url: profile.base_url,
       timeout_seconds: profile.timeout_seconds, max_output_tokens: profile.max_output_tokens,
       supports_tools: profile.supports_tools, require_key: spec[:require_key],
-      profile_rates: profile.rates, profile_key: profile.key,
+      profile_rates: profile.rates, profile_cached_input_rate: profile.cached_input_rate_usd_per_m, profile_key: profile.key,
       profile_fingerprint: profile.fingerprint, credential_alias: profile.credential_alias
     )
   end

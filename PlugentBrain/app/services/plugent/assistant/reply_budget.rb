@@ -117,7 +117,8 @@ class Plugent::Assistant::ReplyBudget
       key: meta[:profile_key].presence || 'legacy_env',
       provider: meta[:provider].presence || 'groq',
       model: meta[:model].presence || 'unknown',
-      input_rate_usd_per_m: rates.first, output_rate_usd_per_m: rates.last
+      input_rate_usd_per_m: rates.first, output_rate_usd_per_m: rates.last,
+      cached_input_rate_usd_per_m: meta[:cached_input_rate]
     )
   end
 

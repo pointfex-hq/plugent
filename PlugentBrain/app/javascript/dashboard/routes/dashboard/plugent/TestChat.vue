@@ -240,12 +240,52 @@ function toolEvents(trace) {
   return trace.events.slice(0, 32).filter(event => event?.type === 'tool_call');
 }
 
+function roundEvents(trace) {
+  if (!Array.isArray(trace.events)) return [];
+  return trace.events
+    .slice(0, 32)
+    .filter(event => event?.type === 'model_round');
+}
+
+function tokenCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+// Providers that do not report cached tokens show "not reported", never zero.
+function cachedLabel(value) {
+  const count = tokenCount(value);
+  return count === null ? t('PLUGENT_TEST_CHAT.cacheNotReported') : count;
+}
+
+const MATCH_LABELS = {
+  exact: count => t('PLUGENT_TEST_CHAT.matchExact', { count }),
+  keyword: count => t('PLUGENT_TEST_CHAT.matchKeyword', { count }),
+  spelling: count => t('PLUGENT_TEST_CHAT.matchSpelling', { count }),
+  meaning: count => t('PLUGENT_TEST_CHAT.matchMeaning', { count }),
+};
+
+// How a search found its results, as counts only. Absent for tools that are not searches.
+function matchSummary(event) {
+  const matches = event?.matches;
+  if (!matches || typeof matches !== 'object') return '';
+  const parts = Object.entries(MATCH_LABELS)
+    .map(([kind, label]) => [label, tokenCount(matches[kind])])
+    .filter(([, count]) => count)
+    .map(([label, count]) => label(count));
+  const list = parts.length
+    ? parts.join(' · ')
+    : t('PLUGENT_TEST_CHAT.matchNone');
+  return t('PLUGENT_TEST_CHAT.traceMatches', { list });
+}
+
 function formatTraceEvent(event) {
   const tools = [
+    'list_catalogue_overview',
     'search_catalogue',
     'get_product_details',
     'get_delivery_fee',
     'search_shop_knowledge',
+    'calculate_quote',
   ];
   const tool = tools.includes(event.tool) ? event.tool : '-';
   const status = ['ok', 'error', 'rejected'].includes(event.status)
@@ -502,6 +542,24 @@ function send() {
                 })
               }}
             </p>
+            <p
+              v-if="
+                ['unverified_model_text', 'rag_model_text'].includes(
+                  turn.reason_code
+                )
+              "
+              role="status"
+              class="text-xs text-n-amber-11"
+            >
+              {{
+                locale === 'bn'
+                  ? 'যাচাই না করা AI উত্তর। এই লেখার দোকানের তথ্য যাচাই করা হয়নি।'
+                  : 'Unverified AI reply. Shop facts in this text were not checked.'
+              }}
+              <template v-if="turn.reason_code === 'rag_model_text'">
+                {{ locale === 'bn' ? '(RAG মোড)' : '(RAG mode)' }}
+              </template>
+            </p>
             <p v-if="turn.trace" class="break-words text-xs text-n-slate-11">
               <span v-if="turn.reason_code === 'offline_verified_answer'">
                 {{ locale === 'bn' ? 'অফলাইন উত্তর' : 'Offline fallback' }}
@@ -591,6 +649,38 @@ function send() {
                   })
                 }}
               </p>
+              <p
+                v-if="turn.trace.usage"
+                class="mt-2 break-words"
+                data-testid="trace-tokens"
+              >
+                {{
+                  t('PLUGENT_TEST_CHAT.traceTokens', {
+                    input: tokenCount(turn.trace.usage.input_tokens) ?? 0,
+                    output: tokenCount(turn.trace.usage.output_tokens) ?? 0,
+                    cached: cachedLabel(turn.trace.usage.cached_input_tokens),
+                  })
+                }}
+              </p>
+              <ul
+                v-if="roundEvents(turn.trace).length"
+                class="mt-2 list-none space-y-1 p-0"
+                data-testid="trace-rounds"
+              >
+                <li
+                  v-for="(event, index) in roundEvents(turn.trace)"
+                  :key="`round-${index}`"
+                  class="break-words"
+                >
+                  {{
+                    t('PLUGENT_TEST_CHAT.traceRound', {
+                      round: tokenCount(event.round) ?? index + 1,
+                      input: tokenCount(event.input_tokens) ?? '-',
+                      cached: cachedLabel(event.cached_input_tokens),
+                    })
+                  }}
+                </li>
+              </ul>
               <p v-if="!toolEvents(turn.trace).length" class="mt-2">
                 {{ t('PLUGENT_TEST_CHAT.noToolCalls') }}
               </p>
@@ -601,6 +691,13 @@ function send() {
                   class="break-words rounded bg-n-alpha-1 px-2.5 py-1.5 font-mono text-[11px]"
                 >
                   {{ formatTraceEvent(event) }}
+                  <span
+                    v-if="matchSummary(event)"
+                    class="block"
+                    data-testid="trace-matches"
+                  >
+                    {{ matchSummary(event) }}
+                  </span>
                 </li>
               </ul>
             </details>

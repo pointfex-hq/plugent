@@ -32,4 +32,37 @@ RSpec.describe Plugent::Assistant::PreviewDiagnostics do
     expect(trace[:events].last).to eq(type: 'provider_error', round: 1)
     expect(trace.to_json).not_to include(marker)
   end
+
+  it 'keeps turn and round token counts, leaving unreported cached tokens absent', :aggregate_failures do
+    marker = 'MARKER-CACHE-7A1'
+    rounds = [
+      { type: 'model_round', round: 1, usage: { input_tokens: 3000, output_tokens: 20, cached_input_tokens: nil, note: marker } },
+      { type: 'model_round', round: 2, usage: { input_tokens: 3400, output_tokens: 30, cached_input_tokens: 2816 } },
+      { type: 'model_round', round: 3, usage: marker }
+    ]
+    trace = described_class.trace(usage: { input_tokens: 6400, output_tokens: 50, cached_input_tokens: 2816, extra: marker }, events: rounds)
+
+    expect(trace[:usage]).to eq(input_tokens: 6400, output_tokens: 50, cached_input_tokens: 2816)
+    expect(trace[:events]).to eq([
+                                   { type: 'model_round', round: 1, input_tokens: 3000 },
+                                   { type: 'model_round', round: 2, input_tokens: 3400, cached_input_tokens: 2816 },
+                                   { type: 'model_round', round: 3 }
+                                 ])
+    expect(described_class.trace(usage: { input_tokens: 10, cached_input_tokens: 'many' })[:usage]).to eq(input_tokens: 10)
+    expect(trace.to_json).not_to include(marker)
+  end
+
+  it 'keeps search match counts on tool calls only, as numbers', :aggregate_failures do
+    marker = 'MARKER-MATCH-3C9'
+    events = [
+      { type: 'tool_call', tool: 'search_catalogue', status: 'ok', matches: { exact: 1, keyword: 2, spelling: 0, meaning: 1 } },
+      { type: 'tool_call', tool: 'search_shop_knowledge', status: 'ok', matches: { keyword: 'two', meaning: 3, text: marker } },
+      { type: 'tool_call', tool: 'get_product_details', status: 'ok', matches: marker },
+      { type: 'model_round', round: 1, matches: { meaning: 4 } }
+    ]
+    trace = described_class.trace(events: events)
+
+    expect(trace[:events].pluck(:matches)).to eq([{ exact: 1, keyword: 2, spelling: 0, meaning: 1 }, { meaning: 3 }, nil, nil])
+    expect(trace.to_json).not_to include(marker)
+  end
 end

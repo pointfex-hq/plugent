@@ -89,6 +89,7 @@ class Plugent::Assistant::ProviderAdapter
 
   def assign_profile_options(options)
     @profile_rates = options[:profile_rates]
+    @profile_cached_input_rate = options[:profile_cached_input_rate]
     @profile_key = options[:profile_key]
     @profile_fingerprint = options[:profile_fingerprint]
     @credential_alias = options[:credential_alias].presence || "PLUGENT_#{provider_name.upcase}_API_KEY"
@@ -216,7 +217,7 @@ class Plugent::Assistant::ProviderAdapter
 
   def attempt_meta(http_request)
     { provider: provider_name, model: model, rates: Plugent::Assistant::ProviderPricing.resolve_rates(self),
-      profile_key: profile_key, profile_fingerprint: profile_fingerprint,
+      profile_key: profile_key, profile_fingerprint: profile_fingerprint, cached_input_rate: @profile_cached_input_rate,
       credential_alias: credential_alias, wire_bytes: http_request.body.bytesize }
   end
 end

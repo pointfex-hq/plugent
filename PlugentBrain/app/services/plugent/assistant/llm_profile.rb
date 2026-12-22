@@ -8,7 +8,7 @@ class Plugent::Assistant::LlmProfile
   DEFAULT_APPROVED_HOSTS = %w[api.groq.com generativelanguage.googleapis.com].freeze
 
   attr_reader :key, :provider, :model, :base_url, :credential_alias, :data_scope,
-              :supports_tools, :input_rate_usd_per_m, :output_rate_usd_per_m,
+              :supports_tools, :input_rate_usd_per_m, :output_rate_usd_per_m, :cached_input_rate_usd_per_m,
               :max_output_tokens, :timeout_seconds, :revision, :free_tier, :fingerprint
 
   def initialize(attrs)
@@ -50,6 +50,7 @@ class Plugent::Assistant::LlmProfile
       max_output_tokens: max_output_tokens, timeout_seconds: timeout_seconds,
       input_rate_usd_per_m: input_rate_usd_per_m&.to_s('F'),
       output_rate_usd_per_m: output_rate_usd_per_m&.to_s('F'),
+      cached_input_rate_usd_per_m: cached_input_rate_usd_per_m&.to_s('F'),
       free_tier: free_tier
     }
   end
@@ -74,6 +75,8 @@ class Plugent::Assistant::LlmProfile
   def assign_limits(data)
     @input_rate_usd_per_m = parse_rate(data[:input_rate_usd_per_m])
     @output_rate_usd_per_m = parse_rate(data[:output_rate_usd_per_m])
+    # Optional. Without it, cached input tokens settle at the full input rate.
+    @cached_input_rate_usd_per_m = parse_rate(data[:cached_input_rate_usd_per_m])
     @max_output_tokens = (data[:max_output_tokens] || 512).to_i.clamp(64, 4096)
     @timeout_seconds = (data[:timeout_seconds] || 10.0).to_f.clamp(1.0, 60.0)
     @revision = (data[:revision] || 1).to_i
@@ -95,7 +98,8 @@ class Plugent::Assistant::LlmProfile
   end
 
   def validate_pricing!
-    return if rates.present?
+    cached = cached_input_rate_usd_per_m
+    return if rates.present? && (cached.nil? || cached <= input_rate_usd_per_m)
 
     raise EligibilityError, 'provider_pricing_unconfigured'
   end
@@ -128,6 +132,8 @@ class Plugent::Assistant::LlmProfile
       output_rate_usd_per_m: output_rate_usd_per_m&.to_s('F'),
       max_output_tokens: max_output_tokens, timeout_seconds: timeout_seconds
     }
+    # Added only when set, so fingerprints of profiles without a cached rate stay the same.
+    canonical[:cached_input_rate_usd_per_m] = cached_input_rate_usd_per_m.to_s('F') if cached_input_rate_usd_per_m
     Digest::SHA256.hexdigest(JSON.generate(canonical))
   end
 end

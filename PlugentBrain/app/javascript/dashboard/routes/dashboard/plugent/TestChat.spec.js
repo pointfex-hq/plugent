@@ -172,6 +172,106 @@ it('renders the agent reply, sources, and owner-only execution trace for complet
   expect(trace.text()).not.toContain('panjabi');
 });
 
+it('shows prompt and cached tokens per round and names every business tool', async () => {
+  createWorkspaceRecord.mockResolvedValueOnce({
+    data: {
+      data: {
+        turn_id: '33333333-3333-3333-3333-333333333333',
+        preview_session_id: 'signed-session-token',
+        status: 'completed',
+        outcome: 'answer',
+        reason_code: 'agent_answer',
+        reply_text: 'Two panjabis to Sylhet come to ৳3820.',
+        sources: [],
+        trace: {
+          provider: 'openai_compatible',
+          rounds: 2,
+          tool_calls: 2,
+          duration_ms: 900,
+          usage: {
+            input_tokens: 6400,
+            output_tokens: 50,
+            cached_input_tokens: 2816,
+          },
+          events: [
+            { type: 'model_round', round: 1, input_tokens: 3000 },
+            {
+              type: 'tool_call',
+              tool: 'list_catalogue_overview',
+              status: 'ok',
+              duration_ms: 9,
+            },
+            {
+              type: 'tool_call',
+              tool: 'calculate_quote',
+              status: 'ok',
+              duration_ms: 12,
+            },
+            {
+              type: 'tool_call',
+              tool: 'search_catalogue',
+              status: 'ok',
+              duration_ms: 20,
+              matches: { exact: 1, keyword: 2, spelling: 0, meaning: 1 },
+            },
+            {
+              type: 'tool_call',
+              tool: 'search_shop_knowledge',
+              status: 'ok',
+              duration_ms: 15,
+              matches: { exact: 0, keyword: 0, spelling: 0, meaning: 0 },
+            },
+            {
+              type: 'model_round',
+              round: 2,
+              input_tokens: 3400,
+              cached_input_tokens: 2816,
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const view = mountTestChat();
+  await flushPromises();
+  await view.get('#plugent-preview-text').setValue('Total for two to Sylhet?');
+  await view.get('form').trigger('submit');
+  await flushPromises();
+
+  const trace = view.get('[data-testid="execution-trace"]');
+  expect(trace.get('[data-testid="trace-tokens"]').text()).toBe(
+    'Prompt tokens 6400 · output 50 · reused from cache 2816'
+  );
+  const rounds = trace.findAll('[data-testid="trace-rounds"] li');
+  expect(rounds.map(round => round.text())).toEqual([
+    'Round 1: prompt tokens 3000 · reused from cache not reported',
+    'Round 2: prompt tokens 3400 · reused from cache 2816',
+  ]);
+  expect(trace.text()).toContain('list_catalogue_overview (ok)');
+  expect(trace.text()).toContain('calculate_quote (ok)');
+  const matches = () =>
+    trace.findAll('[data-testid="trace-matches"]').map(item => item.text());
+  expect(matches()).toEqual([
+    'Found by: 1 exact SKU · 2 keyword · 1 meaning',
+    'Found by: no results',
+  ]);
+
+  view.vm.locale = 'bn';
+  await flushPromises();
+  expect(matches()).toEqual([
+    'যেভাবে পাওয়া গেছে: 1টি হুবহু SKU · 2টি শব্দ মিলে · 1টি অর্থ মিলে',
+    'যেভাবে পাওয়া গেছে: কিছু পাওয়া যায়নি',
+  ]);
+  expect(trace.get('[data-testid="trace-tokens"]').text()).toContain(
+    'ক্যাশ থেকে পুনর্ব্যবহৃত 2816'
+  );
+  expect(trace.findAll('[data-testid="trace-rounds"] li')[0].text()).toContain(
+    'জানানো হয়নি'
+  );
+  view.vm.locale = 'en';
+});
+
 it('renders safe fallback notice on provider failure without leaking internals', async () => {
   createWorkspaceRecord.mockResolvedValueOnce({
     data: {

@@ -144,9 +144,10 @@ RSpec.describe 'Phase 2.5 PR A Owner Test Chat diagnostics (#62)', type: :reques
     expect(turn2).to include('outcome' => 'answer', 'reason_code' => 'agent_answer')
     expect(turn2.fetch('reply_text')).to include('100% Cotton')
     expect(captured.size).to eq(4)
-    expect(captured[2].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user user])
+    # Fixed shop prompt, earlier buyer message, per-turn context, current buyer message.
+    expect(captured[2].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user system user])
     expect(captured[2].dig(:body, 'messages').to_json).not_to include(turn1.fetch('reply_text'))
-    expect(captured[1].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system user assistant tool])
+    expect(captured[1].dig(:body, 'messages').map { |msg| msg['role'] }).to eq(%w[system system user assistant tool])
     expect(turn2.dig('trace', 'attempts')).to eq(2)
   end
 

@@ -27,31 +27,32 @@ class Plugent::Assistant::Tools::SearchCatalogue
     required: []
   }.freeze
 
-  def call(arguments:, context:)
+  # time_budget is the turn's remaining seconds. The query is embedded before the read transaction opens.
+  def call(arguments:, context:, time_budget: nil)
     limit = (arguments['limit'] || DEFAULT_LIMIT).clamp(1, MAX_LIMIT)
     query = arguments['query'].to_s.strip
-    category = arguments['category'].to_s.strip.presence
-    kind = arguments['kind'].presence
+    vector = Plugent::Assistant::Tools::MeaningSearch.query_vector(query, time_budget: time_budget)
 
     context.with_read_access do |account|
-      result = load_candidates(account.id, kind: kind, category: category, query: query, filters: arguments)
+      result = load_candidates(account.id, query: query, filters: arguments, vector: vector)
       variants_by_item = load_variants(account.id, result.items)
-      ranked = rank_items(result.items, variants_by_item, query)
+      ranked = rank_items(result, variants_by_item, query)
       selected = ranked.first(limit)
-      build_response(selected, variants_by_item, total: ranked.size, scan_capped: result.scan_capped)
+      response = build_response(selected, variants_by_item, total: ranked.size, scan_capped: result.scan_capped)
+      query.blank? ? response : response.merge(internal_meta: { matches: match_counts(selected, result, variants_by_item, query) })
     end
   end
 
   private
 
-  def load_candidates(account_id, kind:, category:, query:, filters:)
-    scope = base_scope(account_id, kind: kind, category: category)
+  def load_candidates(account_id, query:, filters:, vector:)
+    scope = base_scope(account_id, kind: filters['kind'].presence, category: filters['category'].to_s.strip.presence)
     filters = filters.merge('variant_options' => resolve_options(account_id, filters['variant_options']))
     Plugent::Assistant::Tools::CatalogueSearchQuery.new(
       base_scope: Plugent::Assistant::Tools::CatalogueEligibility.apply(scope, filters),
       max_scan: MAX_SCAN,
       exact_limit: MAX_LIMIT
-    ).fetch(query)
+    ).fetch(query, vector: vector)
   end
 
   def resolve_options(account_id, options)
@@ -82,16 +83,47 @@ class Plugent::Assistant::Tools::SearchCatalogue
                              .group_by(&:catalogue_item_id)
   end
 
-  def rank_items(items, variants_by_item, query)
-    return items if query.blank?
+  # Meaning matches merge with the keyword order by rank. An exact SKU match always stays first.
+  def rank_items(result, variants_by_item, query)
+    return result.items if query.blank?
+
+    lexical = lexical_order(result, variants_by_item, query)
+    return lexical if result.meaning.empty?
 
     normalized_query = Matching.normalize(query)
+    pinned, rest = lexical.partition { |item| exact_sku_match?(item, normalized_query) }
+    by_id = result.items.index_by(&:id)
+    meaning = result.meaning.keys.filter_map { |id| by_id[id] } - pinned
+    pinned + Plugent::Assistant::Tools::RankFusion.merge(rest, meaning)
+  end
+
+  # Spelling-only candidates score their similarity (below 1), so they follow every keyword match.
+  def lexical_order(result, variants_by_item, query)
+    normalized_query = Matching.normalize(query)
     query_tokens = Matching.tokens(query)
-    scored = items.filter_map do |item|
+    scored = result.items.filter_map do |item|
       score = score_item(item, variants_by_item.fetch(item.id, []), normalized_query, query_tokens)
+      score = result.similarity.fetch(item.id, 0) if score.zero?
       [score, item] if score.positive?
     end
     scored.sort_by { |score, item| [-score, item.id] }.map(&:last)
+  end
+
+  def match_counts(items, result, variants_by_item, query)
+    normalized_query = Matching.normalize(query)
+    query_tokens = Matching.tokens(query)
+    kinds = items.map do |item|
+      if exact_sku_match?(item, normalized_query)
+        :exact
+      elsif score_item(item, variants_by_item.fetch(item.id, []), normalized_query, query_tokens).positive?
+        :keyword
+      elsif result.similarity.key?(item.id)
+        :spelling
+      else
+        :meaning
+      end
+    end
+    Plugent::Assistant::Tools::SearchText.match_counts(kinds)
   end
 
   def score_item(item, variants, normalized_query, query_tokens)

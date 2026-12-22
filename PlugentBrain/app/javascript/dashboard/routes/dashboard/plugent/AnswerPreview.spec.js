@@ -208,3 +208,49 @@ it('requires review of the last page before allowing publication', async () => {
   expect(wrapper.text()).toContain('Last item');
   expect(wrapper.find('[data-testid="publish"]').exists()).toBe(true);
 });
+
+it.each([
+  [
+    { enabled: true, waiting_count: 3 },
+    'Meaning search: 3 published records are waiting to be indexed. Keyword search already finds them.',
+    'অর্থ মিলিয়ে খোঁজা: 3টি প্রকাশিত তথ্য ইনডেক্স হওয়ার অপেক্ষায় আছে।',
+  ],
+  [
+    { enabled: true, waiting_count: 0 },
+    'Meaning search is up to date with the published view.',
+    'অর্থ মিলিয়ে খোঁজা প্রকাশিত তথ্যের সাথে হালনাগাদ আছে।',
+  ],
+  [
+    { enabled: false },
+    'Meaning search is off. Plugent finds answers by keyword and spelling.',
+    'অর্থ মিলিয়ে খোঁজা বন্ধ আছে।',
+  ],
+])(
+  'shows meaning search status %j in English and Bangla',
+  async (status, english, bangla) => {
+    const page = snapshot();
+    page.data.data.owner.meaning_search = status;
+    getWorkspace.mockResolvedValueOnce(page);
+    wrapper = shallowMount(AnswerPreview, {
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    });
+    await flushPromises();
+    await wrapper.get('select').setValue('en');
+    const line = () =>
+      wrapper.get('[data-testid="meaning-search-status"]').text();
+    expect(line()).toBe(english);
+    await wrapper.get('select').setValue('bn');
+    expect(line()).toContain(bangla);
+  }
+);
+
+it('shows no meaning search status when the summary has none', async () => {
+  getWorkspace.mockResolvedValueOnce(snapshot());
+  wrapper = shallowMount(AnswerPreview, {
+    global: { stubs: { RouterLink: RouterLinkStub } },
+  });
+  await flushPromises();
+  expect(wrapper.find('[data-testid="meaning-search-status"]').exists()).toBe(
+    false
+  );
+});

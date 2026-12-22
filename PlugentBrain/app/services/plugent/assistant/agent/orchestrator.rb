@@ -19,6 +19,10 @@ class Plugent::Assistant::Agent::Orchestrator
       required: ['parts'], additionalProperties: false }
   )
 
+  FINAL_TOOLS = [SUBMIT.name, UNCERTAIN.name].freeze
+  FINAL_CALL_HINT = 'Call submit_reply alone and only with references from current tool results. ' \
+                    'Without them, look up the facts or finish alone with report_uncertainty.'
+
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
                  tools: Plugent::Assistant::Agent::ToolRegistry.new,
                  limits: Plugent::Assistant::Agent::Limits.from_env,
@@ -32,6 +36,9 @@ class Plugent::Assistant::Agent::Orchestrator
     @offline_responder = options.fetch(:offline_responder, Plugent::Assistant::OfflineResponder.new)
     @logger = options.fetch(:logger, Rails.logger)
     @clock = options.fetch(:clock, -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
+    @relaxed_replies = options.fetch(:relaxed_replies) { Plugent::Assistant::Agent::TerminalPlan.relaxed? }
+    @reply_mode = options.fetch(:reply_mode) { Plugent::Assistant::Agent::RagTurn.mode }
+    @rag_top_k = options.fetch(:rag_top_k) { Plugent::Assistant::Agent::RagTurn.top_k }
   end
 
   def call(context:, message:, history: [], **options)
@@ -43,6 +50,7 @@ class Plugent::Assistant::Agent::Orchestrator
 
     preflight_error = check_provider_readiness
     return offline_or_fallback(preflight_error, turn) if preflight_error
+    return execute_rag_turn(turn, history, options) if @reply_mode == 'rag'
 
     execute_turn(turn, history, options)
   rescue Plugent::Assistant::ReplyBudget::Rejected => e
@@ -80,6 +88,22 @@ class Plugent::Assistant::Agent::Orchestrator
     turn.merge!(reader: reader, terminal: terminal, messages: messages, first_tool: messages.length)
     prime_details(turn, reader.requested_identity) if reader.simple_lookup?
     run_agent_loop(turn: turn, messages: messages, terminal: terminal)
+  end
+
+  # Local opt-in: one host-side retrieval and a single model call without tools.
+  def execute_rag_turn(turn, history, options)
+    trace, context = turn.values_at(:trace, :context)
+    rag = Plugent::Assistant::Agent::RagTurn.new(tools: @tools, limits: @limits, clock: @clock, top_k: @rag_top_k)
+    data = rag.gather(context: context, message: turn[:message], history: history, trace: trace)
+    messages = rag.messages(persona: options[:persona], context: context, language: turn[:language],
+                            history: history, message: turn[:message], data: data)
+    response = execute_model_round(messages, trace.remaining_seconds, trace, context,
+                                   tools: [], max_output_tokens: Plugent::Assistant::Agent::RagTurn::MAX_OUTPUT_TOKENS,
+                                   temperature: Plugent::Assistant::Agent::RagTurn::TEMPERATURE)
+    payload = rag.payload(response, turn[:language], @limits.max_output_chars)
+    return build_result(payload, trace, context) if payload
+
+    offline_or_fallback('invalid_output', turn)
   end
 
   def check_provider_readiness
@@ -190,6 +214,9 @@ class Plugent::Assistant::Agent::Orchestrator
     result = terminal.render(response, tool_calls: trace.tool_calls)
     if result.nil? || %w[clarify_item clarify_variant evidence_unavailable].include?(result[:reason_code])
       record_rejection(terminal, trace) unless result
+      relaxed = relaxed_reply(terminal, response) unless result
+      return build_result(relaxed, trace, context) if relaxed
+
       result = recover_selection(terminal, turn, response) || result
       result ||= repair_output(terminal, messages, trace, context) unless terminal.uncertainty_requested
       result ||= Plugent::Assistant::Agent::TerminalPlan.referral(turn[:language]) if terminal.uncertainty_requested
@@ -237,7 +264,8 @@ class Plugent::Assistant::Agent::Orchestrator
       feedback += ' Ask a clarifying question. Set the question field to budget or policy, as appropriate.'
     end
     feedback += ' For verified facts use submit_reply with only the exact current references.' if terminal.evidence.selectable?
-    corrected = [Contract.system_message("#{messages.first.content}\n#{feedback}"), *messages.drop(1)]
+    # Append the feedback so the correction resends the rejected round unchanged as its prefix.
+    corrected = [*messages, Contract.system_message(feedback)]
     retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context,
                                          final_only: true, selectable: terminal.evidence.selectable?)
     retry_response = terminal_response(retry_response, terminal) if retry_response.tool_calls?
@@ -248,18 +276,22 @@ class Plugent::Assistant::Agent::Orchestrator
 
     result = terminal.render(retry_response, tool_calls: trace.tool_calls)
     record_rejection(terminal, trace) unless result
-    result
+    result || relaxed_reply(terminal, retry_response)
   end
 
-  def execute_model_round(messages, remaining, trace, context, final_only: false, selectable: false)
+  # Local opt-in only: show the model's own wording instead of a fallback.
+  def relaxed_reply(terminal, response)
+    terminal.relaxed_reply(response) if @relaxed_replies
+  end
+
+  def execute_model_round(messages, remaining, trace, context, final_only: false, selectable: false, tools: nil, **request_options)
     trace.ensure_current_claim!
     trace.next_round!
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
-    definitions = final_only ? [] : @tools.definitions
-    definitions = definitions + [SUBMIT] if selectable
-    definitions = definitions + [UNCERTAIN] if final_only || @tools.any?
-    request = Contract.request(messages: messages, tools: definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
+    tools ||= round_tools(final_only, selectable)
+    request = Contract.request(messages: messages, tools: tools, timeout_seconds: call_timeout, deadline: round_started + call_timeout,
+                               **request_options)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
@@ -273,6 +305,18 @@ class Plugent::Assistant::Agent::Orchestrator
     @guard.record_cooldown(meta: last_meta, telemetry: e.telemetry)
     @guard.settle(account_id: context.account_id, reservation: reservation, usage: nil, telemetry: e.telemetry)
     raise
+  end
+
+  # Lookup rounds send one unchanging list so providers can reuse the request prefix. An early or
+  # combined final call is rejected as a tool result and the model can still look facts up.
+  # The correction round stays final-only: a lookup there would lose the correction, so it accepts
+  # one cache miss after the system text.
+  def round_tools(final_only, selectable)
+    final = selectable ? [SUBMIT] : []
+    return [*final, UNCERTAIN] if final_only
+    return final unless @tools.any?
+
+    [*@tools.definitions, SUBMIT, UNCERTAIN]
   end
 
   def pre_send_checker(trace)
@@ -294,7 +338,8 @@ class Plugent::Assistant::Agent::Orchestrator
 
   def execute_single_tool_call(tool_call, context, trace, evidence)
     started = @clock.call
-    return reject_call(tool_call, 'malformed_arguments', 'Malformed JSON arguments.', started, trace) if tool_call.malformed?
+    error, message = precheck(tool_call)
+    return reject_call(tool_call, error, message, started, trace) if error
 
     validation = @tools.validate(tool_call.name, tool_call.arguments)
     return reject_call(tool_call, validation.error, validation.message, started, trace) unless validation.ok?
@@ -305,16 +350,23 @@ class Plugent::Assistant::Agent::Orchestrator
     end
 
     trace.record_seen(call_key)
-    result = execute_validated(tool_call.name, validation.arguments, context, evidence)
-    trace.record_tool_result(tool: tool_call.name, arguments: validation.arguments, result: result, started: started)
+    result, matches = execute_validated(tool_call.name, validation.arguments, context, evidence, trace.remaining_seconds)
+    trace.record_tool_result(tool: tool_call.name, arguments: validation.arguments, result: result, started: started, matches: matches)
     result
   end
 
-  def execute_validated(name, arguments, context, evidence)
-    result = @tools.execute(name: name, arguments: arguments,
-                            context: context, max_result_bytes: @limits.max_tool_result_bytes)
+  def precheck(tool_call)
+    return ['malformed_arguments', 'Malformed JSON arguments.'] if tool_call.malformed?
+
+    ['invalid_final_call', FINAL_CALL_HINT] if FINAL_TOOLS.include?(tool_call.name)
+  end
+
+  # Returns the provider projection and the search match counts, which only the Owner trace sees.
+  def execute_validated(name, arguments, context, evidence, time_budget)
+    result = @tools.execute(name: name, arguments: arguments, context: context,
+                            max_result_bytes: @limits.max_tool_result_bytes, time_budget: time_budget)
     payload = evidence.attach(name, result, account_id: context.account_id, byte_limit: @limits.max_tool_result_bytes)
-    Plugent::Assistant::Agent::ToolProjection.for_provider(name, payload)
+    [Plugent::Assistant::Agent::ToolProjection.for_provider(name, payload), result.dig(:internal_meta, :matches)]
   end
 
   def reject_call(tool_call, error_code, message, started, trace)

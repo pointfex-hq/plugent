@@ -74,11 +74,30 @@ Test Chat defaults to 20 seconds per provider call and 60 seconds per turn. Expl
 
 The model writes the conversational wording in Owner Test Chat. Shop facts display from verified published records and quotes.
 
+Search finds exact SKUs, keywords and close spellings such as `jaket` or `sandel`. Matching by meaning, such as coat for jacket, needs the optional local text encoder and is off by default (see below). **What can Plugent answer?** says whether meaning search is off, waiting for records or up to date. The Test Chat trace shows how each search matched. Search results are candidates. Answers still come from product details, knowledge references and the quote tool.
+
 ### Optional OpenAI-compatible development mode
 
-Start with the running local stack. Run `node scripts/local.cjs live-init` to create a private `live.json` beside `local.json`. Fill in `apiKey`, the HTTPS `baseUrl` including the provider's API version path (the adapter appends `/chat/completions`), `model`, numeric `inputUsdPerMillion` and `outputUsdPerMillion` rates, and a positive `dailyBdt` cap. The proposed Torve model is `laguna-xs-2-1`. The ledger reserves conservatively using 125 BDT per USD by default.
+Start with the running local stack. Run `node scripts/local.cjs live-init` to create a private `live.json` beside `local.json`. Fill in `apiKey`, the HTTPS `baseUrl` including the provider's API version path (the adapter appends `/chat/completions`), `model`, numeric `inputUsdPerMillion` and `outputUsdPerMillion` rates, and a positive `dailyBdt` cap. The proposed Torve model is `laguna-xs-2-1`. The ledger reserves conservatively using 125 BDT per USD by default. An optional `cachedInputUsdPerMillion`, at most the input rate, prices prompt tokens the provider reports as reused from its cache. Without it they cost the full input rate. Reservations always use the full input rate. The Platform Admin LLM controls page shows today's cache hits. Add `?locale=bn` for Bangla.
 
 For an authorized fictional pilot run `node scripts/local.cjs live`. Only Sidekiq receives the profile file and outbound network. The switch applies across local shops. It recreates Rails and Sidekiq, keeps data volumes, and limits each turn to six model rounds and ten tools with a twelve-call per minute limit. Run the switch again after settings edits. Platform Admin can pause the runtime. A previously activated named profile takes precedence over the environment default. Run `node scripts/local.cjs offline` before stopping or resuming an offline session. Resume starts existing containers in their previous mode.
+
+To see a model's own wording while trying a provider, add `"relaxedReplies": true` to `live.json` and run `live` again. When a reply fails verification, Test Chat then shows the model text without a correction round and labels it **Unverified AI reply**. These replies carry no shop sources, quotes or cart changes, and they can state wrong prices. Leave the setting out for any customer-facing use. Offline mode never uses it.
+
+For a single-call retrieval mode, add `"replyMode": "rag"` to `live.json`, optionally with `"ragTopK"` from 1 to 7 (default 5), and run `live` again. Each Test Chat question then reads the best matching published products with their details, the three best knowledge answers, the categories and the delivery fees on the server. It writes them into one prompt and calls the model once without tools, which suits small models and low provider rate limits. A budget such as "budget 2000" or "১৫০০ টাকার মধ্যে" becomes a price ceiling on the search. A named recipient such as abbu, bhai, ammu or bon drops items whose published fields mark them for the other group, for example a `For` field set to Women. A question that names no product browses the catalogue with those filters. Replies are labelled **Unverified AI reply (RAG mode)**, carry no shop sources, quotes or cart changes, and can contain wrong totals. Remove the setting or run `offline` to return to the verified agent. Meaning search improves RAG matches, so enable it as described below.
+
+### Optional meaning search
+
+1. Download `onnx/model.onnx` and `onnx/tokenizer.json` from `https://huggingface.co/intfloat/multilingual-e5-small/resolve/614241f622f53c4eeff9890bdc4f31cfecc418b3/` into one folder, about 490 MB. The encoder refuses any other files. Their SHA-256 values are `ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665` and `0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39`.
+2. Build the encoder image and copy both files into a new private volume. Replace FOLDER with the download folder.
+
+        docker build -t plugent-text-encoder:local PlugentBrain/docker/plugent-text
+        docker volume create plugent_text_model
+        docker run --rm --user 0 --entrypoint cp -v FOLDER:/src:ro -v plugent_text_model:/model plugent-text-encoder:local /src/model.onnx /src/tokenizer.json /model/
+
+3. Add `"textModelVolume": "plugent_text_model"` to the private `local.json` and run `node scripts/local.cjs start`.
+
+The encoder runs on the internal network without outbound access and never logs buyer text. Plugent indexes published records shortly after each change and checks again every ten minutes. Keyword search keeps working if the encoder stops. To turn it off, remove the setting, run `start` and delete the leftover `text-encoder` container. The test command always runs without it.
 
 For local live and offline profiles, a production build in `PlugentBrain/public/vite` takes precedence over cached showcase assets. Rebuild after dashboard changes and restart the same profile.
 
