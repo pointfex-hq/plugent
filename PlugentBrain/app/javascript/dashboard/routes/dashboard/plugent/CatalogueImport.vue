@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import ShopFields from './ShopFields.vue';
 import { usePlugentLocale } from './usePlugentLocale';
-import { workspaceFieldClass } from './workspaceStyles';
+import { workspaceFieldClass, workspaceSelectClass } from './workspaceStyles';
 import { useRouter } from 'vue-router';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
@@ -12,6 +12,34 @@ const { t, tm, locale } = usePlugentLocale();
 const { accountId, route, accountScopedRoute } = useAccount();
 const router = useRouter();
 const file = ref(null);
+const isDragging = ref(false);
+const fileSizeLabel = computed(() => {
+  const bytes = file.value?.size;
+  if (!Number.isFinite(bytes)) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+});
+function onDragOver(event) {
+  event.preventDefault();
+  if (!busy.value) isDragging.value = true;
+}
+function onDragLeave() {
+  isDragging.value = false;
+}
+function onDrop(event) {
+  event.preventDefault();
+  isDragging.value = false;
+  if (busy.value) return;
+  const dropped = event.dataTransfer?.files?.[0];
+  if (dropped) {
+    chooseFile({ target: { files: [dropped] } });
+  }
+}
+function clearSelectedFile() {
+  file.value = null;
+  mappingOptions.value = null;
+  columns.value = {};
+}
 const preview = ref(null);
 const mappingOptions = ref(null);
 const columns = ref({});
@@ -505,16 +533,46 @@ const countLabel = count => '(' + count + ')';
                 @change="chooseFile"
               />
               <span
-                class="flex min-h-11 cursor-pointer flex-wrap items-center gap-3 rounded-lg border border-dashed border-n-weak p-3 peer-focus-visible:ring-2 peer-focus-visible:ring-n-brand"
+                data-testid="csv-dropzone"
+                class="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-5 text-center transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-n-brand"
+                :class="
+                  isDragging
+                    ? 'border-n-brand bg-n-brand/5'
+                    : 'border-n-weak bg-n-alpha-1 hover:border-n-slate-7'
+                "
+                @dragover="onDragOver"
+                @dragleave="onDragLeave"
+                @drop="onDrop"
               >
                 <span class="font-medium text-n-brand">{{
-                  text('Choose CSV file', 'CSV ফাইল বাছুন')
+                  file
+                    ? text('Replace CSV file', 'অন্য CSV ফাইল বাছুন')
+                    : text(
+                        'Drag & drop your CSV here, or click to browse',
+                        'এখানে CSV ফাইল টেনে আনুন বা ক্লিক করে বাছুন'
+                      )
                 }}</span>
-                <span class="break-all">{{
-                  file?.name || text('No file selected', 'কোনো ফাইল বাছা হয়নি')
-                }}</span>
+                <span
+                  class="flex flex-wrap items-center justify-center gap-2 text-xs text-n-slate-11"
+                >
+                  <span v-if="file" class="rounded-full border border-n-brand/30 bg-n-brand/10 px-2.5 py-0.5 font-medium text-n-brand">
+                    {{ file.name }}
+                    <template v-if="fileSizeLabel"> · {{ fileSizeLabel }}</template>
+                  </span>
+                  <span v-else>{{
+                    text('UTF-8 CSV · up to 500 rows · 1 MB max', 'UTF-8 CSV · সর্বোচ্চ ৫০০ সারি · ১ MB')
+                  }}</span>
+                </span>
               </span>
             </label>
+            <button
+              v-if="file && !busy"
+              type="button"
+              class="min-h-11 rounded-lg border border-n-weak px-3 text-sm text-n-slate-11 hover:text-n-slate-12"
+              @click="clearSelectedFile"
+            >
+              {{ text('Remove file', 'ফাইল সরান') }}
+            </button>
             <Button
               class="min-h-11"
               type="button"

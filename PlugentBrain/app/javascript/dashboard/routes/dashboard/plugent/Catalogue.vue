@@ -5,7 +5,14 @@ import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useAdmin } from 'dashboard/composables/useAdmin';
 import { usePlugentLocale } from './usePlugentLocale';
-import { workspaceFieldClass } from './workspaceStyles';
+import {
+  workspaceCardClass,
+  workspaceFieldClass,
+  workspacePillActiveClass,
+  workspacePillClass,
+  workspaceSelectClass,
+} from './workspaceStyles';
+import CatalogueStatusBadge from './CatalogueStatusBadge.vue';
 import { addCatalogueItem, listCatalogue } from './catalogueApi';
 
 import { updateWorkspace } from './workspaceApi';
@@ -89,6 +96,36 @@ const facets = computed(() =>
       f.values.every(v => v.length <= 45)
   )
 );
+const summary = computed(() => {
+  let visible = 0;
+  let inStock = 0;
+  let lowStock = 0;
+  let outOfStock = 0;
+  items.value.forEach(item => {
+    if (item.status === 'visible') visible += 1;
+    if (item.stock === 0) outOfStock += 1;
+    else if (item.stock > 0) {
+      inStock += 1;
+      if (item.stock <= 3) lowStock += 1;
+    }
+  });
+  return {
+    total: items.value.length,
+    visible,
+    inStock,
+    lowStock,
+    outOfStock,
+  };
+});
+
+const statusPills = computed(() => [
+  { value: '', label: text('All items', 'সব পণ্য') },
+  { value: 'in', label: text('In stock', 'মজুত আছে') },
+  { value: 'out', label: text('Out of stock', 'মজুত নেই') },
+  { value: 'visible', label: t('PLUGENT_DETAILS.visible') },
+  { value: 'hidden', label: t('PLUGENT_DETAILS.hidden') },
+]);
+
 const matches = computed(() => {
   const q = query.value.trim().toLowerCase();
   return items.value.filter(i => {
@@ -286,34 +323,77 @@ const fraction = '/';
     class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 mb-20 md:mb-0 md:px-10 md:py-9"
   >
     <div class="mx-auto w-full max-w-6xl space-y-7">
-      <header class="flex flex-wrap items-end justify-between gap-4">
-        <div>
+      <header
+        class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-n-weak bg-n-solid-1 p-5 shadow-sm sm:p-6"
+      >
+        <div class="min-w-0 space-y-1">
           <h1 class="text-2xl font-semibold tracking-tight text-n-slate-12">
             {{ t('PLUGENT_CATALOGUE.title') }}
           </h1>
+          <p class="text-sm text-n-slate-11">
+            {{ t('PLUGENT_CATALOGUE.description') }}
+          </p>
+        </div>
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="grid gap-1 text-xs font-medium text-n-slate-11">
+            {{ t('PLUGENT_CATALOGUE.language') }}
+            <select v-model="locale" :class="workspaceSelectClass" class="w-32">
+              <option value="en">
+                {{ t('PLUGENT_CATALOGUE.languageEnglish') }}
+              </option>
+              <option value="bn" lang="bn">
+                {{ t('PLUGENT_CATALOGUE.languageBangla') }}
+              </option>
+            </select>
+          </label>
           <RouterLink
             v-if="isAdmin"
-            class="my-2 inline-block rounded-lg bg-n-brand px-4 py-3 text-sm font-medium text-white underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
+            class="inline-flex min-h-11 items-center rounded-lg bg-n-brand px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:opacity-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
             :to="accountScopedRoute('plugent_catalogue_import')"
           >
             {{ t('PLUGENT_IMPORT.title') }}
           </RouterLink>
-          <p class="mt-1 text-sm text-n-slate-11">
-            {{ t('PLUGENT_CATALOGUE.description') }}
+        </div>
+      </header>
+
+      <section
+        v-if="items.length"
+        data-testid="catalogue-kpi-strip"
+        class="grid grid-cols-2 gap-3 sm:grid-cols-4"
+      >
+        <div :class="workspaceCardClass" class="p-4">
+          <p class="text-xs font-medium text-n-slate-11">
+            {{ text('Total items', 'মোট পণ্য') }}
+          </p>
+          <p class="mt-1 text-2xl font-semibold text-n-slate-12">
+            {{ summary.total }}
           </p>
         </div>
-        <label class="grid gap-2 text-sm font-medium text-n-slate-11">
-          {{ t('PLUGENT_CATALOGUE.language') }}
-          <select v-model="locale" :class="fieldClass">
-            <option value="en">
-              {{ t('PLUGENT_CATALOGUE.languageEnglish') }}
-            </option>
-            <option value="bn" lang="bn">
-              {{ t('PLUGENT_CATALOGUE.languageBangla') }}
-            </option>
-          </select>
-        </label>
-      </header>
+        <div :class="workspaceCardClass" class="p-4">
+          <p class="text-xs font-medium text-n-slate-11">
+            {{ text('Visible live', 'দৃশ্যমান') }}
+          </p>
+          <p class="mt-1 text-2xl font-semibold text-emerald-700 dark:text-emerald-400">
+            {{ summary.visible }}
+          </p>
+        </div>
+        <div :class="workspaceCardClass" class="p-4">
+          <p class="text-xs font-medium text-n-slate-11">
+            {{ text('Low stock (≤ 3)', 'কম মজুত (≤ ৩)') }}
+          </p>
+          <p class="mt-1 text-2xl font-semibold text-amber-700 dark:text-amber-400">
+            {{ summary.lowStock }}
+          </p>
+        </div>
+        <div :class="workspaceCardClass" class="p-4">
+          <p class="text-xs font-medium text-n-slate-11">
+            {{ text('Out of stock', 'মজুত নেই') }}
+          </p>
+          <p class="mt-1 text-2xl font-semibold text-rose-700 dark:text-rose-400">
+            {{ summary.outOfStock }}
+          </p>
+        </div>
+      </section>
 
       <details class="rounded-xl border border-n-weak bg-n-solid-1">
         <summary class="cursor-pointer p-3 text-sm font-medium text-n-brand">
@@ -448,6 +528,21 @@ const fraction = '/';
           {{ text('Review what the AI can see', 'AI কী দেখতে পায় দেখুন') }}
         </RouterLink>
       </div>
+      <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="text('Quick status filters', 'দ্রুত বাছাই')">
+        <button
+          v-for="pill in statusPills"
+          :key="pill.value"
+          type="button"
+          :class="[
+            workspacePillClass,
+            status === pill.value ? workspacePillActiveClass : '',
+          ]"
+          :aria-pressed="status === pill.value"
+          @click="status = pill.value"
+        >
+          {{ pill.label }}
+        </button>
+      </div>
       <div class="flex flex-wrap items-center gap-2">
         <input
           v-model="query"
@@ -461,8 +556,8 @@ const fraction = '/';
         />
         <select
           v-model="status"
-          :class="fieldClass"
-          class="flex-[1_1_9rem]"
+          :class="workspaceSelectClass"
+          class="flex-[1_1_10rem]"
           :aria-label="text('Filter items', 'পণ্য বাছাই')"
         >
           <option value="">{{ text('All items', 'সব পণ্য') }}</option>
@@ -474,8 +569,8 @@ const fraction = '/';
         <select
           v-if="categories.length"
           v-model="category"
-          :class="fieldClass"
-          class="flex-[1_1_9rem]"
+          :class="workspaceSelectClass"
+          class="flex-[1_1_10rem]"
           :aria-label="t('PLUGENT_DETAILS.category')"
         >
           <option value="">{{ text('All categories', 'সব বিভাগ') }}</option>
@@ -638,17 +733,21 @@ const fraction = '/';
                 }}
               </td>
               <td :data-label="text('Stock', 'মজুত')">
-                {{ row.stock ?? t('PLUGENT_CATALOGUE.untracked') }}
+                <CatalogueStatusBadge
+                  kind="stock"
+                  :stock="row.stock"
+                  :locale="locale"
+                />
               </td>
               <td v-for="key in selected" :key="key" :data-label="label(key)">
                 {{ valueOf(row, key) === '' ? emptyValue : valueOf(row, key) }}
               </td>
               <td :data-label="text('Visibility', 'দৃশ্যমানতা')">
-                {{
-                  row.status === 'visible'
-                    ? t('PLUGENT_DETAILS.visible')
-                    : t('PLUGENT_DETAILS.hidden')
-                }}
+                <CatalogueStatusBadge
+                  kind="visibility"
+                  :status="row.status"
+                  :locale="locale"
+                />
               </td>
               <td>
                 <button
