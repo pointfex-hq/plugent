@@ -101,7 +101,10 @@ async function local() {
         const endpoint = new URL(profile.baseUrl);
         const freeLaguna = profile.baseUrl === 'https://api.torveai.com/v1' &&
           profile.model === 'laguna-xs-2-1' && profile.inputUsdPerMillion === 0 && profile.outputUsdPerMillion === 0;
-        const validRates = freeLaguna || [profile.inputUsdPerMillion, profile.outputUsdPerMillion]
+        const freeTokenHarbor = profile.baseUrl === 'https://tokenharbor.ai/v1' &&
+          typeof profile.model === 'string' && profile.model.endsWith(':free') &&
+          profile.inputUsdPerMillion === 0 && profile.outputUsdPerMillion === 0;
+        const validRates = freeLaguna || freeTokenHarbor || [profile.inputUsdPerMillion, profile.outputUsdPerMillion]
           .every(value => Number.isFinite(value) && value > 0 && value <= 100000);
         // Optional discounted rate for prompt tokens the provider reports as cached. Absent means full price.
         const cachedRate = profile.cachedInputUsdPerMillion;

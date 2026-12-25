@@ -17,7 +17,7 @@ The tested versions were Git 2.55.0.windows.4, Node v24.15.0 and Compose v5.7.0.
 
 ## 2. Install from the project root
 
-Open the checkout containing PlugentBrain, scripts/local.cjs and ops/local/compose.yaml. Verify the branch is cleanup/agentic-only.
+Open the checkout containing PlugentBrain, scripts/local.cjs and ops/local/compose.yaml. Verify the branch is `main` (or a feature branch created from it).
 
     git branch --show-current
     node scripts/local.cjs start
@@ -57,7 +57,7 @@ Offline Test Chat requires no API key. To create an empty private template witho
 
     node scripts/local.cjs live-init
 
-Existing live.json files are preserved. The template fields are baseUrl, model, apiKey, inputUsdPerMillion, outputUsdPerMillion, optional cachedInputUsdPerMillion and dailyBdt. Remove retired replyMode, ragTopK and relaxedReplies properties before using old profiles. Never substitute a different credential.
+Existing live.json files are preserved. Named provider slots in `scripts/provider-slot.cjs` are `default` (`live.json`), `torve` (`torve.json`), `groq` (`groq.json`), `groq-backup` (`groq-backup.json`) and `tokenharbor` (`tokenharbor.json`). The template fields are baseUrl, model, apiKey, inputUsdPerMillion, outputUsdPerMillion, optional cachedInputUsdPerMillion and dailyBdt. TokenHarbor `:free` models and Torve `laguna-xs-2-1` permit `0` input/output rates. Remove retired replyMode, ragTopK and relaxedReplies properties before using old profiles. Never substitute a different credential.
 
 Only a separately authorized session may mount a selected secret on Sidekiq and allow provider access. Review Platform Admin overrides, model, tool support, HTTPS endpoint, pricing, request limits and cap first. No live activation instructions are certified here. Start recreates the default offline services. A live-to-offline transition was not tested.
 

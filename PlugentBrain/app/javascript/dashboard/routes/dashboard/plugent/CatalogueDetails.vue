@@ -192,7 +192,7 @@ function reset() {
   message.value = '';
   error.value = '';
   requestError.value = '';
-  if (!isAdmin.value) {
+  if (!isAdmin.value || !accountId.value || !itemId.value) {
     loading.value = false;
     return;
   }

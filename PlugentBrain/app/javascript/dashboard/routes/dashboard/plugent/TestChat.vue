@@ -49,6 +49,16 @@ function retryDelay(turn) {
   return Number.isSafeInteger(delay) && delay > 0 ? delay : null;
 }
 
+function boldSegments(value) {
+  const source = String(value || '');
+  const parts = source.split(/(\*\*[^*\n]+\*\*)/g).filter(Boolean);
+  return parts.map(part =>
+    part.startsWith('**') && part.endsWith('**') && part.length > 4
+      ? { text: part.slice(2, -2), bold: true }
+      : { text: part, bold: false }
+  );
+}
+
 function turnNotice(turn) {
   if (turn.outcome === 'suppressed') {
     if (turn.reason_code === 'waiting_for_human') return 'waitingHuman';
@@ -700,7 +710,17 @@ async function simulateQuote(turn) {
               v-else
               class="max-w-prose whitespace-pre-wrap break-words text-sm leading-7 text-n-slate-12"
             >
-              {{ turn.reply_text || t('PLUGENT_TEST_CHAT.noReply') }}
+              <template
+                v-for="(segment, index) in boldSegments(
+                  turn.reply_text || t('PLUGENT_TEST_CHAT.noReply')
+                )"
+                :key="index"
+              >
+                <strong v-if="segment.bold" class="font-semibold">{{
+                  segment.text
+                }}</strong>
+                <template v-else>{{ segment.text }}</template>
+              </template>
             </p>
             <p
               v-if="
@@ -737,7 +757,10 @@ async function simulateQuote(turn) {
                 </span>
               </template>
             </p>
-            <p v-if="turn.trace" class="break-words text-xs text-n-slate-11">
+            <p
+              v-if="turn.trace"
+              class="flex flex-wrap items-center gap-x-2 gap-y-0.5 break-words text-xs text-n-slate-11"
+            >
               <span v-if="turn.outcome === 'safe_fallback'">
                 {{ t('PLUGENT_TEST_CHAT.fallbackLabel') }}
               </span>

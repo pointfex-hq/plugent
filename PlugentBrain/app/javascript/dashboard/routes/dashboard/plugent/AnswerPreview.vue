@@ -225,9 +225,11 @@ onBeforeUnmount(() => {
                 {{ field.label }} · {{ field.value }}
               </p>
               <p v-for="variant in item.variants" :key="variant.id">
-                <span v-for="option in variant.options" :key="option.label"
-                  >{{ option.label }} · {{ option.value }}
-                </span>
+                <span class="me-2">{{
+                  variant.options
+                    .map(option => `${option.label} · ${option.value}`)
+                    .join(' / ')
+                }}</span>
                 {{ variant.price_bdt }}
                 {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
               </p>
@@ -357,9 +359,11 @@ onBeforeUnmount(() => {
                 </div>
               </dl>
               <p v-for="variant in item.variants" :key="variant.id">
-                <span v-for="option in variant.options" :key="option.label"
-                  >{{ option.label }} · {{ option.value }}
-                </span>
+                <span class="me-2">{{
+                  variant.options
+                    .map(option => `${option.label} · ${option.value}`)
+                    .join(' / ')
+                }}</span>
                 {{ variant.price_bdt }}
                 {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
               </p>
