@@ -619,7 +619,7 @@ async function simulateQuote(turn) {
   <section
     class="mb-20 min-w-0 flex-1 overflow-y-auto bg-n-background px-4 py-6 md:mb-0 sm:px-10 sm:py-9"
   >
-    <div class="mx-auto w-full max-w-4xl space-y-6">
+    <div class="mx-auto w-full max-w-6xl space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-2xl font-semibold tracking-tight text-n-slate-12">
