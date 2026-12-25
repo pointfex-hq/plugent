@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Api::V1::Accounts::Plugent::AnswerPreviewController < Api::V1::Accounts::Plugent::BaseController
+  after_action :queue_search_index, only: :create
   CURSOR = /\A(?:0|[1-9]\d{0,18})\z/
 
   def show

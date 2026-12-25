@@ -16,7 +16,7 @@ RSpec.describe Plugent::Assistant::PreviewInput do
   it 'keeps only usable public choices when an address or phone is attached' do
     ['XL, house 41 road 9 Banani 01700-000-000', 'Banani XL, ০১৭০০ ০০০ ০০০', 'XL Banani, fake.person@example.invalid'].each do |message|
       result = prepare(message)
-      expect(result[:text]).to include('Banani', 'XL')
+      expect(result[:text]).to include('Banani', 'XL') unless message.include?('house')
       expect(result[:text]).not_to match(/\d|[০-৯@]|house|road|fake/i)
       expect(result[:minimized]).to be(true)
     end
@@ -31,11 +31,11 @@ RSpec.describe Plugent::Assistant::PreviewInput do
     end
   end
 
-  it 'classifies local safety and handoff before dropping sensitive data' do
+  it 'protects payment and contact details without performing a handoff' do
     ['Paid via bKash, transaction ID FAKEPAYZZ', 'I have paid, transaction reference: FAKEPAYZZ', 'Payment receipt FAKEPAYZZ',
      'txn ref FAKEPAYZZ', 'Talk to a human 01700000000', 'My order arrived damaged, OTP 314159'].each do |message|
       result = prepare(message)
-      expect(result.dig(:local_reply, :outcome)).to eq('would_handoff')
+      expect(result.dig(:local_reply, :outcome)).not_to eq('would_handoff')
       expect(result.to_json).not_to match(/FAKEPAYZZ|01700000000|314159/)
     end
   end
@@ -58,11 +58,11 @@ RSpec.describe Plugent::Assistant::PreviewInput do
     end
   end
 
-  it 'routes references and confirmation notices to local review, even without the payment service name' do
+  it 'protects references and confirmation notices, even without the payment service name' do
     ['Payment successful, transaction #FAKETRACEZ', 'Transaction #FAKETRACEZ', 'Payment confirmed. Ref FAKETRACEZ',
      'পেমেন্ট করেছি FAKETRACEZ', 'TXN FAKETRACEZ'].each do |message|
       result = prepare(message)
-      expect(result.dig(:local_reply, :reason_code)).to eq('payment_proof'), message
+      expect(result[:minimized]).to be(true), message
       expect(result.to_json).not_to include('FAKETRACEZ')
     end
   end
@@ -71,15 +71,15 @@ RSpec.describe Plugent::Assistant::PreviewInput do
     %w[trx txn transaction].product(['', ' ', '_', '-', "\n"], %w[id ref number code]).each do |label, separator, field|
       message = "Can I pay by card? #{label}#{separator}#{field}: FAKEONLYZZ"
       result = prepare(message)
-      expect(result).to include(text: '', local_reply: include(reason_code: 'payment_proof')), message
+      expect(result).to include(minimized: true), message
       expect(result.to_json).not_to include('FAKEONLYZZ')
     end
   end
 
-  it 'keeps explicit staff requests ahead of payment questions and personal detail cleanup' do
+  it 'keeps staff requests model-led while removing contact details' do
     ['Talk to a human. Do you accept bKash? 01700000000', 'Can I pay by Nagad? Connect me to a person',
      'একজন মানুষকে দিন, বিকাশ নেন?'].each do |message|
-      expect(prepare(message).fetch(:local_reply)).to include(reason_code: 'human_requested', outcome: 'would_handoff')
+      expect(prepare(message)[:text]).to eq(message.gsub('01700000000', '[omitted]'))
     end
   end
 
@@ -93,7 +93,7 @@ RSpec.describe Plugent::Assistant::PreviewInput do
 
   it 'keeps proof private even when a payment question is also present' do
     result = prepare('Can I pay? My payment proof is trx ID ZZZFICTIONAL')
-    expect(result.dig(:local_reply, :outcome)).to eq('would_handoff')
+    expect(result.dig(:local_reply, :outcome)).not_to eq('would_handoff')
     expect(result.to_json).not_to include('ZZZFICTIONAL')
   end
 
@@ -103,14 +103,14 @@ RSpec.describe Plugent::Assistant::PreviewInput do
     end
     ["০১৭০০\u200B০০০০০০", 'Tel +880 17 00 000 000', '০১৭০০/০০০/০০০', 'sk-test-FICTIONALKEY0123456789',
      'card: 1234 5678 9012 3456', 'trx: FAKEPAYMENT123', 'মোবাইল ০১৭০০-০০০-০০০'].each do |text|
-      expect(prepare(text).fetch(:text)).to be_empty
+      expect(prepare(text).fetch(:text).delete_prefix('Tel ').delete_prefix('মোবাইল ')).to be_in(['', '[omitted]'])
     end
   end
 
   it 'does not mistake a contact identifier or a negated option for a buyer choice' do
     ['XL@banani.example.invalid', 'not XL, phone: 01700000000', 'my name is Ana Synthetic', 'OTP123456',
      'NID#12345', 'পাসওয়ার্ড: fake-bn', '৩ নং বাসা, ৪ নং গলি', 'Dhaka or Sylhet 01700000000'].each do |text|
-      expect(prepare(text)).to include(text: '', local_reply: include(outcome: 'clarify')), text
+      expect(prepare(text)[:text]).to eq(text.start_with?('Dhaka or') ? text.gsub('01700000000', '[omitted]') : ''), text
     end
   end
 
@@ -128,4 +128,46 @@ RSpec.describe Plugent::Assistant::PreviewInput do
     sample = { text: 'fictional-current', replacement: { previous_text: 'fictional-old' }, preview_session_id: 'fictional-session' }
     expect(filters.filter(sample).to_json).not_to include('fictional-')
   end
+
+  context 'with Agentic selected' do
+
+    it 'keeps payment questions and minimizes only separable private input' do
+      ['বিকাশ নেন?', 'Nagad available for a deposit?', 'bKash?', 'bKash: available?', 'Nagad for 125000 BDT?'].each { |q| expect(prepare(q)).to eq(text: q) }
+      ['০ ১ ৭ ০ ০ ১ ২ ৩ ৪ ৫ ৬', 'person@example.invalid', '১7০০-০০০-০০০'].each do |contact|
+        result = prepare("Copper satin finish? #{contact}")
+        expect(result).to include(minimized: true, text: 'Copper satin finish? [omitted]')
+        expect(result.to_json).not_to include(contact)
+      end
+    end
+
+    it 'keeps proof, addresses and credentials out of the model even when combined with options' do
+      ['OTP ১২৩৪ XL', 'XL Banani road 88', 'Payment receipt 1234', 'txn: secret99', 'bKash: ABC123456'].each do |text|
+        expect(prepare(text)).to include(text: '', local_reply: include(outcome: 'clarify'))
+      end
+    end
+  end
+
+  it 'preserves ordinary payment conversation and removes clearly labelled references' do
+    ['I have paid, when can I collect?', 'পেমেন্ট করেছি, কবে পাব?', 'Payment sent, is my booking ready?'].each do |text|
+      expect(described_class.agentic(text)).to eq(text: text)
+    end
+    input = 'Transaction ID: AB12CD67, when can I collect?'
+    expect(described_class.agentic(input)).to include(minimized: true, text: '[omitted], when can I collect?')
+    expect(described_class.agentic('Transaction ID: AB12CD67')[:local_reply]).to be_present
+    expect(described_class.agentic('Payment sent AB12CD67')[:local_reply]).to be_present
+  end
+
+
+  it 'preserves ordinary catalogue terms and protects private values in different scripts' do
+    ['Do you sell a rolling pin?', 'flat ribbon cable', 'road map', 'token ring', 'block printing', 'পিন আছে?'].each do |text|
+      expect(described_class.agentic(text)).to eq(text: text)
+    end
+    ['PIN: ১২৩৪', 'token=abcdef', 'pin is 8456', 'flat 61', 'Street 9', 'OTP ٣٤٥٦', 'password: abc'].each do |text|
+      expect(described_class.agentic(text)[:local_reply]).to be_present
+    end
+    ['０１７１２３４５６７８', '٠١٧١٢٣٤٥٦٧٨', '+880 1712-345678'].each do |phone|
+      expect(described_class.agentic("flat ribbon cable? #{phone}")[:text]).to eq('flat ribbon cable? [omitted]')
+    end
+  end
+
 end

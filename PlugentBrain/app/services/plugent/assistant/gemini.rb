@@ -26,45 +26,6 @@ class Plugent::Assistant::Gemini < Plugent::Assistant::ProviderAdapter
 
   private
 
-  def build_request(facts, language, mode)
-    request = Net::HTTP::Post.new("#{base_path}/models/#{model}:generateContent")
-    request['x-goog-api-key'] = @key
-    request['Content-Type'] = 'application/json'
-    request.body = JSON.generate(payload(facts, language, mode))
-    request
-  end
-
-  def payload(facts, language, mode)
-    {
-      systemInstruction: { parts: [{ text: PROMPTS.fetch(mode) }] },
-      contents: [{ parts: [{ text: JSON.generate(language: language, facts: facts) }] }],
-      generationConfig: {
-        candidateCount: 1, maxOutputTokens: mode == :drafts ? 768 : MAX_OUTPUT_TOKENS, thinkingConfig: { thinkingLevel: THINKING_LEVEL },
-        responseMimeType: 'application/json', responseSchema: schema_for(mode)
-      }
-    }
-  end
-
-  def parse(data, trace, _mode)
-    candidate = Array(data['candidates']).first || {}
-    usage = data['usageMetadata'].is_a?(Hash) ? data['usageMetadata'] : {}
-    trace[:input_tokens] = count(usage['promptTokenCount'])
-    trace[:output_tokens] = count(usage['candidatesTokenCount'])
-    trace[:thinking_tokens] = count(usage.fetch('thoughtsTokenCount', 0)) unless usage.empty?
-    {
-      output: complete_text(candidate),
-      version: data['modelVersion'], input: trace[:input_tokens],
-      output_tokens: trace[:output_tokens], thinking: trace[:thinking_tokens]
-    }
-  end
-
-  def complete_text(candidate)
-    return unless candidate['finishReason'] == 'STOP'
-
-    parts = Array(candidate.dig('content', 'parts')).reject { |part| part['thought'] == true }
-    parts.first['text'] if parts.one?
-  end
-
   def build_completion_request(request)
     http_request = Net::HTTP::Post.new("#{base_path}/models/#{model}:generateContent")
     http_request['x-goog-api-key'] = @key
@@ -191,8 +152,10 @@ class Plugent::Assistant::Gemini < Plugent::Assistant::ProviderAdapter
     input_tokens = count(usage['promptTokenCount'])
     output_tokens = count(usage['candidatesTokenCount'])
     thinking_tokens = count(usage.fetch('thoughtsTokenCount', 0)) unless usage.empty?
-    trace.merge!(input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: thinking_tokens)
-    { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: thinking_tokens }
+    cached = Plugent::Assistant::ProviderContract.cached_tokens(usage['cachedContentTokenCount'], input_tokens)
+    counts = { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: thinking_tokens, cached_input_tokens: cached }
+    trace.merge!(counts)
+    counts
   end
 
   def normalize_gemini_finish_reason(raw, tool_calls)

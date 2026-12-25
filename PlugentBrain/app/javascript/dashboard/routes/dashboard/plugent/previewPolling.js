@@ -1,12 +1,13 @@
 export const PREVIEW_POLL_INTERVAL_MS = 500;
-export const PREVIEW_MAX_POLLS = 90;
+// Allow the queue window plus a full model turn and a small network margin.
+export const PREVIEW_MAX_POLLS = 260;
 
 export async function pollPreviewTurn(
   turn,
   { readTurn, isCurrent, remaining = PREVIEW_MAX_POLLS }
 ) {
   if (!isCurrent()) return null;
-  if (['completed', 'failed'].includes(turn.status) || remaining === 0) {
+  if (['completed', 'failed', 'cancelled', 'superseded'].includes(turn.status) || remaining === 0) {
     return turn;
   }
 

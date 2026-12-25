@@ -11,7 +11,8 @@ class Plugent::Assistant::Tools::GetProductDetails
     properties: {
       item_id: { type: 'integer', minimum: 1 },
       sku: { type: 'string', maxLength: 80 },
-      variant_query: { type: 'string', maxLength: 80 }
+      fields: { type: 'array', maxItems: 12, items: { type: 'string', maxLength: 160 } },
+      cursor: { type: 'string', maxLength: 80 },
     },
     required: []
   }.freeze
@@ -19,7 +20,7 @@ class Plugent::Assistant::Tools::GetProductDetails
   def call(arguments:, context:)
     item_id = arguments['item_id']
     sku = arguments['sku'].to_s.strip.presence
-    variant_query = arguments['variant_query'].to_s.strip.presence
+    variant_query = variant_filter(arguments)
     return { ok: false, error: 'missing_identifier', message: 'Provide either item_id or sku.' } unless item_id || sku
 
     context.with_read_access do |account|
@@ -27,7 +28,7 @@ class Plugent::Assistant::Tools::GetProductDetails
       return { ok: true, data: { found: false, item: nil }, sources: [] } unless item
 
       variants = load_eligible_variants(account.id, item)
-      build_response(item, variants, variant_query: variant_query)
+      build_response(item, variants, arguments, variant_query: variant_query)
     end
   end
 
@@ -46,28 +47,49 @@ class Plugent::Assistant::Tools::GetProductDetails
                              .filter_map { |variant| serialize_variant(variant, item) }
   end
 
-  def build_response(item, eligible_variants, variant_query:)
+  def build_response(item, eligible_variants, arguments, variant_query:)
     matched = select_variants(eligible_variants, variant_query)
     total = eligible_variants.size
     total = 1 if total.zero? && Plugent::Facts.source::CatalogueVariant.exists?(account_id: item.account_id, catalogue_item_id: item.id)
-    response = base_response(item, total, matched.size, variant_query: variant_query)
+    names = {}
+    response = base_response(item, total, matched.size, variant_query: variant_query) do |field|
+      names[field.storage_key] = field.definition['label']
+    end
+    keys = matched.flat_map { |entry| entry[:options].keys }.uniq.grep(/\Af_[a-f0-9]{32}\z/)
+    if keys.any?
+      definitions = Plugent::Facts.source::ShopField.where(account_id: item.account_id, publication: 'published', storage_key: keys)
+      response[:data][:item][:option_labels] = definitions.to_h { |field| [field.storage_key, field.definition['label']] }
+    end
     response[:data][:item].merge!(price_bdt: nil, stock: nil, stock_state: 'unknown') if total.positive? && eligible_variants.empty?
-    packed = pack_variants(response, matched.first(VARIANT_LIMIT), item)
+    page = Plugent::Assistant::Tools::DetailPage.new(response, item, arguments, recover_fields: recover_fields?, names: names)
+    return { ok: false, error: 'stale_cursor', sources: [] } unless page.apply(matched)
+
+    packed = fit_variants(response, matched.drop(page.variant_offset).first(VARIANT_LIMIT))
     response[:data][:item][:variants] = packed
-    response[:data][:item][:variants_truncated] = packed.size < matched.size
+    response[:data][:item][:variants_truncated] = page.variant_offset + packed.size < matched.size
+    page.finish(packed.size)
+    if response.to_json.bytesize > MAX_PAYLOAD_BYTES || !page.progress?(packed.size)
+      return { ok: false, error: 'tool_result_too_large', message: 'Select specific fields or narrow the option query.' }
+    end
     response
   end
 
-  def select_variants(eligible_variants, variant_query)
-    return eligible_variants unless variant_query
+  def recover_fields?
+    false
+  end
 
-    Plugent::Assistant::Tools::VariantQueryFilter.new(variant_query).filter(eligible_variants)
+  def variant_filter(_arguments)
+    nil
+  end
+
+  def select_variants(eligible_variants, _filters)
+    eligible_variants
   end
 
   def base_response(item, total_variants, matched_count, variant_query:)
     serialized = {
       id: item.id, revision: item.revision, kind: item.kind, name: item.name, sku: item.sku,
-      category: item.category, description: item.description.to_s.truncate(1200),
+      category: item.category, description: nil,
       custom_fields: Plugent::CatalogueFields.public_item_fields(item),
       price_mode: item.price_mode, price_bdt: Matching.format_money(item.price_bdt),
       stock: item.stock, stock_state: Matching.stock_state(item.stock),
@@ -77,7 +99,8 @@ class Plugent::Assistant::Tools::GetProductDetails
     if keys.any?
       definitions = Plugent::Facts.source::ShopField.where(account_id: item.account_id, publication: 'published', storage_key: keys)
       serialized[:field_labels] = definitions.to_h do |field|
-        [field.storage_key, field.definition.values_at('label', 'unit').compact_blank.join(' · ')]
+        yield field if block_given?
+        [field.storage_key, Plugent::CatalogueFields.display_label(field)]
       end
     end
     if variant_query
@@ -95,19 +118,11 @@ class Plugent::Assistant::Tools::GetProductDetails
     }
   end
 
-  def pack_variants(response, candidates, item)
-    packed = fit_variants(response, candidates)
-    return packed if packed.any? || candidates.empty?
-
-    response[:data][:item][:description] = nil
-    fit_variants(response, candidates)
-  end
-
   def fit_variants(response, candidates)
     packed = []
     candidates.each do |variant|
       response[:data][:item][:variants] = packed + [variant]
-      break if JSON.generate(response).bytesize > MAX_PAYLOAD_BYTES
+      break if JSON.generate(response).bytesize > MAX_PAYLOAD_BYTES - 64
 
       packed << variant
     end

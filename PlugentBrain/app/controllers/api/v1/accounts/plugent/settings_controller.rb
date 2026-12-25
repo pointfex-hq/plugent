@@ -59,7 +59,7 @@ class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugen
     case field
     when *ZONE_FEES, 'delivery_fee_bdt' then ::Plugent::Money.valid?(value)
     when *::Plugent::BusinessSetting::ASSISTANT_FLAGS then [true, false].include?(value)
-    when 'assistant_channel_overrides' then value.is_a?(Hash)
+    when 'assistant_channel_overrides' then value.is_a?(Hash) && value.values.none? { |flags| flags.is_a?(Hash) && flags.key?('photo_matching') }
     else value.is_a?(String)
     end
   end
@@ -79,11 +79,12 @@ class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugen
 
   def settings_response(settings)
     reason = ::Plugent::Assistant::PreviewPolicy.new(settings).disabled_reason
-    { data: serialize(settings), meta: { test_chat: { enabled: reason.nil?, reason: reason } } }
+    { data: serialize(settings), meta: { preview_mode: 'Agentic', test_chat: { enabled: reason.nil?, reason: reason } } }
   end
 
   def serialize(settings)
-    settings.slice(:language, :tone, :instructions, :assistant_enabled, :model_written_replies, :assistant_channel_overrides).merge(
+    settings.slice(:language, :tone, :instructions, :assistant_enabled, :model_written_replies).merge(
+      assistant_channel_overrides: settings.assistant_channel_overrides.to_h.transform_values { |flags| flags.except('photo_matching') },
       delivery_mode: settings.delivery_mode, fulfillment_method: settings.fulfillment_method, shop_timezone: settings.shop_timezone,
       delivery_fee_bdt: (::Plugent::Money.format(settings.delivery_fee_bdt) if settings.flat_fee_known?),
       delivery_fee_inside_dhaka_bdt: format_optional_fee(settings.delivery_fee_inside_dhaka_bdt),

@@ -18,7 +18,7 @@ module Plugent::Assistant::CartOffer
     return { discount: BigDecimal('0') } if subtotal < rule[2].to_i
 
     source = { kind: 'faq', id: entry.id, revision: entry.revision, label: TITLE, fields_used: %w[title body expires_at] }
-    { discount: (subtotal * rule[1].to_i / 100).round(2, :half_up), source: source }
+    { discount: (subtotal * rule[1].to_i / 100).round(2, :half_up), source: source, expires_at: entry.expires_at.to_i }
   end
 
   def valid?(entry)

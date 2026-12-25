@@ -43,7 +43,7 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
   after do
     Account.connection.execute("DROP OWNED BY #{runtime_role}")
     Account.connection.execute("DROP ROLE #{runtime_role}")
-    [Plugent::ImportPreview, Plugent::CatalogueItem, Plugent::ShopField, Plugent::SetupProfile].each do |model|
+    [Plugent::ImportPreview, Plugent::CatalogueVariant, Plugent::CatalogueItem, Plugent::ShopField, Plugent::SetupProfile].each do |model|
       model.where(account_id: [shop.id, other_shop.id]).delete_all
     end
     AccountUser.where(account_id: [shop.id, other_shop.id]).delete_all
@@ -67,9 +67,9 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     Rack::Test::UploadedFile.new(StringIO.new(csv), 'text/csv', original_filename: 'fictional-shop.csv')
   end
 
-  def preview(csv = seller_csv, mapping: seller_mapping, actor: owner)
+  def preview(csv = seller_csv, mapping: seller_mapping, actor: owner, **options)
     headers = actor.create_new_auth_token
-    params = { file: upload(csv) }
+    params = { file: upload(csv), **options }
     params[:mapping] = mapping.to_json if mapping
     as_runtime { post path('preview'), params: params, headers: headers }
     response.parsed_body
@@ -79,6 +79,245 @@ RSpec.describe 'Plugent catalogue imports', type: :request do
     headers = actor.create_new_auth_token
     as_runtime { post path('confirm', account), params: { preview_id: id, confirmed: true, **options }, headers: headers, as: :json }
     response.parsed_body
+  end
+
+  def exercise_agentic_reads(context)
+    contract = Plugent::Assistant::ProviderContract
+    provider = double('offline provider', configured?: true, supports_tools?: true, model: 'offline')
+    requests = []
+    calls = [['search_catalogue', { 'query' => 'LuminousBasalt' }],
+             ['get_product_details', { 'sku' => 'ROCK', 'fields' => ['Measure 81'] }]]
+    allow(provider).to receive(:complete) do |request, &reserve|
+      reserve.call(BigDecimal(300))
+      requests << request
+      name, args = calls.shift
+      call = contract::ToolCall.new(id: name, name: name, arguments: args, raw_arguments: args.to_json, malformed: false) if name
+      contract::Response.new(content: ('LuminousBasalt' unless name), tool_calls: [call].compact,
+                             finish_reason: name ? 'tool_calls' : 'stop', provider: 'offline', model: 'offline', model_version: 'offline',
+                             usage: { input_tokens: 40, output_tokens: 10 }, telemetry: { http_status: 200 })
+    end
+    result = Plugent::Assistant::Agent::Orchestrator.new(
+      provider: provider, tools: Plugent::Assistant::Tools::BusinessTools.default_registry(agentic: true),
+      budget: instance_double(Plugent::Assistant::ReplyBudget, reserve: nil), reply_mode: 'agentic'
+    ).call(context: context, message: 'Which rock has LuminousBasalt?')
+    expect(result).to include(reason_code: 'agentic_model_text', sources: [], observed: {})
+    expect(JSON.parse(requests[1].messages.last.content).dig('data', 'items').pluck('sku')).to eq(['ROCK'])
+    expect(JSON.parse(requests[2].messages.last.content).dig('data', 'item', 'custom_fields').values).to eq(['LuminousBasalt'])
+    expect(requests.flat_map(&:messages).map(&:content).join).not_to include('ConfidentialQuartz')
+  end
+
+  it 'publishes a wide CSV and discovers a late field without exposing private values' do
+    Plugent::CatalogueItem.insert_all!(301.times.map do |i|
+      { account_id: shop.id, kind: 'product', name: "Stone #{i}", price_mode: 'quote', status: 'visible' }
+    end)
+    fields = 82.times.map do |n|
+      field = Plugent::ShopFieldRegistry.define!(shop, label: "Measure #{n}", type: 'text', meaning: 'Detail')
+      field.update!(publication: n.zero? ? 'private' : 'published')
+      field
+    end
+    mapping = { 'name' => 'Name', 'sku' => 'SKU', 'price_bdt' => 'Price' }.merge(fields.to_h { |f| [f.storage_key, f.definition['label']] })
+    values = ['ConfidentialQuartz', *Array.new(80, 'বিবরণ' * 8), 'LuminousBasalt']
+    csv = CSV.generate_line(mapping.values) + CSV.generate_line(['Slate', 'ROCK', '1250', *values])
+    staged = preview(csv, mapping: mapping).fetch('data')
+    expect(staged['valid_count']).to eq(1)
+    confirm(staged['preview_id'], visible_rows: [2])
+    item = Plugent::CatalogueItem.find_by!(account_id: shop.id, sku: 'ROCK')
+    item.update!(description: 'অতিরিক্ত তথ্য ' * 220)
+    expect(response).to have_http_status(:ok)
+    publish_fixture(shop, owner)
+    as_runtime do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      details = Plugent::Assistant::Tools::GetProductDetails.new
+      exercise_agentic_reads(context)
+      first = details.call(arguments: { 'sku' => 'ROCK' }, context: context)
+      expect(first.to_json.bytesize).to be <= 3200
+      expect(first.dig(:data, :item, :fields_complete)).to be(false)
+      cursor = first.dig(:data, :item, :next_cursor)
+      values_seen = first.dig(:data, :item, :custom_fields).dup
+      description = first.dig(:data, :item, :description).dup
+      30.times do
+        break unless cursor
+
+        more = details.call(arguments: { 'sku' => 'ROCK', 'cursor' => cursor }, context: context)
+        expect(more.to_json.bytesize).to be <= 3200
+        page = more.fetch(:data).fetch(:item)
+        values_seen.merge!(page[:custom_fields])
+        description << page[:description]
+        cursor = page[:next_cursor]
+      end
+      expect(cursor).to be_nil
+      expect(values_seen.size).to eq(81)
+      expect(description).to eq(item.description)
+      last = details.call(arguments: { 'sku' => 'ROCK', 'fields' => [fields.last.storage_key, fields.first.storage_key] }, context: context)
+      expect(last.dig(:data, :item, :custom_fields)).to eq(fields.last.storage_key => 'LuminousBasalt')
+      search = ->(q) { Plugent::Assistant::Tools::SearchCatalogue.new.call(arguments: { 'query' => q }, context: context).dig(:data, :items) }
+      expect(search.call('LuminousBasalt').pluck(:sku)).to eq(['ROCK'])
+      expect(search.call('ConfidentialQuartz')).to be_empty
+      agent = Plugent::Assistant::Tools::AgenticSearch.new
+      lookup = lambda do |label, operator|
+        args = { 'attributes' => [{ 'field' => label, 'operator' => operator, 'value' => 'basalt' }] }
+        agent.call(arguments: args, context: context)
+      end
+      expect(lookup.call('Measure 81', 'contains').dig(:data, :items).pluck(:sku)).to eq(['ROCK'])
+      expect(lookup.call('Measure 81', 'excludes').dig(:data, :items)).to be_empty
+      expect(lookup.call(fields.first.storage_key, 'contains')[:error]).to eq('unknown_attribute')
+      expect(search.call('LuminousBaslt').pluck(:sku)).to include('ROCK')
+      expect(details.call(arguments: { 'sku' => 'ROCK', 'cursor' => 'unknown' }, context: context)).to include(error: 'stale_cursor')
+    end
+    item.update!(name: 'Draft slate', revision: item.revision + 1)
+    headers = owner.create_new_auth_token
+    endpoint = "/api/v1/accounts/#{shop.id}/plugent/catalogue"
+    as_runtime do
+      get endpoint, params: { workspace: true }, headers: headers
+      expect(response.parsed_body.fetch('meta')).to include('pending' => true, 'private_count' => 1)
+      get endpoint, params: { workspace: true, cursor: item.id - 1 }, headers: headers
+      expect(response.parsed_body.fetch('data').sole.fetch('name')).to eq('Draft slate')
+      expect(response.body).not_to include('ConfidentialQuartz')
+      get "#{endpoint}/#{item.id}", params: { workspace: true }, headers: headers
+      snapshot = response.parsed_body.dig('data', 'published')
+      expect(snapshot.fetch('name')).to eq('Slate')
+      expect(snapshot.to_json).to include('LuminousBasalt')
+      expect(snapshot.to_json).not_to include('ConfidentialQuartz')
+    end
+  end
+
+  it 'binds selected SKU updates to current revisions and preserves blank stock' do
+    item = Plugent::CatalogueItem.create!(account: shop, kind: 'product', status: 'visible', sku: 'R2', name: 'Reed', price_mode: 'fixed', price_bdt: 90, stock: 8)
+    upload_update = lambda do
+      preview("SKU,Price,Stock\nr2,\"৳১,২০০\", \n", mapping: { sku: 'SKU', price_bdt: 'Price', stock: 'Stock' }, update_existing: 'true').fetch('data')
+    end
+    stale = upload_update.call
+    expect(stale['valid_count']).to eq(1)
+    item.update!(stock: 7, revision: item.revision + 1)
+    confirm(stale['preview_id'], update_rows: [2])
+    expect(response).to have_http_status(:conflict)
+    current = upload_update.call
+    expect(confirm(current['preview_id'], update_rows: [2]).dig('data', 'updated_count')).to eq(1)
+    expect(item.reload).to have_attributes(name: 'Reed', price_bdt: 1200, stock: 7, status: 'visible')
+    expect(upload_update.call['valid_count']).to eq(0)
+  end
+
+  it 'keeps identical spreadsheets isolated and renames a public label without changing its value' do
+    csv = "Name,SKU,Price,Curing,Source\nClay,C-21,125,PorcelainStone,HiddenOrigin\n"
+    field = nil
+    [[shop, owner], [other_shop, other_owner]].each do |account, actor|
+      endpoint = "/api/v1/accounts/#{account.id}/plugent/shop_fields"
+      headers = actor.create_new_auth_token
+      columns = [{ label: 'Curing', public: account == shop }, { label: 'Source' }]
+      as_runtime { post endpoint, params: { columns: columns }, headers: headers, as: :json }
+      expect(response).to have_http_status(:created)
+      created = response.parsed_body.fetch('data')
+      expect(created.last['publication']).to eq('private')
+      field = Plugent::ShopField.find(created.first['id']) if account == shop
+      mapping = { name: 'Name', price_bdt: 'Price', sku: 'SKU' }
+      created.each { |row| mapping[row['storage_key']] = row.dig('definition', 'label') }
+      headers = actor.create_new_auth_token
+      as_runtime { post path('preview', account), params: { file: upload(csv), mapping: mapping.to_json }, headers: headers }
+      confirm(response.parsed_body.dig('data', 'preview_id'), account: account, actor: actor, visible_rows: [2])
+      expect(response).to have_http_status(:ok)
+    end
+    publish_fixture(shop, owner)
+    read = lambda do |account, actor|
+      as_runtime do
+        context = Plugent::AssistantContext.for_owner_preview(account_id: account.id, actor: actor)
+        Plugent::Assistant::Tools::GetProductDetails.new.call(arguments: { 'sku' => 'C-21' }, context: context).dig(:data, :item)
+      end
+    end
+    expect(read.call(other_shop, other_owner)).to be_nil
+    expect(read.call(shop, owner).to_json).not_to include('HiddenOrigin')
+    headers = owner.create_new_auth_token
+    as_runtime do
+      patch "/api/v1/accounts/#{shop.id}/plugent/shop_fields/#{field.id}",
+            params: { revision: field.revision, definition: field.definition.merge('label' => 'Firing') }, headers: headers, as: :json
+    end
+    expect(response).to have_http_status(:ok)
+    publish_fixture(shop, owner)
+    data = read.call(shop, owner)
+    expect(data[:custom_fields]).to eq(field.storage_key => 'PorcelainStone')
+    expect(data[:field_labels]).to eq(field.storage_key => 'Firing')
+    publish_fixture(other_shop, other_owner)
+    expect(read.call(other_shop, other_owner)[:custom_fields]).to be_empty
+  end
+
+  it 'updates exact option combinations without replacing variant identities or omitted siblings' do
+    axis = Plugent::ShopFieldRegistry.define!(shop, label: 'Length', kind: 'axis', meaning: 'Duration', type: 'text', uses: %w[display filter])
+    axis.update!(publication: 'published')
+    mapping = { 'name' => 'Name', 'sku' => 'SKU', 'price_bdt' => 'Price', 'parent_ref' => 'Group',
+                'variant_stock' => 'Units', axis.storage_key => 'Length' }
+    header = CSV.generate_line(mapping.values)
+    csv = header + "Visit,V1,250,p,3,Short\nVisit,V1,250,p,5,Long\n"
+    id = preview(csv, mapping: mapping).dig('data', 'preview_id')
+    confirm(id, visible_rows: [2])
+    variants = Plugent::CatalogueVariant.where(account_id: shop.id).order(:id)
+    ids = variants.pluck(:id)
+    expect(ids.length).to eq(2)
+    publish_fixture(shop, owner)
+    as_runtime do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      reader = Plugent::Assistant::Tools::AgenticDetails.new
+      args = { 'sku' => 'V1', 'variant_options' => [{ 'field' => 'Length', 'value' => 'Long' }] }
+      search = Plugent::Assistant::Tools::AgenticSearch.new
+      filters = args.except('sku').merge('query' => 'Visit', 'category' => 'Unpublished category')
+      expect(search.call(arguments: filters, context: context).dig(:data, :items).pluck(:sku)).to eq(['V1'])
+      wrong = filters.merge('variant_options' => [{ 'field' => 'Length', 'value' => 'Unavailable' }])
+      expect(search.call(arguments: wrong, context: context).dig(:data, :items)).to be_empty
+      expect(reader.call(arguments: args, context: context).dig(:data, :item, :variants).pluck(:id)).to eq([ids.last])
+      expect(reader.call(arguments: args.merge('variant_id' => ids.first), context: context).dig(:data, :item, :variants)).to be_empty
+    end
+    update = preview(header + "Visit,V1,250,p,0,Short\n", mapping: mapping, update_existing: 'true').fetch('data')
+    expect(confirm(update['preview_id'], update_rows: [2]).dig('data', 'updated_count')).to eq(1)
+    expect(variants.reload.pluck(:id, :stock)).to eq(ids.zip([0, 5]))
+  end
+
+  it 'only creates selected rows, rejects a forged update and preserves owner visibility on replay' do
+    staged = preview("Name,SKU,Price\nDesk,A1,10\nLamp,A2,12\n", mapping: { name: 'Name', sku: 'SKU', price_bdt: 'Price' }).fetch('data')
+    id = staged.fetch('preview_id')
+    confirm(id, update_rows: [2])
+    expect(response).to have_http_status(:conflict)
+    confirm(id, create_rows: [3], visible_rows: [2])
+    expect(response).to have_http_status(:conflict)
+    expect(confirm(id, create_rows: [3]).dig('data', 'created_count')).to eq(1)
+    confirm(id, visible_rows: [2, 3])
+    expect(Plugent::CatalogueItem.where(account_id: shop.id).pluck(:sku, :status)).to eq([['A2', 'hidden']])
+  end
+
+  it 'rejects malformed bulk approval, duplicate labels and unauthorized requests without partial writes' do
+    endpoint = "/api/v1/accounts/#{shop.id}/plugent/shop_fields"
+    submit = lambda do |actor, columns|
+      headers = actor.create_new_auth_token
+      as_runtime { post endpoint, params: { columns: columns }, headers: headers, as: :json }
+    end
+    submit.call(owner, [{ label: 'Origin' }, { label: 'origin' }])
+    expect(response).to have_http_status(:unprocessable_entity)
+    submit.call(owner, [{ label: 'Source', public: 'false' }])
+    expect(response).to have_http_status(:unprocessable_entity)
+    submit.call(staff, [{ label: 'Grade' }])
+    expect(response).to have_http_status(:forbidden)
+    expect(Plugent::ShopField.where(account_id: shop.id)).to be_empty
+  end
+
+  it 'requires republishing a reviewed field update and rejects continuation across revisions' do
+    field = Plugent::ShopFieldRegistry.define!(shop, label: 'Technique', type: 'text', meaning: 'Process')
+    field.update!(publication: 'published')
+    mapping = { 'sku' => 'SKU', field.storage_key => 'Technique' }
+    item = Plugent::CatalogueItem.create!(account: shop, name: 'Vase', kind: 'product', sku: 'V8', status: 'visible',
+                                          description: 'Long description ' * 130, price_mode: 'quote',
+                                          custom_fields: { field.storage_key => 'Cast' })
+    publish_fixture(shop, owner)
+    read = lambda do |extra = {}|
+      as_runtime do
+        context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+        Plugent::Assistant::Tools::GetProductDetails.new.call(arguments: { 'item_id' => item.id }.merge(extra), context: context)
+      end
+    end
+    before = read.call.dig(:data, :item)
+    cursor = before.fetch(:next_cursor)
+    staged = preview("SKU,Technique\nV8,Thrown\n", mapping: mapping, update_existing: 'true').fetch('data')
+    expect(confirm(staged['preview_id'], update_rows: [2]).dig('data', 'updated_count')).to eq(1)
+    expect(read.call.dig(:data, :item, :custom_fields)).to eq(field.storage_key => 'Cast')
+    publish_fixture(shop, owner)
+    expect(read.call.dig(:data, :item, :custom_fields)).to eq(field.storage_key => 'Thrown')
+    expect(read.call('cursor' => cursor)).to include(error: 'stale_cursor')
   end
 
   it 'publishes only selected rows and approved dynamic attributes' do

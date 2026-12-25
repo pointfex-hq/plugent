@@ -5,7 +5,8 @@ class Plugent::Assistant::Agent::ToolRegistry
   DEFAULT_MAX_STRING = 200
   DEFAULT_MAX_ITEMS = 20
 
-  Tool = Data.define(:name, :description, :parameters, :read_only, :handler)
+  # A timed tool also receives time_budget: the turn's remaining seconds when the call starts.
+  Tool = Data.define(:name, :description, :parameters, :read_only, :timed, :handler)
   ValidationResult = Data.define(:ok, :arguments, :error, :message) do
     def ok?
       ok == true
@@ -16,7 +17,7 @@ class Plugent::Assistant::Agent::ToolRegistry
     @tools = {}
   end
 
-  def register(name:, description:, parameters:, read_only: true, &handler)
+  def register(name:, description:, parameters:, read_only: true, timed: false, &handler)
     raise ArgumentError, 'write_tools_not_allowed' unless read_only == true
     raise ArgumentError, 'invalid_tool_name' unless name.is_a?(String) && NAME_PATTERN.match?(name)
     raise ArgumentError, 'missing_tool_handler' unless handler
@@ -24,7 +25,7 @@ class Plugent::Assistant::Agent::ToolRegistry
     normalized_schema = Plugent::Assistant::Agent::ToolSchema.normalize(parameters.deep_dup)
     @tools[name] = Tool.new(
       name: name.dup.freeze, description: description.to_s.dup.freeze,
-      parameters: normalized_schema, read_only: true, handler: handler
+      parameters: normalized_schema, read_only: true, timed: timed == true, handler: handler
     )
     self
   end
@@ -57,11 +58,12 @@ class Plugent::Assistant::Agent::ToolRegistry
     validate_object(raw_arguments, tool.parameters, path: nil)
   end
 
-  def execute(name:, arguments:, context:, max_result_bytes:)
+  def execute(name:, arguments:, context:, max_result_bytes:, time_budget: nil)
     raise ArgumentError, 'assistant_context_required' unless context.is_a?(Plugent::AssistantContext)
 
     tool = @tools.fetch(name)
-    raw = tool.handler.call(arguments: arguments, context: context)
+    options = tool.timed ? { time_budget: time_budget } : {}
+    raw = tool.handler.call(arguments: arguments, context: context, **options)
     payload = raw.is_a?(Hash) ? raw : { ok: true, data: raw }
     bounded_result(payload, max_result_bytes)
   rescue StandardError
@@ -184,6 +186,32 @@ class Plugent::Assistant::Agent::ToolRegistry
   end
 
   def bounded_result(payload, max_result_bytes)
+    # Paged reads may shrink to fit. Resume at the first omitted record.
+    data = payload[:data]
+    if data.is_a?(Hash) && data[:offset].is_a?(Integer) && data.key?(:ranked_count) && payload[:sources].is_a?(Array)
+      rows = data[:items] || data[:entries]
+      # Keep the ranked page when optional discovery hints alone would displace candidates.
+      if data[:items].is_a?(Array) && %w[price_asc price_desc].include?(data[:sort]) && JSON.generate(payload).bytesize > max_result_bytes
+        rows.each { |row| row.delete(:attribute_hints) }
+      end
+      while rows.is_a?(Array) && rows.size > 1 && JSON.generate(payload).bytesize > max_result_bytes
+        rows.pop
+        payload[:sources].pop
+        payload.delete(:internal_meta)
+        data[:next_offset] = data[:offset] + rows.size
+        data[:truncated] = true
+        data[:coverage_complete] = false if data[:entries]
+      end
+    end
+    # Optional sibling lists must never crowd out the actual shortage or valid lines.
+    if data.is_a?(Hash) && JSON.generate(payload).bytesize > max_result_bytes
+      [data[:item], *Array(data[:rejected_lines])].compact.each do |entry|
+        next unless entry.is_a?(Hash) && entry[:in_stock_options].present?
+
+        entry.delete(:in_stock_options)
+        entry[:more_options] = true
+      end
+    end
     serialized = JSON.generate(payload)
     return payload if serialized.bytesize <= max_result_bytes
 

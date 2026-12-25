@@ -34,7 +34,34 @@
     </div>
   </div>
 
+  <% bn = @page_locale == 'bn' %>
+  <section class="mb-6 p-4 border rounded" data-testid="preview-operations">
+    <h2 class="text-lg font-medium"><%= bn ? 'আজকের চ্যাট পরীক্ষা' : 'Test Chat today' %></h2>
+    <% if @operations %>
+      <p><%= bn ? 'সম্পন্ন পরীক্ষার মোট হিসাব। সময় বাংলাদেশ।' : 'Completed previews with traces, Bangladesh time.' %></p>
+      <% labels = bn ? %w[বার্তা প্রচেষ্টা প্রোভাইডার-ত্রুটি বাতিল-খসড়া বাজেট-বাধা বিকল্প-উত্তর অসম্পূর্ণ-তথ্য যাচাইকৃত-একক অজানা-খরচ মাইক্রো-টাকা প্রম্পট-বাইট] :
+         ['Turns', 'Attempts', 'Provider errors', 'Draft rejections', 'Budget blocks', 'Fallbacks', 'Reported gaps', 'Verified units', 'Unpriced turns', 'Known cost (micro-BDT)', 'Prompt bytes'] %>
+      <dl class="grid gap-2 sm:grid-cols-3">
+        <% Plugent::Assistant::PreviewOperations::FIELDS.zip(labels).each do |field, label| %>
+          <div><dt><%= label %></dt><dd><%= @operations[field] %></dd></div>
+        <% end %>
+      </dl>
+      <p><%= bn ? 'যাচাইকৃত এককের গড় খরচ (টাকা)' : 'BDT per verified unit' %> <%= @operations[:per_unit] || '—' %></p>
+      <p class="text-sm"><%= bn ? 'একক হলো যাচাইকৃত ক্ষেত্র বা সম্পূর্ণ হিসাব। ক্রেতার চাহিদা পূরণ আলাদাভাবে মূল্যায়ন করুন।' :
+        'A unit is a verified source field or one quote. Buyer needs require separate review. Missing costs hide the average.' %></p>
+    <% else %>
+      <p><%= bn ? 'হিসাব পাওয়া যায়নি।' : 'Counters unavailable.' %></p>
+    <% end %>
+  </section>
+  <section class="mb-6 p-4 border rounded" data-testid="prompt-cache-today" aria-labelledby="prompt-cache-title">
+    <h2 id="prompt-cache-title" class="text-lg font-medium mb-1"><%= @cache_lines[:title] %></h2>
+    <p class="text-sm"><%= @cache_lines[:date] %></p>
+    <p><%= @cache_lines[:figure] %></p>
+    <p class="text-sm"><%= @cache_lines[:pricing] %></p>
+  </section>
+
   <h2 class="text-lg font-medium mb-3">Approved Profiles</h2>
+  <div style="overflow-x: auto; max-width: 100%;" data-testid="table-scroll">
   <table class="w-full mb-6 border">
     <thead>
       <tr>
@@ -70,8 +97,10 @@
       <% end %>
     </tbody>
   </table>
+  </div>
 
   <h2 class="text-lg font-medium mb-3">Recent Control Audits</h2>
+  <div style="overflow-x: auto; max-width: 100%;" data-testid="table-scroll">
   <table class="w-full border">
     <thead>
       <tr>
@@ -98,4 +127,5 @@
       <% end %>
     </tbody>
   </table>
+  </div>
 </section>

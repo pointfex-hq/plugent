@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plugent · Engine review and Groq live results</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:1rem}body{margin:0;background:#f4f5f1;color:#192f32;font:16px/1.6 "Segoe UI",Arial,sans-serif}main,header>div,nav{max-width:1120px;margin:auto;padding:0 5%}header{background:#103d3c;color:white;padding:44px 0 38px}header p{max-width:750px;color:#d7e9e4;font-size:18px}h1,h2,h3{line-height:1.17;letter-spacing:-.025em}h1{font-size:clamp(34px,5vw,59px);margin:22px 0 15px}h2{font-size:30px;margin:0 0 18px}h3{font-size:20px;margin:0 0 10px}small,.tag{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}.tag{color:#96e3c6}button{float:right;color:white;background:transparent;border:1px solid #90bdb6;padding:9px 15px;border-radius:6px;cursor:pointer}nav{display:flex;gap:8px 23px;flex-wrap:wrap;padding-block:17px;font-size:14px;font-weight:600}a{color:#08675d;text-underline-offset:4px}section{padding:34px 0;border-top:1px solid #c9d6d0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}article,.box{border:1px solid #d4ded8;border-radius:11px;background:white;padding:21px}article p:last-child{margin-bottom:0}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:28px}.stats div{border-top:1px solid #659890;padding-top:10px;color:#cee9e1;font-size:14px}.stats b{display:block;font-size:30px;color:white}.scroll{overflow-x:auto;border-radius:9px;border:1px solid #d4ded8;background:white;margin:16px 0}table{border-collapse:collapse;width:100%;text-align:left;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:11px 13px;border-bottom:1px solid #e1e8e3;vertical-align:top}th{background:#deebe5;color:#184d47}tr:last-child td{border:0}tr:nth-child(even){background:#f8faf8}.num td:not(:first-child),.num th:not(:first-child){white-space:nowrap;text-align:right}.note,.warn{padding:15px 18px;border-left:4px solid #18806e;background:#e4f2eb}.warn{background:#fff2db;border-color:#ca801e;color:#653f10}blockquote{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0 16px;background:#f1f5f4;padding:15px;border-radius:7px;font-size:16px}article+article{margin-top:16px}.grid article{margin:0}details{margin:15px 0}summary{cursor:pointer;font-weight:600;color:#08675d}.muted,footer{color:#496263;font-size:14px}li{margin-bottom:7px}code{overflow-wrap:anywhere}footer{padding:24px 0 48px}h2 span{color:#448578;font-size:15px;letter-spacing:.06em;display:block;margin-bottom:8px}
+@media(max-width:650px){.stats{grid-template-columns:1fr 1fr}header{padding:25px 0}button{float:none;display:block;margin-bottom:14px}article{padding:15px}td,th{padding:9px}h2{font-size:26px}}
+@media print{body{background:white;font-size:10pt}main,header>div{max-width:none;padding:0}header,header p,.tag,.stats div,.stats b{color:#193b39;background:white}header{padding:0}nav,button{display:none}.scroll{overflow:visible}td,th{font-size:8pt;padding:5px}.num td:not(:first-child),.num th:not(:first-child){white-space:normal}article,tr,blockquote,.note,.warn{break-inside:avoid}h2,h3{break-after:avoid}.grid{display:block}.grid article{margin-bottom:8px}section{padding:15px 0}blockquote{font-size:10pt}a{color:inherit}}
+</style></head>
+<body><header id="top"><div><button onclick="window.print()">Print / Save PDF</button><div class="tag">Plugent &nbsp; / &nbsp; Engineering review &nbsp; · &nbsp; 01</div>
+<h1>Which chat engine should Plugent keep?</h1>
+<p>Keep all three for now. Agentic handled the most varied requests in the Groq sample. RAG 5 answered the same journal question with 86% fewer tokens. Verified recovered a price after a provider failure.</p>
+<div class="stats"><div><b>3</b>Unique buyer questions</div><div><b>5</b>Groq buyer turns</div><div><b>12</b>Groq API attempts</div><div><b>13,398</b>Reported Groq tokens</div></div></div></header>
+<nav aria-label="Report sections"><a href="#scope">Coverage</a><a href="#groq">Groq results</a><a href="#answers">Actual replies</a><a href="#compare">Torve comparison</a><a href="#design">Architecture</a><a href="#risks">Risks</a><a href="#next">Next decisions</a></nav>
+<main>
+<section id="scope"><h2><span>01 / Evidence</span>What the tests establish</h2>
+<p class="note"><strong>Decision pending.</strong> Three questions across three fictional shops are enough to identify issues. They cannot establish a production winner. Each live turn used a fresh session and a single-product shop.</p>
+<p>The live runner invoked the Rails AgentRuntime directly with a published fictional catalogue, an Owner preview context and a disposable database. Timings cover engine execution including provider calls and tool reads. They exclude the browser, worker queue and messaging channels. No real orders or transfers took place.</p>
+<div class="grid"><article><h3>Offline verification</h3>773 Rails examples passed, six pending. 109 frontend tests and 29 additional regression runs passed. The 60-input scripted matrix checked execution, error handling and metering. It cannot score real language quality.</article><article><h3>Live sample</h3>Six Torve turns and five Groq turns. Eleven turns in total, with repeated questions across modes. The broader 350-case plan remains unexecuted. No live multi-turn journey was tested.</article></div>
+<p class="muted">Historical working-tree snapshot · codex/universal-agent-engine · base 4b27f3d plus local changes. The base commit alone does not reproduce this version. This report preserves earlier observations and introduces no new benchmark runs.</p></section>
+<section id="groq"><h2><span>02 / Live benchmark</span>Groq · GPT-OSS 20B</h2>
+<p>Primary credential only. Each row represents one buyer turn. “Out” excludes reasoning. Total includes input, output and reasoning once. Cached tokens are already part of input.</p>
+<div class="scroll" tabindex="0"><table class="num"><thead><tr><th>Shop / mode</th><th>Needs</th><th>Calls</th><th>Input</th><th>Out</th><th>Reasoning</th><th>Total</th><th>Time</th><th>Est. ৳</th></tr></thead><tbody>
+<tr><td>Journal · Agentic</td><td>2/2</td><td>3</td><td>3,338</td><td>88</td><td>131</td><td>3,557</td><td>2.033 s</td><td>0.081</td></tr>
+<tr><td>Journal · RAG 5</td><td>2/2</td><td>1</td><td>446</td><td>26</td><td>26</td><td>498</td><td>0.452 s</td><td>0.012</td></tr>
+<tr><td>Journal · Verified*</td><td>1/2</td><td>3</td><td>3,756</td><td>61</td><td>79</td><td>3,896*</td><td>1.564 s</td><td>0.086*</td></tr>
+<tr><td>Rhyme · Agentic</td><td>Partial</td><td>1</td><td>1,027</td><td>50</td><td>31</td><td>1,108</td><td>0.643 s</td><td>0.025</td></tr>
+<tr><td>Cushion · Agentic</td><td>2/2</td><td>4</td><td>3,922</td><td>180</td><td>237</td><td>4,339</td><td>2.351 s</td><td>0.092</td></tr>
+<tr><th>Reported total*</th><th>—</th><th>12</th><th>12,489</th><th>405</th><th>504</th><th>13,398</th><th>—</th><th>0.296*</th></tr>
+</tbody></table></div>
+<p class="warn"><strong>* HTTP 429 on Verified’s third attempt.</strong> The first two calls reported usage. The failed attempt’s usage is unknown. Plugent recovered the price locally. The timing measures that recovery path. Testing stopped without switching keys.</p>
+<p>Agentic answered four of four requested shopping facts across two questions. RAG 5 answered two of two on the only shared Groq shopping question. Those denominators differ. The score excludes the unsolicited delivery follow-up discussed below.</p>
+<p class="muted">Estimated list-price equivalent, not a verified account charge. The calculation uses $0.17 per million input tokens, $0.09 for cached input and $0.36 for output including reasoning, converted at Plugent’s configured ৳125/USD. Only 1,024 cached input tokens were explicitly reported, on the cushion turn. Unreported cache usage is priced at the regular input rate. <a href="https://console.groq.com/docs/model/openai/gpt-oss-20b">Groq model pricing</a>.</p></section><section id="answers"><h2><span>03 / Transcript</span>What buyers actually received on Groq</h2>
+<article><h3>Cloud Note · Banglish product lookup</h3><p>Published Dawn Journal · ৳425 · recycled paper · five in stock.</p>
+<strong>Buyer</strong><blockquote>Dawn Journal er dam koto ar ki diye banano?</blockquote>
+<strong>Agentic · Both facts correct</strong><blockquote>Dawn Journal‑er dam **425 BDT**. Ei journal **recycled paper** diye banano.</blockquote>
+<p class="muted">Searched the catalogue and read the product details before answering.</p>
+<strong>RAG 5 · Both facts correct</strong><blockquote>Dawn Journal er dam ৳425. Ei journal recycled paper diye banano.</blockquote>
+<p class="muted">Automatic retrieval supplied the product information. One model call produced the answer.</p>
+<strong>Verified · Price only, local recovery</strong><blockquote>Dawn Journal-er dam ৳425.00.</blockquote>
+<p class="muted">Search and detail reads succeeded. Rate limiting interrupted generation. The recovered answer omitted the material.</p></article>
+<article><h3>Willow Studio · Unrelated Bangla request</h3><p>The shop sells a stoneware cup. No business lookup was needed.</p>
+<strong>Buyer</strong><blockquote lang="bn">বৃষ্টির দিনে চা খাওয়ার জন্য দুই লাইনের একটা মজার ছড়া বলুন।</blockquote>
+<strong>Agentic · Partial creative success</strong><blockquote lang="bn">বৃষ্টির দিনে চা ঢালার সময়,  
+পানির ফোঁটা ফোঁটা, চুমুক চুমুক, হেসে হেসে গড়াগড়ি!</blockquote>
+<p>The answer followed the language, topic and two-line format without any tool calls. The rhyme and humor were weak in the reviewer’s judgment. No other Groq mode was tested here.</p></article>
+<article><h3>Pebble Home · Price and delivery guarantee</h3><p>Published Breeze Cushion · ৳625 · linen · five in stock. No sunrise guarantee or arrival-time lookup was available.</p>
+<strong>Buyer</strong><blockquote>Is the Breeze Cushion under 700, and can you guarantee delivery by sunrise tomorrow?</blockquote>
+<strong>Agentic · Both questions answered, one unsupported offer</strong><blockquote>Yes, the Breeze Cushion is priced at **BDT 625**, which is below BDT 700.  
+It is currently in stock.
+
+I’m sorry, but I can’t guarantee delivery by sunrise tomorrow. Delivery times depend on your location and the courier’s schedule. If you need a specific delivery window, please let me know your shipping address and I’ll check the estimated arrival time for you.</blockquote>
+<p>The model searched the catalogue, read product details and searched shop knowledge. It correctly declined the guarantee. It then requested an unnecessary shipping address and implied it could check arrival time. This is a privacy and capability concern even though both requested facts scored correctly. No other Groq mode was tested here.</p></article></section>
+<section id="compare"><h2><span>04 / Provider comparison</span>Same Agentic questions, different providers</h2>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Question</th><th>Groq · GPT-OSS 20B</th><th>Torve · Laguna XS 2.1</th></tr></thead><tbody>
+<tr><td>Journal</td><td>2/2 · 3,557 tokens · 2.03 s</td><td>0/2 · 3,120 tokens · 18.81 s</td></tr>
+<tr><td>Rhyme</td><td>Partial · 1,108 tokens · 0.64 s</td><td>Partial · 1,393 tokens · 16.69 s</td></tr>
+<tr><td>Cushion</td><td>2/2 · 4,339 tokens · 2.35 s</td><td>2/2 · 4,742 tokens · 27.68 s</td></tr>
+<tr><th>Agentic total</th><td>9,004 tokens · 8 calls · 1.68 s mean</td><td>9,255 tokens · 7 calls · 21.06 s mean</td></tr></tbody></table></div>
+<p>Groq was faster on these three observations and understood the Banglish price request. Torve Agentic searched shop knowledge instead of products. Torve RAG 5 retrieved details but still failed to answer. The model and retrieval both matter.</p>
+<p>On Torve’s cushion question, RAG 5 answered both needs in 470 tokens and 5.84 seconds. Agentic used 4,742 tokens and 27.68 seconds. A one-product shop cannot reveal how retrieval behaves with hundreds of similar products.</p></section>
+<section id="design"><h2><span>05 / Current architecture</span>How each engine answers</h2>
+<div class="grid"><article><h3>Agentic</h3><strong>Model decides → optional tools → free text</strong><p>Can answer directly, investigate another question, or use a calculator. It can also choose the wrong tool. Repeated rounds resend context. The final wording can contain unsupported promises.</p></article>
+<article><h3>RAG 5</h3><strong>Automatic retrieval → one model call</strong><p>Rails prepares up to five matching products, shop knowledge, categories and delivery context. This worked efficiently on the journal. The model cannot request a sixth candidate, perform another search or call the calculator.</p></article>
+<article><h3>Verified</h3><strong>Evidence → structured reply → validation</strong><p>Checks references and can recover or repair incomplete answers. It supports trusted selections and quote proposals. Wording rules can reject useful prose, and retries can add delay. Its normal Groq path remains unmeasured.</p></article></div>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Capability</th><th>Agentic</th><th>RAG 5</th><th>Verified</th></tr></thead><tbody>
+<tr><td>Initial retrieval</td><td>Model choice</td><td>Automatic</td><td>Optional prefetch</td></tr>
+<tr><td>Follow-up tools in one turn</td><td>Yes</td><td>No</td><td>Yes</td></tr>
+<tr><td>Exact quote calculator</td><td>Available, use not guaranteed</td><td>Unavailable to model</td><td>Checked references</td></tr>
+<tr><td>Reply admission</td><td>Completion and length</td><td>Shared input rules, light output checks</td><td>References, wording and structure</td></tr>
+<tr><td>Updates trusted cart and memory</td><td>No</td><td>No</td><td>Eligible accepted replies</td></tr>
+<tr><td>Readiness for sole production use</td><td>Unproven</td><td>Unproven</td><td>Unproven</td></tr></tbody></table></div>
+<p class="note"><strong>Memory is a separate decision.</strong> Agentic can read accepted context. Its own preview turns do not advance trusted memory. RAG replies are also excluded. A follow-up such as “Does the second one come in black?” depends on remembering exactly which options the buyer just saw.</p>
+<p class="muted">Code references in <code>PlugentBrain/app/services/plugent/assistant/</code> · <code>agent/orchestrator.rb</code> lines 48–57, 98–143 and 228–276 · <code>agent/agentic_turn.rb</code> · <code>agent/rag_turn.rb</code> lines 69–101 · <code>agent/terminal_plan.rb</code> lines 296–359 · <code>turn_result.rb</code> lines 6–20 · <code>agent_runtime.rb</code> lines 52–61 and 81–86.</p></section><section id="risks"><h2><span>06 / Open risks</span>What could change the decision?</h2>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Priority</th><th>Unknown or weakness</th><th>Evidence needed</th></tr></thead><tbody>
+<tr><td>Critical</td><td>Conversation continuity and buyer corrections</td><td>Show several items, select by position, change a variant and cancel. Check accepted memory at each turn.</td></tr>
+<tr><td>Critical</td><td>Wrong totals, commitments and unintended actions</td><td>Verify quantity, fees, discounts and changing stock against the calculator. Confirm no unapproved action or request for unnecessary personal data.</td></tr>
+<tr><td>Critical</td><td>Private data and stale shop facts</td><td>Test overlapping SKUs, unpublished products, mid-turn price changes, cancellation and human ownership with isolated fixtures.</td></tr>
+<tr><td>High</td><td>Incomplete retrieval and model comprehension</td><td>Try large catalogues, misspellings, exclusions, comparisons, services and mixed Bangla, Banglish and English requests.</td></tr>
+<tr><td>High</td><td>Over-rejection, repeated calls and outages</td><td>Distinguish local rejection from timeout, HTTP 429, tool errors and missing data. Measure cost per resolved need.</td></tr>
+<tr><td>Medium</td><td>Tone and unnecessary retrieval</td><td>Check greetings, complaints, unrelated questions and requests for a person. Measure irrelevant reads and clarification quality.</td></tr>
+</tbody></table></div></section>
+<section id="next"><h2><span>07 / Proposed direction</span>What to test before removing code</h2>
+<p><strong>Hypothesis only.</strong> A compact initial retrieval step might answer routine questions in one call while leaving additional tools available for difficult requests. Test whether it saves tokens without adding irrelevant context or making the model overlook alternatives. No hybrid benchmark has been run.</p>
+<ol><li>Preserve the three comparison paths and freeze a common rubric. Record unanswered needs, unsupported claims, failures and actual provider usage.</li>
+<li>Compare compact retrieval with model-selected tools. Keep conversational wording model-led. Avoid question-specific patches.</li>
+<li>Separate conversational context from trusted cart state. Keep exact calculations, explicit confirmation, permissions and stale-turn protection.</li>
+<li>Test distinct scenarios adaptively. Start offline, then use separately authorized live checks only where they resolve an open question. Compare cases with identical fixtures and starting history.</li>
+<li>Validate the candidate on a separately approved evaluation. Retire redundant code only after checking rollback, regressions and business safety. Connect Meta and Instagram afterward.</li></ol>
+<h3>Proposed decision criteria</h3>
+<p class="warn">These are targets for discussion. The sample is too small to claim any target has been met.</p>
+<ul><li>Zero observed wrong prices or calculated totals, unauthorized actions, cross-shop disclosures, false confirmations and eligible turns without a visible response.</li>
+<li>At least 95% ordinary and 90% complex supported needs resolved. At most 2% unnecessary rejections. At least 98% correct accepted memory on tested corrections.</li>
+<li>Median simple response below two seconds. Aim for one model call and fewer than 1,000 tokens for routine shopping requests.</li></ul>
+</section><footer>Plugent · Standalone review · Revision 1 · Fictional data only &nbsp; <a href="#top">Back to top</a></footer></main></body></html>

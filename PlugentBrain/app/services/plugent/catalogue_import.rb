@@ -18,12 +18,17 @@ class Plugent::CatalogueImport
 
   def inspect_headers(bytes)
     key, definition = template
-    Plugent::CatalogueCsv.new(@account, definition).mapping_options(bytes).merge(template_key: key, template_version: definition.fetch(:version))
+    Plugent::CatalogueCsv.new(@account, definition).mapping_options(bytes).merge(
+      template_key: key, template_version: definition.fetch(:version),
+      limits: { bytes: Plugent::CatalogueCsv::MAX_BYTES, rows: Plugent::CatalogueCsv::MAX_ROWS,
+                columns: Plugent::CatalogueCsv::MAX_MAPPED_COLUMNS, cell_bytes: Plugent::CatalogueCsv::MAX_FIELD_BYTES,
+                details: Plugent::CatalogueFields::MAX_DETAILS }
+    )
   end
 
-  def preview(bytes, mapping: nil)
+  def preview(bytes, mapping: nil, update_existing: false)
     key, definition = template
-    parsed = Plugent::CatalogueCsv.new(@account, definition).preview(bytes, mapping: mapping)
+    parsed = Plugent::CatalogueCsv.new(@account, definition).preview(bytes, mapping: mapping, update_existing: update_existing)
     trim_expired_payloads
     digest = Digest::SHA256.hexdigest(bytes)
     rows = parsed.fetch(:rows)
@@ -47,12 +52,12 @@ class Plugent::CatalogueImport
     summary(entry)
   end
 
-  def confirm(id, visible_rows: [])
+  def confirm(id, visible_rows: [], update_rows: [], create_rows: nil)
     entry = find_preview!(previews.lock, id)
     return replay(entry) if entry.result
 
     validate_confirmation!(entry)
-    write_items!(entry, visible_rows)
+    write_items!(entry, visible_rows, update_rows, create_rows)
   rescue ActiveRecord::RecordNotUnique
     raise Plugent::RequestError.new(:conflict, 'import_conflict')
   end
@@ -136,16 +141,28 @@ class Plugent::CatalogueImport
     item
   end
 
-  def write_items!(entry, visible_rows)
+  def write_items!(entry, visible_rows, update_rows, create_rows)
     rows = verified_rows(entry)
     numbers = entry.accepted.pluck('row')
-    raise Plugent::RequestError.new(:conflict, 'import_conflict') unless (visible_rows - numbers).empty?
+    updates = rows.zip(numbers).filter_map { |attrs, number| number if attrs['update'] }
+    eligible = numbers - updates
+    create_rows ||= eligible
+    unless (create_rows - eligible).empty? && (visible_rows - create_rows).empty? && (update_rows - updates).empty? &&
+           (create_rows.any? || update_rows.any?)
+      raise Plugent::RequestError.new(:conflict, 'import_conflict')
+    end
+    updater = Plugent::ImportUpdates.new(@account)
 
     selected = visible_rows.to_set
     items = silence_item_write_logs do
-      rows.zip(numbers).map { |attrs, number| write_row!(attrs, visible: selected.include?(number)) }
+      rows.zip(numbers).filter_map do |attrs, number|
+        next write_row!(attrs, visible: selected.include?(number)) if create_rows.include?(number)
+
+        updater.apply!(attrs) if update_rows.include?(number)
+      end
     end
-    result = { 'preview_id' => entry.id, 'created_count' => items.size, 'item_ids' => items.map(&:id) }
+    result = { 'preview_id' => entry.id, 'created_count' => items.size - update_rows.size, 'item_ids' => items.map(&:id) }
+    result['updated_count'] = update_rows.size if updates.any?
     entry.update!(result: result, rows: [], accepted: [], notes: [], replay_until: REPLAY_WINDOW.from_now)
     result
   end

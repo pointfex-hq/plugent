@@ -78,6 +78,21 @@ RSpec.describe Plugent::Assistant::Agent::ToolRegistry do
     expect(failed.to_s).not_to include('secret database password')
   end
 
+  it 'gives the remaining turn time only to tools registered as timed' do
+    budgets = []
+    registry.register(name: 'timed_tool', description: 'Timed', parameters: { type: 'object', properties: {} }, timed: true) do |time_budget:, **|
+      budgets << time_budget
+      { ok: true, data: {} }
+    end
+    registry.register(name: 'plain_tool', description: 'Plain', parameters: { type: 'object', properties: {} }) do |arguments:, context:|
+      { ok: true, data: { keys: arguments.keys, account_id: context.account_id } }
+    end
+
+    expect(registry.execute(name: 'timed_tool', arguments: {}, context: context, max_result_bytes: 512, time_budget: 12.5)).to include(ok: true)
+    expect(registry.execute(name: 'plain_tool', arguments: {}, context: context, max_result_bytes: 512, time_budget: 12.5)).to include(ok: true)
+    expect(budgets).to eq([12.5])
+  end
+
   it 'recursively rejects forbidden tenant keys, opaque objects, untyped arrays, and excessive depth at registration' do
     nested_tenant = {
       type: 'object',

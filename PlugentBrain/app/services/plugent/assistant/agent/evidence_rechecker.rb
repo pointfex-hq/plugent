@@ -61,6 +61,8 @@ class Plugent::Assistant::Agent::EvidenceRechecker
 
       offer = Plugent::Assistant::CartOffer.current(account_id, BigDecimal(dep['subtotal']))
       offer.dig(:source, :id) == dep['id'] && !!offer[:unresolved] == dep['unresolved']
+    when 'knowledge_window'
+      dep['until'].is_a?(Numeric) && Time.current.to_f < dep['until']
     when 'publication_version'
       return false unless dep['version'].is_a?(Integer) && dep['version'] >= 0
 
@@ -115,7 +117,7 @@ class Plugent::Assistant::Agent::EvidenceRechecker
     rows = source::KnowledgeEntry.eligible_for_assistant(account_id).or(variants).where(id: entries.pluck(:id)).index_by(&:id)
     return false if rows.values.any? do |row|
       !Plugent::Assistant::CartOffer.valid?(row) &&
-        Plugent::Assistant::Agent::DirectReplyBoundary.protected_claim?([row.title, row.body].join(' '))
+        self.class.protected_claim?([row.title, row.body].join(' '))
     end
 
     revisions_match?(rows, entries)
@@ -127,4 +129,91 @@ class Plugent::Assistant::Agent::EvidenceRechecker
       record.present? && record.revision == entry[:revision]
     end
   end
+
+  # For replay of older FAQ references only. Never apply this to model wording.
+  FULFILLMENT_ACTION = /
+    \b(?:packages?|deliver(?:s|ed|ing|y)?|ships?|shipped|shipping|dispatch(?:es|ed|ing)?|
+         arrive(?:s|d|ing)?|reach(?:es|ed|ing)?|drop(?:s|ped|ping)?\s+off|send(?:s|ing)?\s+out|
+         sent\s+out|hand(?:s|ed|ing)?\s+over|on\s+(?:its|the)\s+way|
+         get\s+(?:it|this|that)\s+to\s+you|
+         (?:you(?:'ll|\s+will)|it(?:'ll|\s+will|\s+gets?))\s+(?:get|receive|have|reach)\s+(?:it|this|that|them|to\s+you))\b|
+    (?:পৌঁছাবে|পৌঁছে\s+যাবে|হাতে\s+পাবেন|পাঠিয়ে\s+দেব|পাঠিয়ে\s+দেব|পাঠানো\s+হবে)|
+    \b(?:pouchabe|pouchay|pathabo|hate\s+paben)\b
+  /ix
+  FULFILLMENT_CUE = /
+    \b(?:tomorrow|today|tonight|next\s+(?:day|morning|evening|afternoon)|same[-\s]?day|overnight|
+         express|within\s+\d|in\s+\d+\s+(?:hours?|days?|mins?|minutes?)|\d+[-\s]?(?:hour|day)|
+         doorstep|door|home|address|dhaka|nationwide|countrywide|worldwide|your|to\s+you|
+         parcel|package|order|courier|box|free|complimentary|fee|charge|cost)\b|
+    (?:আগামীকাল|কালকে|কাল|আজকে|আজ|ঘণ্টা|ঘন্টা|দিনে|দিন|বাসায়|বাসায়|হাতে|ঠিকানায়|ঠিকানায়)|
+    \b(?:kal|kalke|ajke|ghonta|dine|basay|hate)\b
+  /ix
+
+  STOCK_EXPLICIT = /
+    \b(?:(?:in|out\s+of|low|limited|plenty\s+of|back\s+in|left\s+in|fresh)\s+stock|
+         stock\s+(?:is|are|available|limited|low|left|remaining|ready|running|ache|ase|nei|nai|shesh|kom)|
+         restock\w*|sold\s+out|sells?\s+out|selling\s+fast|inventory|on\s+hand|
+         only\s+(?:a\s+few|\d+|one|two|three|four|five)\s+(?:left|remaining|available)|
+         \d+\s+(?:left|available|remaining|pieces?|pcs|units?))\b|
+    (?<![\p{L}\p{M}])স্টক(?:টা|টি|ের|ে)?(?![\p{L}\p{M}])
+  /ix
+  SIZE_COVERAGE = /
+    \b(?:every|all|any|each|full)(?:\s+(?:single|possible))?\s+(?:sizes?|colours?|colors?|variants?|shades?)\b|
+    \bsizes?\s+(?:xs|s|m|l|xl|xxl)\b|
+    \b(?:xs|s|m|l|xl|xxl)\s*(?:to|through|[-–—]|,|and|or)\s*(?:xs|s|m|l|xl|xxl)\b|
+    \b(?:extra[-\s]?small|small|medium|large|extra[-\s]?large)\s*(?:to|through|[-–—]|,|\s+(?:and|or))\s*
+    (?:extra[-\s]?small|small|medium|large|extra[-\s]?large)\b|
+    (?:সব|যেকোনো|প্রতিটি|সবগুলো)\s*(?:সাইজ|রঙ|কালার)|
+    (?:পাওয়া\s+(?:যায়|যাবে|যাচ্ছে)|পাওয়া\s+(?:যায়|যাবে|যাচ্ছে)|রেডি\s+আছে)|
+    \b(?:sob|jekono|all)\s*(?:size|color|colour)\w*\b|
+    \b(?:pawa\s+(?:jay|jabe|jacche)|ready\s+ache)\b
+  /ix
+  AVAILABILITY_VERB = /\b(?:available|ready|carried|stocked|offered|comes?\s+in|up\s+for\s+grabs|grab\s+it|get\s+it|pick\s+it)\b/i
+  AVAILABILITY_CUE = /
+    \b(?:sizes?|colours?|colors?|variants?|items?|products?|pieces?|xs|xl|xxl|
+         now|today|right\s+now|here|online|stock|order|purchase|delivery|pickup)\b
+  /ix
+
+  PRICING_EXPLICIT = /
+    [৳$€£]|\d+\s*%|\b(?:bdt|taka|tk|usd|eur|gbp|bucks|dollars?|euros?|pounds?|rupees?)\b|
+    \b(?:prices?|priced|pricing|discounts?|discounted|promos?|promotions?|coupons?|vouchers?|
+         clearance|markdowns?|deals?|on\s+sale|half\s+(?:off|price)|buy\s+\d+\s+get\s+\d+|
+         (?:save|take|get)\s+(?:\d+|৳|\$|half|extra)|\d+\s+off|
+         (?:flash|mega|eid|winter|summer|holiday|weekend|today'?s?|special|limited|exclusive)\s+
+         (?:sales?|offers?|deals?|prices?|pricing))\b|
+    (?<![\p{L}\p{M}])(?:(?:টাকা|দাম|মূল্য|চার্জ|ফি|ছাড়|ছাড়|ডিসকাউন্ট|অফার|বিনামূল্যে)(?:টা|টি|গুলো|ের|র|ে)?|
+       ফ্রি\s*(?:ডেলিভারি|শিপিং|গিফট|রিটার্ন))(?![\p{L}\p{M}])|
+    \b(?:daam|dam\s*(?:koto|holo|hobe|\d|kom|beshi))\b
+  /ix
+  FEE_WORD = /\b(?:costs?|costing|worth|charges?|charged|charging|fees?|pay|paid|paying|payment)\b/i
+  FEE_CUE = /
+    (?:\d|৳|\$|€|£|\b(?:nothing|zero|extra|no|free|complimentary|tk|bdt|taka|
+                        ship\w*|deliver\w*|return\w*|exchange\w*|order\w*|item|product|you|us|it)\b)
+  /ix
+  FREE_WORD = /\b(?:free|complimentary|waived|zero\s+(?:cost|fee|charge)|no\s+(?:extra\s+)?(?:cost|fee|charge)|for\s+free)\b/i
+  FREE_CUE = /
+    \b(?:for\s+free|delivery|shipping|ship|return\w*|exchange\w*|gift|sample|pickup|replacement|
+         trial|today|now|over|above|with|order|purchase|item|product|to\s+(?:deliver|ship|send|bring))\b
+  /ix
+
+  def self.protected_claim?(text)
+    normalized = text.to_s.unicode_normalize(:nfkc).tr('০১২৩৪৫৬৭৮৯', '0-9')
+    pricing_or_promo_claim?(normalized) || availability_claim?(normalized) ||
+      (FULFILLMENT_ACTION.match?(normalized) && FULFILLMENT_CUE.match?(normalized)) ||
+      /\b(?:order|payment)\s+(?:is\s+)?(?:confirmed|received|paid|dispatched|cancelled|shipped|delivered)\b/i.match?(normalized)
+  end
+
+  def self.availability_claim?(text)
+    STOCK_EXPLICIT.match?(text) ||
+      SIZE_COVERAGE.match?(text) ||
+      (AVAILABILITY_VERB.match?(text) && AVAILABILITY_CUE.match?(text))
+  end
+
+  def self.pricing_or_promo_claim?(text)
+    PRICING_EXPLICIT.match?(text) ||
+      (FEE_WORD.match?(text) && FEE_CUE.match?(text)) ||
+      (FREE_WORD.match?(text) && FREE_CUE.match?(text))
+  end
+
+  private_class_method :availability_claim?, :pricing_or_promo_claim?
 end

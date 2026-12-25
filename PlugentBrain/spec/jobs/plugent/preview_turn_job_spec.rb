@@ -8,7 +8,7 @@ RSpec.describe Plugent::PreviewTurnJob do
   let(:turn_id) { SecureRandom.uuid }
   let(:session_key) { SecureRandom.uuid }
   let(:store) { instance_double(Plugent::Assistant::PreviewTurns) }
-  let(:policy) { instance_double(Plugent::Assistant::PreviewPolicy, revision: 3, eligible?: true, photo_enabled?: true) }
+  let(:policy) { instance_double(Plugent::Assistant::PreviewPolicy, revision: 3, eligible?: true) }
   let(:state) { instance_double(Plugent::Assistant::ConversationState, waiting_reason: nil, apply: { first: true }) }
   let(:budget) { instance_double(Plugent::Assistant::ReplyBudget, rate: nil) }
   let(:context) do
@@ -29,10 +29,12 @@ RSpec.describe Plugent::PreviewTurnJob do
     allow(store).to receive(:complete_with_memory)
   end
 
-  it 'routes text turns through AgentRuntime with sanitized execution trace and does not call GroundedReply' do
+  it 'routes text turns through AgentRuntime with sanitized execution trace' do
+    checker = instance_double(Plugent::Assistant::Agent::EvidenceRechecker)
+    allow(Plugent::Assistant::Agent::EvidenceRechecker).to receive(:new).and_return(checker)
+    expect(checker).to receive(:admit).with(context: context, sources: [include(id: 1)], dependencies: []).and_yield.and_return(true)
     row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Show cotton panjabi', policy_revision: 3 }
-    allow(store).to receive_messages(claim: row, take_photo: nil)
-    expect(Plugent::Assistant::GroundedReply).not_to receive(:new)
+    allow(store).to receive_messages(claim: row)
     proposal = { expected_version: 0, user_message: 'Show cotton panjabi', assistant_message: 'We have Black Cotton Panjabi for ৳1850.',
                  state: { 'language' => 'en', 'policy_revision' => 3 } }
     allow(runtime).to receive(:call).with(
@@ -74,7 +76,7 @@ RSpec.describe Plugent::PreviewTurnJob do
 
   it 'does not apply a handoff when the final policy check suppresses it' do
     row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Staff please', policy_revision: 3 }
-    allow(store).to receive_messages(claim: row, take_photo: nil)
+    allow(store).to receive_messages(claim: row)
     allow(runtime).to receive(:call).and_return(
       outcome: 'would_handoff', reason_code: 'human', language: 'en', memory_proposal: { expected_version: 0, state: {} }
     )
@@ -89,7 +91,7 @@ RSpec.describe Plugent::PreviewTurnJob do
 
   it 'suppresses turns when the assistant setting is disabled' do
     row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Hello', policy_revision: 3 }
-    allow(store).to receive_messages(claim: row, take_photo: nil)
+    allow(store).to receive_messages(claim: row)
     allow(policy).to receive(:eligible?).with(3).and_return(false)
 
     described_class.new.perform(account_id, actor.id, turn_id, turn_id)
@@ -98,31 +100,17 @@ RSpec.describe Plugent::PreviewTurnJob do
     expect(store).to have_received(:complete).with(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED)
   end
 
-  it 'keeps photo matching independent via PhotoMatches for photo turns' do
+  it 'suppresses a queued photo without dispatch' do
     row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: '', photo: true, policy_revision: 3 }
-    allow(store).to receive_messages(claim: row, take_photo: { text: 'Find this', bytes: 'binary-img' })
-    grounded = instance_double(Plugent::Assistant::GroundedReply)
-    photo_matches = instance_double(Plugent::Assistant::PhotoMatches)
-    allow(Plugent::Assistant::GroundedReply).to receive(:new).and_return(grounded)
-    allow(Plugent::Assistant::PhotoMatches).to receive(:new).and_return(photo_matches)
-    allow(photo_matches).to receive(:call).and_return(
-      outcome: 'answer', reason_code: 'photo_candidates', reply_text: 'Found possible matches.', sources: [], cards: [{ id: 1 }]
-    )
-    allow(grounded).to receive(:call) do |**_, &block|
-      photo_res = block.call('en')
-      photo_res.merge(language: 'en', handoff: nil)
-    end
-
+    allow(store).to receive_messages(claim: row)
+    expect(Plugent::Assistant::AgentRuntime).not_to receive(:new)
     described_class.new.perform(account_id, actor.id, turn_id, turn_id)
-
-    expect(store).to have_received(:complete).with(
-      turn_id, row, hash_including(outcome: 'answer', reason_code: 'photo_candidates', cards: [{ id: 1 }], trace: nil)
-    )
+    expect(store).to have_received(:complete).with(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED)
   end
 
   it 'fails safely without exposing secrets or stack traces on unexpected errors' do
     row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Price?', policy_revision: 3 }
-    allow(store).to receive_messages(claim: row, take_photo: nil)
+    allow(store).to receive_messages(claim: row)
     allow(runtime).to receive(:call).and_raise(RuntimeError, 'secret_groq_key_leak')
 
     described_class.new.perform(account_id, actor.id, turn_id, turn_id)
@@ -132,7 +120,7 @@ RSpec.describe Plugent::PreviewTurnJob do
 
   it 'discards proposed history when policy suppresses the turn before completion' do
     row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Price?', policy_revision: 3 }
-    allow(store).to receive_messages(claim: row, take_photo: nil)
+    allow(store).to receive_messages(claim: row)
     proposal = { expected_version: 0, user_message: 'Price?', assistant_message: '৳1900', state: { 'language' => 'en' } }
     allow(runtime).to receive(:call).and_return(
       outcome: 'answer', reason_code: 'agent_answer', language: 'en', reply_text: '৳1900',
@@ -147,6 +135,7 @@ RSpec.describe Plugent::PreviewTurnJob do
   end
 
   describe 'real Redis atomic turn completion and accepted memory guards' do
+    self.use_transactional_tests = false
     before { allow(Plugent::Assistant::PreviewTurns).to receive(:new).and_call_original }
 
     it 'blocks cancelled, duplicate, and stale concurrent completions from altering accepted history', :aggregate_failures do
@@ -261,7 +250,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       allow(provider).to receive(:complete) do |_req, &reserve|
         reserve.call(BigDecimal(100))
         Plugent::Assistant::ProviderContract::Response.new(
-          content: 'CLARIFY: item', tool_calls: [], finish_reason: 'stop',
+          content: '{"mode":"clarify","question":"item","text":"কোন পণ্য সম্পর্কে জানতে চান?"}', tool_calls: [], finish_reason: 'stop',
           usage: { input_tokens: 10, output_tokens: 5, thinking_tokens: 0 },
           provider: 'groq', model: 'scripted', model_version: 'scripted', telemetry: { http_status: 200 }
         )
@@ -277,7 +266,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       allow(User).to receive(:find).with(owner.id).and_return(owner)
       allow(Plugent::AssistantContext).to receive(:for_owner_preview).with(account_id: shop.id, actor: owner).and_return(real_context)
       allow(Plugent::Assistant::ShopPersona).to receive(:load).with(real_context)
-                                                              .and_return(Plugent::Assistant::ShopPersona.new(shop_name: shop.name))
+                                                              .and_return(Plugent::Assistant::ShopPersona.new(shop_name: shop.name, publication_version: 0))
     end
 
     def stub_clarify_item_runtime(shop, owner, job_store)
@@ -306,14 +295,14 @@ RSpec.describe Plugent::PreviewTurnJob do
         policy_rev = step == :expired ? 1 : step
         real_memory.clear(account_id: shop.id, session_key: "preview:#{sid}") if step == :expired
         allow(Plugent::Assistant::PreviewPolicy).to receive(:load).with(account_id: shop.id, actor: owner).and_return(
-          instance_double(Plugent::Assistant::PreviewPolicy, revision: policy_rev, eligible?: true, photo_enabled?: false).tap do |pol|
+          instance_double(Plugent::Assistant::PreviewPolicy, revision: policy_rev, eligible?: true).tap do |pol|
             allow(pol).to receive(:present) { |payload, **| payload }
           end
         )
         tid = SecureRandom.uuid
         job_store.create(request_id: tid, preview_session_id: token, text: 'ওটার কাপড় কী?', policy_revision: policy_rev)
         described_class.new.perform(shop.id, owner.id, tid, job_store.send(:read, tid).fetch(:server_turn_id))
-        expect(job_store.show(tid)).to include(status: 'completed', outcome: 'clarify', reason_code: 'clarify_item', sources: [])
+        expect(job_store.show(tid)).to include(status: 'completed', outcome: 'answer', reason_code: 'agentic_model_text', sources: [])
         expect(job_store.show(tid)[:reply_text]).to include('কোন পণ্য')
         redis.del(Plugent::Assistant::PreviewKeys.new(account_id: shop.id, actor_id: owner.id).turn(tid))
       end
@@ -336,7 +325,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       sid = Rails.application.message_verifier('plugent_test_chat').verify(created[:preview_session_id]).last
       expected_key = Plugent::Assistant::PreviewSessionCoordinator.lock_key(account_id: shop.id, actor_id: owner.id, session_key: sid)
       stub_clarify_item_runtime(shop, owner, job_store)
-      policy = instance_double(Plugent::Assistant::PreviewPolicy, revision: 0, eligible?: true, photo_enabled?: false)
+      policy = instance_double(Plugent::Assistant::PreviewPolicy, revision: 0, eligible?: true)
       allow(policy).to receive(:present) { |payload, **| payload }
       allow(Plugent::Assistant::PreviewPolicy).to receive(:load).with(account_id: shop.id, actor: owner).and_return(policy)
       seen_args = nil
@@ -360,7 +349,7 @@ RSpec.describe Plugent::PreviewTurnJob do
       owner = FactoryBot.create(:user, account: shop, role: :administrator)
       job_store = Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id, redis: redis)
       stub_clarify_item_runtime(shop, owner, job_store)
-      policy = instance_double(Plugent::Assistant::PreviewPolicy, revision: 0, eligible?: true, photo_enabled?: false)
+      policy = instance_double(Plugent::Assistant::PreviewPolicy, revision: 0, eligible?: true)
       allow(policy).to receive(:present) { |payload, **| payload }
       allow(Plugent::Assistant::PreviewPolicy).to receive(:load).with(account_id: shop.id, actor: owner).and_return(policy)
 

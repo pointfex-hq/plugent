@@ -28,17 +28,18 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def process_claimed_turn(store, account_id, actor, policy, row)
     turn_id = row.fetch(:turn_id)
     conversation = "preview:#{row.fetch(:session_key)}"
-    photo = store.take_photo(row)
+    return store.complete(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED) if row[:photo]
     expected_revision = row[:policy_revision] || policy.revision
-    return store.complete(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED) unless policy_allows?(policy, expected_revision, row)
+    return store.complete(turn_id, row, Plugent::Assistant::PreviewPolicy::SUPPRESSED) unless policy.eligible?(expected_revision)
 
-    payload, proposal = execute_turn(
+    payload, proposal = run_agent_turn(
       account_id: account_id, actor: actor, row: row.merge(policy_revision: expected_revision),
-      photo: photo, conversation: conversation
+      conversation: conversation
     )
     final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)
     return unless accept_turn(store, row, final_payload, proposal, account_id, actor)
-    return if row[:minimized] || final_payload[:outcome] == 'suppressed'
+    Plugent::Assistant::PreviewOperations.record(final_payload)
+    return if row[:minimized] || final_payload[:outcome] == 'suppressed' || Plugent::Assistant::TurnResult.preview_only?(final_payload)
 
     Plugent::KnowledgeGapCapture.record(
       account_id: account_id, actor: actor, message: row[:text],
@@ -49,7 +50,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def accept_turn(store, row, payload, proposal, account_id, actor)
     id = row.fetch(:turn_id)
     deps = Array(payload[:evidence_dependencies])
-    return complete_turn(store, id, row, payload, proposal) unless payload[:outcome] == 'answer' && deps.any?
+    return complete_turn(store, id, row, payload, proposal) unless Plugent::Assistant::TurnResult.evidence_required?(payload)
 
     context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
     committed = false
@@ -65,7 +66,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def complete_turn(store, turn_id, row, payload, proposal)
     return false if row[:claim_token] && !store.current_claim?(turn_id, row[:claim_token])
 
-    if proposal && payload[:outcome] != 'suppressed'
+    if proposal && (payload[:outcome] == 'would_handoff' || Plugent::Assistant::TurnResult.rememberable?(payload))
       store.complete_with_memory(
         turn_id, row, payload,
         memory: Plugent::Assistant::ConversationMemory.new,
@@ -74,23 +75,6 @@ class Plugent::PreviewTurnJob < ApplicationJob
     else
       store.complete(turn_id, row, payload)
     end
-  end
-
-  def policy_allows?(policy, expected_revision, row)
-    policy.eligible?(expected_revision) && (!row[:photo] || policy.photo_enabled?)
-  end
-
-  def execute_turn(account_id:, actor:, row:, photo:, conversation:)
-    if row[:photo]
-      snapshot = Plugent::Assistant::ConversationMemory.new.read_snapshot(
-        account_id: account_id, session_key: conversation, policy_revision: row[:policy_revision]
-      )
-      result = run_photo_turn(account_id: account_id, actor: actor, photo: photo, conversation: conversation)
-      proposal = Plugent::Assistant::ConversationMemory.handoff_proposal(snapshot, row[:policy_revision]) if result[:outcome] == 'would_handoff'
-      return [result, proposal]
-    end
-
-    run_agent_turn(account_id: account_id, actor: actor, row: row, conversation: conversation)
   end
 
   def run_agent_turn(account_id:, actor:, row:, conversation:)
@@ -133,6 +117,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
     return options unless row[:claim_token]
 
     store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor_id)
+    options[:previous_preview] = store.previous_preview(row)
     lock_key = Plugent::Assistant::PreviewSessionCoordinator.lock_key(
       account_id: account_id, actor_id: actor_id, session_key: row.fetch(:session_key)
     )
@@ -152,6 +137,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
       sources: Array(result[:sources]),
       evidence_dependencies: (deps if deps.any?),
       missing_topics: (topics if topics.any?),
+      quote_preview: (result[:quote_preview] if Plugent::Assistant::TurnResult.evidence_required?(result)),
       handoff: result[:handoff],
       cards: [],
       trace: Plugent::Assistant::PreviewDiagnostics.trace(result[:trace])
@@ -172,35 +158,17 @@ class Plugent::PreviewTurnJob < ApplicationJob
   end
 
   def rate_limited_payload(reason_code, text)
-    language = Plugent::Assistant::Interpreter.language_for(text) || 'en'
+    language = text.to_s.match?(/\p{Bengali}/) ? 'bn' : 'en'
     {
       outcome: 'safe_fallback',
       reason_code: reason_code,
       language: language,
-      reply_text: Plugent::Assistant::GroundedReply::RATE_LIMIT_REPLY.fetch(language),
+      reply_text: Plugent::Assistant::PreviewText::RATE_LIMIT_REPLY.fetch(language),
       sources: [],
       handoff: nil,
       cards: [],
       trace: nil
     }
-  end
-
-  def run_photo_turn(account_id:, actor:, photo:, conversation:)
-    caption = photo&.fetch(:text).to_s
-    message = caption.presence || 'Photo match'
-    state = Plugent::Assistant::PreviewConversationState.new
-    result = Plugent::Assistant::GroundedReply.new(account_id: account_id, actor: actor, state: state).call(
-      message: message, customer_key: "preview-owner:#{actor.id}", conversation_key: conversation,
-      model_replies: false, tailored_replies: false, open_questions: false
-    ) do |language|
-      image = photo&.fetch(:bytes)
-      if image
-        Plugent::Assistant::PhotoMatches.new(account_id: account_id, actor: actor).call(image, language: language, text: caption)
-      else
-        { outcome: 'clarify', reason_code: 'photo_expired', reply_text: Plugent::Assistant::PhotoMatches::REPLIES.fetch(language).last, sources: [] }
-      end
-    end
-    result.slice(:outcome, :reason_code, :language, :reply_text, :sources, :handoff, :cards).merge(trace: nil)
   end
 
   def eligible_result(payload, account_id, actor, conversation, revision)

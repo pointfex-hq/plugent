@@ -54,6 +54,18 @@ function exampleReply(item) {
   });
 }
 
+// Meaning search status from the owner summary: off, waiting for indexing, or up to date.
+function meaningSearchStatus(status) {
+  if (!status.enabled) return t('PLUGENT_ANSWER_PREVIEW.meaningSearchOff');
+  const count = Number.isSafeInteger(status.waiting_count)
+    ? status.waiting_count
+    : 0;
+  if (count > 0) {
+    return t('PLUGENT_ANSWER_PREVIEW.meaningSearchWaiting', { count });
+  }
+  return t('PLUGENT_ANSWER_PREVIEW.meaningSearchReady');
+}
+
 function deliveryAreaLabel(area) {
   return t(deliveryAreaLabels[area] || deliveryAreaLabels.general);
 }
@@ -161,7 +173,7 @@ onBeforeUnmount(() => {
 <template>
   <main
     v-if="isAdmin"
-    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 mb-20 md:mb-0 md:px-10 md:py-9"
   >
     <div class="mx-auto w-full max-w-6xl space-y-6">
       <header class="flex flex-wrap items-end justify-between gap-4">
@@ -585,6 +597,13 @@ onBeforeUnmount(() => {
             class="mt-2 text-sm text-n-slate-11"
           >
             {{ t('PLUGENT_ANSWER_PREVIEW.noGaps') }}
+          </p>
+          <p
+            v-if="owner.meaning_search"
+            class="mt-2 text-sm text-n-slate-11"
+            data-testid="meaning-search-status"
+          >
+            {{ meaningSearchStatus(owner.meaning_search) }}
           </p>
         </section>
       </template>

@@ -7,7 +7,6 @@ require 'uri'
 class Plugent::Assistant::ProviderAdapter
   include Plugent::Assistant::OfflineToolReplay
 
-  include Plugent::Assistant::ProviderPrompts
 
   DEADLINE_SECONDS = 5
   DEFAULT_BASE_URL = nil
@@ -57,16 +56,6 @@ class Plugent::Assistant::ProviderAdapter
     @profile_rates || self.class::RATES[model]
   end
 
-  def call(facts:, language:, mode: :wording, deadline: nil)
-    raise Error, 'provider_unconfigured' unless configured?
-
-    started = monotonic
-    trace = { provider: provider_name, model: model, thinking_level: self.class::THINKING_LEVEL }
-    generate(facts, language, mode, deadline || (started + DEADLINE_SECONDS), trace)
-  ensure
-    log_trace("plugent_#{provider_name}_call", started, trace) if trace
-  end
-
   def complete(request, &)
     raise Error, 'provider_unconfigured' unless configured?
     raise Error, 'provider_capability_unsupported' if request.tools.any? && !supports_tools?
@@ -89,6 +78,7 @@ class Plugent::Assistant::ProviderAdapter
 
   def assign_profile_options(options)
     @profile_rates = options[:profile_rates]
+    @profile_cached_input_rate = options[:profile_cached_input_rate]
     @profile_key = options[:profile_key]
     @profile_fingerprint = options[:profile_fingerprint]
     @credential_alias = options[:credential_alias].presence || "PLUGENT_#{provider_name.upcase}_API_KEY"
@@ -114,14 +104,6 @@ class Plugent::Assistant::ProviderAdapter
 
   def base_path
     @endpoint_uri.path.to_s.delete_suffix('/')
-  end
-
-  def generate(facts, language, mode, deadline, trace)
-    with_deadline(deadline, trace) do |remaining|
-      request = build_request(facts, language, mode)
-      Plugent::Assistant::ProviderErrorClassifier.record_request_size(request, trace)
-      validate_output(parse(exchange(request, remaining, trace), trace, mode), trace)
-    end
   end
 
   def execute_completion(request, deadline, trace, &)
@@ -157,13 +139,6 @@ class Plugent::Assistant::ProviderAdapter
     fail_call('invalid_output', e, trace)
   rescue Error => e
     fail_call(e.message, e, trace)
-  end
-
-  def validate_output(result, trace)
-    output = result[:output]
-    result[:output] = nil unless output.is_a?(String) && JSON.parse(output).is_a?(Hash)
-    trace[:error_class] = 'InvalidOutput' unless result[:output]
-    result.merge(telemetry: trace)
   end
 
   def exchange(request, remaining, trace)
@@ -216,7 +191,7 @@ class Plugent::Assistant::ProviderAdapter
 
   def attempt_meta(http_request)
     { provider: provider_name, model: model, rates: Plugent::Assistant::ProviderPricing.resolve_rates(self),
-      profile_key: profile_key, profile_fingerprint: profile_fingerprint,
+      profile_key: profile_key, profile_fingerprint: profile_fingerprint, cached_input_rate: @profile_cached_input_rate,
       credential_alias: credential_alias, wire_bytes: http_request.body.bytesize }
   end
 end

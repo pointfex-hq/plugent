@@ -12,6 +12,13 @@ class Plugent::PublishedShopData
     Plugent::Facts.published { render_page(**options) }
   end
 
+  def published_item(id)
+    Plugent::Facts.published do
+      row = Plugent::Facts.source::CatalogueItem.visible_to_assistant(@account_id).find_by(id: id)
+      public_item(row) if row
+    end
+  end
+
   def render_page(item_cursor: 0, knowledge_cursor: 0, offset: 0)
     items, next_item = page(Plugent::Facts.source::CatalogueItem.visible_to_assistant(@account_id).offset(offset), item_cursor)
     entries, next_knowledge = page(knowledge_scope.offset(offset), knowledge_cursor)
@@ -138,7 +145,8 @@ class Plugent::PublishedShopData
       unavailable_knowledge_count: Plugent::KnowledgeEntry.where(account_id: @account_id, active: true, private_entry: false).count -
         public_knowledge.count,
       gaps: Plugent::KnowledgeGap.open.where(account_id: @account_id).order(:id).limit(PAGE_SIZE).pluck(:topic),
-      delivery_fee_gaps: delivery_fee_gaps
+      delivery_fee_gaps: delivery_fee_gaps,
+      meaning_search: Plugent::SearchIndex.status(@account_id)
     }
   end
 end

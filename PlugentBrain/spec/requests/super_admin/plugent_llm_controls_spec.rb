@@ -78,4 +78,57 @@ RSpec.describe 'SuperAdmin::PlugentLlmControls', type: :request do
       expect(store.recent_audits.map(&:action)).to include('verify', 'activate', 'pause', 'resume')
     end
   end
+
+  describe 'prompt cache today' do
+    let(:today) { Time.current.in_time_zone('Asia/Dhaka').to_date.iso8601 }
+
+    def platform_tx(&)
+      ActiveRecord::Base.transaction do
+        ActiveRecord::Base.connection.execute("SELECT set_config('plugent.runtime_role', 'assistant', true)")
+        ActiveRecord::Base.connection.execute("SELECT set_config('plugent.account_id', '#{shop.id}', true)")
+        ActiveRecord::Base.connection.execute("SELECT set_config('plugent.actor_id', '', true)")
+        yield
+      end
+    end
+
+    # Other examples settle spend into today's platform window, so start each example from an empty one.
+    before { platform_tx { Plugent::LlmPlatformBudget.delete_all } }
+    after { platform_tx { Plugent::LlmPlatformBudget.delete_all } }
+
+    it 'shows the daily cache-hit figure in English and Bangla without reading shop ledgers', :aggregate_failures do
+      sign_in(super_admin, scope: :super_admin)
+      get '/super_admin/plugent_llm_controls'
+      expect(response.body).to include('No provider has reported cached prompt tokens today.')
+
+      platform_tx do
+        Plugent::LlmPlatformBudget.create!(period_kind: 'daily', period_key: today,
+                                           cache_reported_input_tokens: 12_000, cached_input_tokens: 8_448)
+      end
+      get '/super_admin/plugent_llm_controls'
+      section = Nokogiri::HTML(response.body).at_css('[data-testid="prompt-cache-today"]').text.squish
+      expect(response.body).to include('preview-operations', 'Provider errors', 'BDT per verified unit')
+      expect(section).to include('Prompt cache today', "Date: #{today} (Bangladesh time)",
+                                 '70% of reported prompt tokens were reused from the provider cache (8,448 of 12,000).',
+                                 'Spend is reserved at the full input rate.')
+
+      get '/super_admin/plugent_llm_controls', params: { locale: 'bn' }
+      expect(response.body).to include('<html lang="bn">')
+      section = Nokogiri::HTML(response.body).at_css('[data-testid="prompt-cache-today"]').text.squish
+      expect(response.body).to include('আজকের চ্যাট পরীক্ষা')
+      expect(section).to include('আজকের প্রম্পট ক্যাশ', "তারিখ: #{today} (বাংলাদেশ সময়)", 'জানানো প্রম্পট টোকেনের 70%',
+                                 '12,000টির মধ্যে 8,448টি')
+
+      tables = Nokogiri::HTML(response.body).css('table')
+      expect(tables.map { |table| table.parent['data-testid'] }).to eq(%w[table-scroll table-scroll])
+
+      get '/super_admin/plugent_llm_controls', params: { locale: 'xx' }
+      expect(response.body).to include('<html lang="en">', '70% of reported prompt tokens')
+    end
+
+    it 'keeps the figure away from shop admins and signed-out visitors' do
+      get '/super_admin/plugent_llm_controls', params: { locale: 'bn' }, headers: shop_admin.create_new_auth_token
+      expect(response).to redirect_to(new_super_admin_session_path)
+      expect(response.body).not_to include('prompt-cache-today', 'preview-operations')
+    end
+  end
 end

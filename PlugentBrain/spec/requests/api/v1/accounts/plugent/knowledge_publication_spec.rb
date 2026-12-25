@@ -62,14 +62,20 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
     response.parsed_body
   end
 
-  def knowledge(query, account: shop, actor: owner, item_id: nil)
+  def knowledge(query, account: shop, actor: owner, item_id: nil, error: nil)
     publish_fixture(account, actor)
     as_runtime do
       context = Plugent::AssistantContext.for_owner_preview(account_id: account.id, actor: actor)
       result = Plugent::Assistant::Tools::SearchShopKnowledge.new.call(
         arguments: { 'query' => query, 'item_id' => item_id }.compact, context: context
       )
-      result.dig(:data, :entries)
+      if error
+        expect(result).to include(ok: false, error: error, sources: [])
+        []
+      else
+        expect(result).to include(ok: true)
+        result.dig(:data, :entries)
+      end
     end
   end
 
@@ -251,10 +257,13 @@ RSpec.describe 'Plugent owner knowledge publication', type: :request do
         'publication_status' => 'published', 'assistant_eligible' => eligible, 'revision' => revision, 'active' => true
       )
       expect(entries.fetch(unlinked.fetch('id'))).to include('assistant_eligible' => true)
-      expected_ids = eligible ? [id, unlinked.fetch('id')] : [unlinked.fetch('id')]
-      expect(knowledge('receipt', item_id: item.id).pluck(:id)).to match_array(expected_ids)
+      if eligible
+        expect(knowledge('receipt', item_id: item.id).pluck(:id)).to contain_exactly(id, unlinked.fetch('id'))
+      else
+        knowledge('receipt', item_id: item.id, error: 'invalid_scope')
+      end
       expect(knowledge('receipt').pluck(:id)).to eq([unlinked.fetch('id')])
-      expect(knowledge('receipt', account: other_shop, actor: other_owner, item_id: item.id)).to be_empty
+      knowledge('receipt', account: other_shop, actor: other_owner, item_id: item.id, error: 'invalid_scope')
     end
 
     foreign_headers = other_owner.create_new_auth_token

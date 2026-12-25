@@ -31,19 +31,22 @@ class Plugent::ImportFieldMapping
       key = suggest(header)
       [header, key] if key && compatible_sample?(key, value.to_s.strip)
     end.to_h
+    candidates = headers.reject { |header| suggestions.key?(header) || suggest(header) }.map do |header|
+      { label: header, public: false }
+    end
     labels = definitions.transform_values { |field| field.definition.slice('label', 'unit', 'kind').merge('publication' => field.publication) }
-    { headers: headers, samples: samples, suggestions: suggestions, fields: destinations, definitions: labels,
+    { headers: headers, new_columns: candidates, samples: samples, suggestions: suggestions, fields: destinations, definitions: labels,
       required_fields: Plugent::CatalogueCsv::REQUIRED_DESTINATIONS }
   end
 
-  def resolve(headers, mapping)
+  def resolve(headers, mapping, updates: false)
     invalid! unless mapping.values.sort == headers.sort
     mapping.each do |key, header|
       next if allowed?(key, headers.index(header))
 
       invalid!
     end
-    invalid! unless mapping.key?('name') && mapping.keys.intersect?(%w[price_mode price_bdt])
+    invalid! unless (updates && mapping.key?('sku')) || (mapping.key?('name') && mapping.keys.intersect?(%w[price_mode price_bdt]))
     mapping.slice(*destinations).transform_values { |header| headers.index(header) }
   rescue ArgumentError
     invalid!
@@ -81,8 +84,16 @@ class Plugent::ImportFieldMapping
   end
 
   def check_bounds!(item, options)
-    raise ArgumentError if options.size > 6 || item.custom_fields.size > 20
+    raise ArgumentError if options.size > 6 || item.custom_fields.size > Plugent::CatalogueFields::MAX_DETAILS
     raise ArgumentError if options.values.any? { |entry| entry.length > 80 }
+  end
+
+  def self.price(value)
+    text = value.to_s.tr(DIGITS, '0123456789').sub(/\A৳\s*/, '').sub(/\s*BDT\z/i, '')
+    text = text.delete(',') if text.match?(/\A[1-9]\d{0,2}(?:,\d{3})+(?:\.\d{1,2})?\z/)
+    raise ArgumentError if value.present? && text.blank?
+
+    decimal(text)
   end
 
   def self.decimal(value)
@@ -136,7 +147,7 @@ class Plugent::ImportFieldMapping
 
   def valid_number?(key, text)
     if %w[price_bdt variant_price_bdt].include?(key)
-      amount = self.class.decimal(text)
+      amount = self.class.price(text)
       return Plugent::Money.valid?(amount) && BigDecimal(amount).positive?
     end
     range = Plugent::Templates::INTEGER_FIELDS[key]

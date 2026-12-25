@@ -102,15 +102,15 @@ RSpec.describe Plugent::Assistant::PreviewIdentity do
   end
 
   it 'binds edits to the original digest even when different inputs minimize to identical text' do
-    message = 'XL, Banani, 01700000000'
+    message = 'XL, Banani, 01700-000-000'
     first = submit(store, text: message)
-    expect(redis.get(keys.turn(id))).not_to include('01700000000')
-    expect { submit(store, text: message.sub('0000', '9999')) }.to raise_error(Plugent::RequestError)
+    expect(redis.get(keys.turn(id))).not_to include('01700-000-000')
+    expect { submit(store, text: message.sub('000-', '999-')) }.to raise_error(Plugent::RequestError)
     edit = SecureRandom.uuid
     submitted << [store, edit]
     store.create(request_id: edit, text: 'Actually M', preview_session_id: first[:preview_session_id],
                  replacement: { 'turn_id' => id, 'previous_text' => message })
-    expect(redis.get(keys.turn(edit))).not_to include('01700000000')
+    expect(redis.get(keys.turn(edit))).not_to include('01700-000-000')
     expect(store.claim(edit).fetch(:text)).to include('M')
   end
 end

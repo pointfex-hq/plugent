@@ -27,31 +27,42 @@ class Plugent::Assistant::Tools::SearchCatalogue
     required: []
   }.freeze
 
-  def call(arguments:, context:)
-    limit = (arguments['limit'] || DEFAULT_LIMIT).clamp(1, MAX_LIMIT)
+  # time_budget is the turn's remaining seconds. The query is embedded before the read transaction opens.
+  def call(arguments:, context:, time_budget: nil)
     query = arguments['query'].to_s.strip
-    category = arguments['category'].to_s.strip.presence
-    kind = arguments['kind'].presence
+    vector = Plugent::Assistant::Tools::MeaningSearch.query_vector(query, time_budget: time_budget)
 
     context.with_read_access do |account|
-      result = load_candidates(account.id, kind: kind, category: category, query: query, filters: arguments)
-      variants_by_item = load_variants(account.id, result.items)
-      ranked = rank_items(result.items, variants_by_item, query)
-      selected = ranked.first(limit)
-      build_response(selected, variants_by_item, total: ranked.size, scan_capped: result.scan_capped)
+      filters = arguments.dup
+      filters['variant_options'] = resolve_options(account.id, arguments['variant_options']) if arguments.key?('variant_options')
+      search(account.id, query, filters, vector)
     end
   end
 
   private
 
-  def load_candidates(account_id, kind:, category:, query:, filters:)
-    scope = base_scope(account_id, kind: kind, category: category)
-    filters = filters.merge('variant_options' => resolve_options(account_id, filters['variant_options']))
+  def search(account_id, query, arguments, vector)
+    result = load_candidates(account_id, query: query, filters: arguments, vector: vector)
+    ranked, variants_by_item, definitions = ranked_candidates(account_id, result, query)
+    selected = ranked.first((arguments['limit'] || DEFAULT_LIMIT).clamp(1, MAX_LIMIT))
+    response = build_response(selected, variants_by_item, total: ranked.size, scan_capped: result.scan_capped)
+    query.blank? ? response : response.merge(internal_meta: { matches: match_counts(selected, result, variants_by_item, query, definitions) })
+  end
+
+  def ranked_candidates(account_id, result, query)
+    variants = load_variants(account_id, result.items)
+    keys = result.items.flat_map { |row| row.custom_fields.keys } + variants.values.flatten.flat_map { |v| v.options.keys }
+    definitions = Plugent::CatalogueFields.published_definitions(result.items.first, keys.uniq.grep(/\Af_[a-f0-9]{32}\z/))
+    [rank_items(result, variants, query, definitions), variants, definitions]
+  end
+
+  def load_candidates(account_id, query:, filters:, vector:)
+    scope = base_scope(account_id, kind: filters['kind'].presence, category: filters['category'].to_s.strip.presence)
     Plugent::Assistant::Tools::CatalogueSearchQuery.new(
       base_scope: Plugent::Assistant::Tools::CatalogueEligibility.apply(scope, filters),
       max_scan: MAX_SCAN,
       exact_limit: MAX_LIMIT
-    ).fetch(query)
+    ).fetch(query, vector: vector)
   end
 
   def resolve_options(account_id, options)
@@ -61,7 +72,10 @@ class Plugent::Assistant::Tools::SearchCatalogue
     options.map do |option|
       field = Matching.normalize(option.fetch('field'))
       key = Plugent::CatalogueFields::PUBLIC_VARIANT_OPTIONS.find { |entry| Matching.normalize(entry) == field }
-      key ||= definitions.find_by(storage_key: field)&.storage_key if field.start_with?('f_')
+      if field.start_with?('f_')
+        definition = definitions.find_by(storage_key: field)&.definition
+        key = field if definition && definition['kind'] == 'axis' && definition['uses'].include?('filter')
+      end
       [key, Matching.normalize(option.fetch('value'))]
     end
   end
@@ -82,22 +96,53 @@ class Plugent::Assistant::Tools::SearchCatalogue
                              .group_by(&:catalogue_item_id)
   end
 
-  def rank_items(items, variants_by_item, query)
-    return items if query.blank?
+  # Meaning matches merge with the keyword order by rank. An exact SKU match always stays first.
+  def rank_items(result, variants_by_item, query, definitions)
+    return result.items if query.blank?
+
+    lexical = lexical_order(result, variants_by_item, query, definitions)
+    return lexical if result.meaning.empty?
 
     normalized_query = Matching.normalize(query)
+    pinned, rest = lexical.partition { |item| exact_sku_match?(item, normalized_query) }
+    by_id = result.items.index_by(&:id)
+    meaning = result.meaning.keys.filter_map { |id| by_id[id] } - pinned
+    pinned + Plugent::Assistant::Tools::RankFusion.merge(rest, meaning)
+  end
+
+  # Spelling-only candidates score their similarity (below 1), so they follow every keyword match.
+  def lexical_order(result, variants_by_item, query, definitions)
+    normalized_query = Matching.normalize(query)
     query_tokens = Matching.tokens(query)
-    scored = items.filter_map do |item|
-      score = score_item(item, variants_by_item.fetch(item.id, []), normalized_query, query_tokens)
+    scored = result.items.filter_map do |item|
+      score = score_item(item, variants_by_item.fetch(item.id, []), normalized_query, query_tokens, definitions)
+      score = result.similarity.fetch(item.id, 0) if score.zero?
       [score, item] if score.positive?
     end
     scored.sort_by { |score, item| [-score, item.id] }.map(&:last)
   end
 
-  def score_item(item, variants, normalized_query, query_tokens)
+  def match_counts(items, result, variants_by_item, query, definitions)
+    normalized_query = Matching.normalize(query)
+    query_tokens = Matching.tokens(query)
+    kinds = items.map do |item|
+      if exact_sku_match?(item, normalized_query)
+        :exact
+      elsif score_item(item, variants_by_item.fetch(item.id, []), normalized_query, query_tokens, definitions).positive?
+        :keyword
+      elsif result.similarity.key?(item.id)
+        :spelling
+      else
+        :meaning
+      end
+    end
+    Plugent::Assistant::Tools::SearchText.match_counts(kinds)
+  end
+
+  def score_item(item, variants, normalized_query, query_tokens, definitions)
     return 100 if exact_sku_match?(item, normalized_query)
 
-    haystack = item_haystack(item, variants)
+    haystack = item_haystack(item, variants, definitions)
     score = 0
     score += 40 if Matching.normalize(item.name).include?(normalized_query)
     score += 20 if haystack.include?(normalized_query)
@@ -111,11 +156,20 @@ class Plugent::Assistant::Tools::SearchCatalogue
     item.normalized_sku == normalized_query || Matching.normalize(item.normalized_sku) == normalized_query
   end
 
-  def item_haystack(item, variants)
+  def item_haystack(item, variants, definitions)
     parts = [item.name, item.sku, item.category, item.description]
-    parts.concat(Matching.flatten_values(Plugent::CatalogueFields.public_item_fields(item)))
+    fields = Plugent::CatalogueFields.public_item_fields(item, definitions: definitions)
+    fields.each do |key, value|
+      parts << (definitions[key]&.definition&.fetch('label') || key)
+      parts << value
+    end
     parts << item.custom_fields['assistant_aliases'] if item.custom_fields.is_a?(Hash)
-    variants.each { |variant| parts.concat(Plugent::CatalogueFields.public_variant_options(variant.options).values) }
+    variants.each do |variant|
+      Plugent::CatalogueFields.public_variant_options(variant.options).each do |key, value|
+        parts << definitions[key].definition['label'] if definitions[key]
+        parts << value
+      end
+    end
     Matching.normalize(parts.compact.join(' '))
   end
 

@@ -39,6 +39,20 @@ async function local() {
   env.GATE1_PUBLISHER_PASSWORD=crypto.createHmac('sha256',env.GATE1_MIGRATOR_PASSWORD).update('publisher/v1').digest('hex');
   env.PLUGENT_IMAGE=testing?'plugent-test:'+id:'plugent-local:'+id;
   const flags=['compose','-p',project,'-f','ops/local/compose.yaml'];
+  // Optional meaning search: local.json can name a private Docker volume holding the pinned text model.
+  // Tests always run without it, so they cover keyword and spelling search.
+  const textModel = testing ? undefined : settings.textModelVolume;
+  const textEncoder = textModel !== undefined && textModel !== null && textModel !== '';
+  if (textEncoder) {
+    if (typeof textModel !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(textModel)) throw Error('Invalid textModelVolume in local.json');
+    if (!['stop', 'status'].includes(mode)) {
+      try { run('docker', ['volume', 'inspect', '--format', '{{.Name}}', textModel], true); }
+      catch { throw Error('Create and fill the Docker volume named by textModelVolume first (see README).'); }
+    }
+    env.PLUGENT_TEXT_MODEL_VOLUME = textModel;
+    flags.push('-f', 'PlugentBrain/docker/plugent-text/compose.local.yaml');
+  }
+  const extraServices = textEncoder ? ['text-encoder'] : [];
   const compose=(...args)=>run('docker',[...flags,...args]);
   if(mode==='stop')return compose('stop');
   if(mode==='status')return compose('ps');
@@ -47,7 +61,7 @@ async function local() {
     compose('ps');
     for(let i=0;i<60;i++){
       const ids=run('docker',[...flags,'ps','--status','running','--services'],true).trim().split(/\s+/);
-      const missing=['rails','sidekiq','publisher','redis','postgres','mailpit','loopback'].filter(name=>!ids.includes(name));
+      const missing=['rails','sidekiq','publisher','redis','postgres','mailpit','loopback',...extraServices].filter(name=>!ids.includes(name));
       if(missing.length){
         if(i>=10)throw Error('Not running: '+missing.join(', '));
         await new Promise(resolve=>setTimeout(resolve,1000));
@@ -55,22 +69,23 @@ async function local() {
       }
       try{
         const result=await fetch(url+'/health',{redirect:'manual',signal:AbortSignal.timeout(2500)});
-        if(result.status===200){
+        const publisher = run('docker',[...flags,'ps','-q','publisher'],true).trim();
+        if(result.status===200 && publisher && run('docker',['inspect','--format','{{if .State.Health}}{{.State.Health.Status}}{{end}}',publisher],true).trim()==='healthy'){
           console.log('Health check passed. Open http://localhost:'+settings.GATE1_WEB_PORT+' and Mailpit at http://localhost:'+settings.GATE1_MAIL_PORT);
           return;
         }
       }catch{}
       await new Promise(resolve=>setTimeout(resolve,2000));
     }
-    throw Error('Health check failed. Inspect local Rails and worker logs.');
+    throw Error('Health check failed. Check Rails, worker and publisher health.');
   };
   if (['live-init', 'live', 'offline'].includes(mode)) {
-    const privateFile = path.join(state, 'live.json');
+    const privateFile = require('./provider-slot.cjs').resolveSlot(state, mode === 'live' ? process.argv[3] : undefined);
     if (mode === 'live-init') {
       if (!fs.existsSync(privateFile)) {
         const config = {
           baseUrl: '', model: 'laguna-xs-2-1', apiKey: '',
-          inputUsdPerMillion: null, outputUsdPerMillion: null, dailyBdt: null
+          inputUsdPerMillion: null, outputUsdPerMillion: null, cachedInputUsdPerMillion: null, dailyBdt: null
         };
         fs.writeFileSync(privateFile, JSON.stringify(config, null, 2), {flag: 'wx', mode: 0o600});
       }
@@ -82,24 +97,32 @@ async function local() {
       let profile;
       try {
         profile = JSON.parse(fs.readFileSync(privateFile, 'utf8').replace(/^\uFEFF/, ''));
+        require('./provider-slot.cjs').checkSlot(process.argv[3], profile);
         const endpoint = new URL(profile.baseUrl);
         const freeLaguna = profile.baseUrl === 'https://api.torveai.com/v1' &&
           profile.model === 'laguna-xs-2-1' && profile.inputUsdPerMillion === 0 && profile.outputUsdPerMillion === 0;
         const validRates = freeLaguna || [profile.inputUsdPerMillion, profile.outputUsdPerMillion]
           .every(value => Number.isFinite(value) && value > 0 && value <= 100000);
+        // Optional discounted rate for prompt tokens the provider reports as cached. Absent means full price.
+        const cachedRate = profile.cachedInputUsdPerMillion;
+        const validCachedRate = cachedRate === undefined || cachedRate === null ||
+          (Number.isFinite(cachedRate) && cachedRate >= 0 && cachedRate <= profile.inputUsdPerMillion);
         if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
             !/^[\w./:-]{1,100}$/.test(profile.model) || typeof profile.apiKey !== 'string' ||
-            !/^\S+$/.test(profile.apiKey) || !validRates ||
+            !/^\S+$/.test(profile.apiKey) || !validRates || !validCachedRate ||
             !Number.isFinite(profile.dailyBdt) || profile.dailyBdt > 100000 ||
             !Number.isSafeInteger(profile.dailyBdt * 1e6) || profile.dailyBdt * 1e6 < 1) throw Error();
       } catch {
-        throw Error('Run live-init and complete live.json with an HTTPS API root, model, key, valid USD rates and daily BDT cap.');
+        throw Error('Remove any retired reply settings. Complete the selected private profile with an HTTPS API root, model, key, valid USD rates ' +
+          '(cachedInputUsdPerMillion optional, at most the input rate) and daily BDT cap.');
       }
       env.PLUGENT_PROFILE_FILE = privateFile;
       env.PLUGENT_PROFILE_MODEL = profile.model;
       env.PLUGENT_PROFILE_URL = profile.baseUrl.replace(/\/+$/, '');
       env.PLUGENT_INPUT_RATE = String(profile.inputUsdPerMillion);
       env.PLUGENT_OUTPUT_RATE = String(profile.outputUsdPerMillion);
+      env.PLUGENT_CACHED_INPUT_RATE = Number.isFinite(profile.cachedInputUsdPerMillion)
+        ? String(profile.cachedInputUsdPerMillion) : '';
       env.PLUGENT_DAILY_CAP = String(profile.dailyBdt * 1e6);
       flags.push('-f', 'ops/local/live.yaml');
     }
@@ -115,8 +138,15 @@ async function local() {
   }
   if(mode==='check')return health();
   if (mode === 'resume') {
-    // Start only the existing services. The setup profile runs migrations on a full start.
-    compose('start', 'postgres', 'redis', 'mailpit', 'rails', 'sidekiq', 'publisher', 'loopback');
+    // Never restart an old worker with provider access or a legacy publisher.
+    const containers = run('docker', [...flags, 'ps', '-aq', 'sidekiq', 'publisher'], true).trim().split(/\s+/);
+    if (containers.length !== 2) throw Error('Missing containers. Run start first.');
+    const services = JSON.parse(run('docker', ['inspect', ...containers], true));
+    if (services.some(({Config}) => Config.Env.some(key => key.startsWith('PLUGENT_LIVE_PROFILE=')) ||
+        (Config.Labels['com.docker.compose.service'] === 'publisher' && !Config.Healthcheck))) {
+      throw Error('Run start to recreate the offline stack before resuming.');
+    }
+    compose('start', 'postgres', 'redis', 'mailpit', 'rails', 'sidekiq', 'publisher', 'loopback', ...extraServices);
     return health();
   }
   // Read this checkout explicitly, even if it was moved from a nested directory.
@@ -141,6 +171,7 @@ async function local() {
   }else{
     run('docker',[...build,'PlugentBrain']);
   }
+  if (textEncoder) run('docker', ['build', '-t', 'plugent-text-encoder:local', 'PlugentBrain/docker/plugent-text']);
   if(testing){
     // Every test gets its own random Compose project, database, Redis and storage.
     try{
@@ -185,7 +216,7 @@ async function local() {
   compose('stop','rails','sidekiq','publisher','loopback');
   compose('run','--no-deps','--rm','migrate');
   for(const sql of ['restricted-runtime','phase1-runtime','publisher'])compose('exec','-T','postgres','psql','-X','-v','ON_ERROR_STOP=1','-U','gate1_migrator','-d','plugent_gate1','-f','/gate1/'+sql+'.sql');
-  compose('up','-d','--pull','never','rails','sidekiq','publisher','loopback');
+  compose('up','-d','--pull','never','rails','sidekiq','publisher','loopback',...extraServices);
   await health();
 }
 

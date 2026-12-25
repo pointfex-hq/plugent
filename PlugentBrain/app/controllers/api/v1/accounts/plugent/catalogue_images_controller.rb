@@ -21,7 +21,6 @@ class Api::V1::Accounts::Plugent::CatalogueImagesController < Api::V1::Accounts:
 
       scope.create!(bytes: bytes, byte_count: bytes.bytesize).id
     end
-    enqueue_indexing(id)
     render json: { data: { id: id } }, status: :created
   end
 
@@ -31,13 +30,6 @@ class Api::V1::Accounts::Plugent::CatalogueImagesController < Api::V1::Accounts:
   end
 
   private
-
-  def enqueue_indexing(id)
-    return if ::Plugent::Assistant::PreviewPolicy.photo_matching_disabled?
-    return unless ::Plugent::Assistant::PhotoEncoder.configured?
-
-    ::Plugent::IndexCataloguePhotoJob.perform_later(params[:account_id].to_i, current_user.id, id)
-  end
 
   def images(account, item)
     ::Plugent::CatalogueImage.where(account_id: account.id, catalogue_item_id: item.id)

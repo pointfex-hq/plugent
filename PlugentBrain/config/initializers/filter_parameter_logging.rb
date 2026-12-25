@@ -15,7 +15,7 @@ Rails.application.config.filter_parameters += [
 ]
 
 # Uploaded photos can expose the original filename and temporary path when logged.
-Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|mapping|photo|text|previous_text|replacement|preview_session_id)\z/]
+Rails.application.config.filter_parameters += [/\A(?:body|instructions|file|mapping|columns|photo|text|previous_text|replacement|preview_session_id)\z/]
 
 Rails.application.config.filter_parameters += [/\A(?:conditions|exceptions)\z/]
 

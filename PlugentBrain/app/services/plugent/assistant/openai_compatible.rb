@@ -84,14 +84,35 @@ class Plugent::Assistant::OpenaiCompatible < Plugent::Assistant::ProviderAdapter
     choice, message = extract_choice_message(data)
     usage = extract_completion_usage(data, trace)
     tool_calls = parse_tool_calls(message['tool_calls'])
-    content = message['content'].is_a?(String) ? message['content'] : nil
+    content = completion_text(message['content'])
     finish_reason = resolve_finish_reason(choice['finish_reason'], tool_calls)
-    raise Error, 'invalid_output' if content.nil? && tool_calls.empty? && finish_reason == 'stop'
+    # A valid empty completion has usage to settle and may use the turn's
+    # single correction. Missing messages and refusals are never replayed.
+    if content.nil? && tool_calls.empty? && finish_reason == 'stop'
+      raise Error, 'invalid_output' unless message.key?('content') && message['refusal'].blank?
+
+      content = ''
+    end
 
     Plugent::Assistant::ProviderContract::Response.new(
       content: content, tool_calls: tool_calls.freeze, finish_reason: finish_reason,
       usage: usage, provider: provider_name, model: model, model_version: data['model'], telemetry: trace
     )
+  end
+
+  def completion_text(content)
+    return content if content.is_a?(String)
+    return if content.nil?
+    raise Error, 'invalid_output' unless content.is_a?(Array)
+
+    # Never discard an unrecognized block and approve only the remaining text.
+    content.map do |part|
+      unless part.is_a?(Hash) && %w[text output_text].include?(part['type']) && part['text'].is_a?(String)
+        raise Error, 'invalid_output'
+      end
+
+      part['text']
+    end.join
   end
 
   def extract_choice_message(data)
@@ -113,8 +134,11 @@ class Plugent::Assistant::OpenaiCompatible < Plugent::Assistant::ProviderAdapter
     reasoning = [reported, completion].min if completion
     output_tokens = completion && (completion - reasoning)
     input_tokens = count(usage['prompt_tokens'])
-    trace.merge!(input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning)
-    { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning }
+    details = usage['prompt_tokens_details']
+    cached = Plugent::Assistant::ProviderContract.cached_tokens(details['cached_tokens'], input_tokens) if details.is_a?(Hash)
+    counts = { input_tokens: input_tokens, output_tokens: output_tokens, thinking_tokens: reasoning, cached_input_tokens: cached }
+    trace.merge!(counts)
+    counts
   end
 
   def parse_tool_calls(raw_calls)
@@ -142,7 +166,7 @@ class Plugent::Assistant::OpenaiCompatible < Plugent::Assistant::ProviderAdapter
     return [raw_arguments, false] if raw_arguments.is_a?(Hash)
     return [nil, true] unless raw_arguments.is_a?(String)
 
-    parsed = JSON.parse(raw_arguments)
+    parsed = JSON.parse(raw_arguments, allow_duplicate_key: false)
     parsed.is_a?(Hash) ? [parsed, false] : [nil, true]
   rescue JSON::ParserError
     [nil, true]

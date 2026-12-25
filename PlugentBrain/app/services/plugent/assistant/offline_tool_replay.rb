@@ -6,7 +6,7 @@ module Plugent::Assistant::OfflineToolReplay
     return false unless configured? && supports_tools?
 
     contract = Plugent::Assistant::ProviderContract
-    tools = Plugent::Assistant::Tools::BusinessTools.default_registry.definitions
+    tools = Plugent::Assistant::Tools::BusinessTools.default_registry(agentic: true).definitions
     messages = [contract.user_message('Nila price?')]
     request = contract.request(messages: messages, tools: tools)
     wire = JSON.parse(build_completion_request(request).body)

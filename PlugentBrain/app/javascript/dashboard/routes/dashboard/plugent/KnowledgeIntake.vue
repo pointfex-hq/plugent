@@ -25,7 +25,7 @@ const props = defineProps({
   timezone: { type: String, default: 'Asia/Dhaka' },
 });
 const emit = defineEmits(['publish']);
-const { t } = usePlugentLocale();
+const { t, tm } = usePlugentLocale();
 const pasted = ref('');
 const proposals = ref([]);
 const catalogue = ref({});
@@ -167,7 +167,7 @@ async function suggest(manual = false) {
     const status = error.response?.status;
     if (status >= 400 && status < 500) {
       suggestionError.value =
-        error.response?.data?.error?.message ||
+        tm('PLUGENT_CATALOGUE.errors')[error.response?.data?.error?.code] ||
         t('PLUGENT_SETUP.requestFailed');
       return;
     }

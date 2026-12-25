@@ -58,6 +58,10 @@ class SuperAdmin::PlugentLlmControlsController < SuperAdmin::ApplicationControll
     @store = Plugent::Assistant::LlmControlStore.new
     @control = @store.current(role: 'super_admin')
     @audits = @store.recent_audits(limit: 15)
+    # The cache section follows ?locale=bn. Anything else shows English.
+    @page_locale = Plugent::Assistant::CacheUsage::LOCALES.include?(params[:locale].to_s) ? params[:locale].to_s : 'en'
+    @operations = Plugent::Assistant::PreviewOperations.today
+    @cache_lines = Plugent::Assistant::CacheUsage.today.lines(@page_locale)
   end
 
   def control_service

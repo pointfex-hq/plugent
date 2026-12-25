@@ -36,6 +36,39 @@ RSpec.describe Plugent::Assistant::LlmProfileRegistry do
     end
   end
 
+  it 'reads an optional cached input rate for the rated model without changing fingerprints that have none', :aggregate_failures do
+    base = { 'PLUGENT_LLM_PROFILES_JSON' => nil, 'PLUGENT_LLM_PROVIDER' => 'openai_compatible',
+             'PLUGENT_OPENAI_COMPATIBLE_MODEL' => 'laguna-xs-2-1', 'PLUGENT_OPENAI_COMPATIBLE_RATES_MODEL' => 'laguna-xs-2-1',
+             'PLUGENT_OPENAI_COMPATIBLE_INPUT_RATE_USD_PER_M' => '0.40', 'PLUGENT_OPENAI_COMPATIBLE_OUTPUT_RATE_USD_PER_M' => '1.60',
+             'PLUGENT_OPENAI_COMPATIBLE_CACHED_INPUT_RATE_USD_PER_M' => '' }
+    profiles = [nil, '0.10', '0.50'].to_h do |cached|
+      with_env(base.merge('PLUGENT_OPENAI_COMPATIBLE_CACHED_INPUT_RATE_USD_PER_M' => cached)) { [cached, described_class.new.default_profile] }
+    end
+    plain = profiles[nil]
+    expect(plain.cached_input_rate_usd_per_m).to be_nil
+    expect(plain.to_public_h).to include(cached_input_rate_usd_per_m: nil)
+    canonical = { key: plain.key, provider: plain.provider, model: plain.model, base_url: plain.base_url,
+                  credential_alias: plain.credential_alias, data_scope: plain.data_scope, supports_tools: plain.supports_tools,
+                  revision: plain.revision, free_tier: plain.free_tier, input_rate_usd_per_m: '0.4', output_rate_usd_per_m: '1.6',
+                  max_output_tokens: plain.max_output_tokens, timeout_seconds: plain.timeout_seconds }
+    expect(plain.fingerprint).to eq(Digest::SHA256.hexdigest(JSON.generate(canonical)))
+    expect(profiles['0.10'].cached_input_rate_usd_per_m).to eq(BigDecimal('0.10'))
+    expect(profiles['0.10'].fingerprint).not_to eq(plain.fingerprint)
+    expect(profiles['0.50'].cached_input_rate_usd_per_m).to eq(BigDecimal('0.50'))
+    eligible = lambda do |cached|
+      Plugent::Assistant::LlmProfile.new(key: 'cached', provider: 'openai_compatible', model: 'laguna-xs-2-1',
+                                         base_url: 'https://api.example.test/v1', input_rate_usd_per_m: '0.40',
+                                         output_rate_usd_per_m: '1.60', cached_input_rate_usd_per_m: cached)
+                                    .validate_eligibility!(approved_hosts: ['api.example.test'])
+    end
+    expect(eligible.call('0.10')).to be(true)
+    expect { eligible.call('0.50') }.to raise_error(Plugent::Assistant::LlmProfile::EligibilityError, 'provider_pricing_unconfigured')
+    with_env(base.merge('PLUGENT_OPENAI_COMPATIBLE_CACHED_INPUT_RATE_USD_PER_M' => '0.10',
+                        'PLUGENT_OPENAI_COMPATIBLE_RATES_MODEL' => 'other-model')) do
+      expect(described_class.new.default_profile.cached_input_rate_usd_per_m).to be_nil
+    end
+  end
+
   it 'fixture-tests Groq, Gemini, and OpenAI-compatible profiles through single-route routers without legacy fallback' do
     env = {
       'SYN_GROQ_KEY' => 'synthetic-groq-secret',

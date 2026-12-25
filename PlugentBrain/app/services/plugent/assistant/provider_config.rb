@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Plugent::Assistant::ProviderConfig
-  DEFAULT_TIMEOUT_SECONDS = 10.0
+  DEFAULT_TIMEOUT_SECONDS = 20.0
   DEFAULT_MAX_OUTPUT_TOKENS = 512
   MIN_TIMEOUT_SECONDS = 1.0
   MAX_TIMEOUT_SECONDS = 60.0
@@ -96,6 +96,10 @@ class Plugent::Assistant::ProviderConfig
     Float(raw).clamp(MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS)
   rescue ArgumentError
     DEFAULT_TIMEOUT_SECONDS
+  end
+
+  def self.agentic_output_tokens
+    ENV['PLUGENT_LLM_MAX_OUTPUT_TOKENS'].present? ? configured_max_output_tokens : 1024
   end
 
   def self.configured_max_output_tokens

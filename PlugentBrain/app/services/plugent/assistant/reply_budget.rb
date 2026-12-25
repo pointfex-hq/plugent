@@ -4,21 +4,12 @@ class Plugent::Assistant::ReplyBudget
   PREVIEW_TURNS_PER_MINUTE = 5
   DEFAULT_FALLBACK_RATE = BigDecimal(0)
   Rejected = Class.new(StandardError)
-  # Rate checks and photo caps are atomic across Rails processes.
+  # Rate checks are atomic across Rails processes.
   RESERVE = <<~LUA.freeze
     local turns = tonumber(redis.call('GET', KEYS[1]) or '0')
     if turns >= #{PREVIEW_TURNS_PER_MINUTE} then return 1 end
     local current = redis.call('INCR', KEYS[1])
     if current == 1 then redis.call('EXPIRE', KEYS[1], 60) end
-    return 0
-  LUA
-
-  SPEND = <<~LUA
-    local used = tonumber(redis.call('GET', KEYS[1]) or '0')
-    local reservation = tonumber(ARGV[1])
-    if used + reservation > tonumber(ARGV[2]) then return 2 end
-    redis.call('INCRBY', KEYS[1], reservation)
-    if used == 0 then redis.call('EXPIRE', KEYS[1], 172800) end
     return 0
   LUA
 
@@ -85,19 +76,11 @@ class Plugent::Assistant::ReplyBudget
     false
   end
 
-  def reserve_photo(account_id)
-    limit = Integer(ENV.fetch('PLUGENT_PHOTO_DAILY_LIMIT', '100'), 10)
-    spend("plugent:reply:photo:#{account_id}", 1, limit)
-  rescue Redis::BaseError, ArgumentError
-    'budget_unavailable'
-  end
-
   def usage(account_id)
     date = usage_date
     ledger_usage = @ledger.shop_daily_usage(account_id)
-    photos = @redis.get("plugent:reply:photo:#{account_id}:#{date}").to_i
     {
-      date: date.iso8601, photo_attempts: photos, photo_limit: Integer(ENV.fetch('PLUGENT_PHOTO_DAILY_LIMIT', '100'), 10),
+      date: date.iso8601,
       model_reserved_micro_bdt: ledger_usage[:reserved_micro_bdt],
       model_settled_micro_bdt: ledger_usage[:settled_micro_bdt],
       model_limit_micro_bdt: ledger_usage[:limit_micro_bdt],
@@ -117,13 +100,9 @@ class Plugent::Assistant::ReplyBudget
       key: meta[:profile_key].presence || 'legacy_env',
       provider: meta[:provider].presence || 'groq',
       model: meta[:model].presence || 'unknown',
-      input_rate_usd_per_m: rates.first, output_rate_usd_per_m: rates.last
+      input_rate_usd_per_m: rates.first, output_rate_usd_per_m: rates.last,
+      cached_input_rate_usd_per_m: meta[:cached_input_rate]
     )
-  end
-
-  def spend(key, amount, limit)
-    result = @redis.eval(SPEND, keys: ["#{key}:#{usage_date}"], argv: [amount, limit])
-    result.zero? ? nil : 'shop_quota_exceeded'
   end
 
   def usage_date

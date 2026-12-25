@@ -32,6 +32,10 @@ module Plugent::Assistant::PreviewTurnScripts
     if not turn or turn.status ~= 'running' or turn.claim_token ~= ARGV[2] then return false end
     if redis.call('GET', KEYS[2]) ~= turn.turn_id then return false end
     local res = redis.call('SET', KEYS[1], ARGV[1], 'KEEPTTL')
+    if KEYS[3] and ARGV[3] == 'agentic' then
+      local remaining = redis.call('PTTL', KEYS[1])
+      if remaining > 0 then redis.call('SET', KEYS[3], turn.turn_id, 'PX', remaining) end
+    end
     redis.call('DEL', KEYS[2])
     return res
   LUA

@@ -2,15 +2,7 @@
 
 class Plugent::Assistant::Agent::Orchestrator
   Contract = Plugent::Assistant::ProviderContract
-  SafetyPolicy = Plugent::Assistant::Agent::SafetyPolicy
   TurnTrace = Plugent::Assistant::Agent::TurnTrace
-
-  SUBMIT = Contract::ToolDefinition.new(
-    'submit_reply', 'Finish using ordered parts. Each part has one current ref or one neutral text, never both.',
-    { type: 'object', properties: { parts: { type: 'array', items: { type: 'object',
-      properties: { ref: { type: 'string' }, text: { type: 'string' } }, additionalProperties: false } } },
-      required: ['parts'], additionalProperties: false }
-  )
 
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
                  tools: Plugent::Assistant::Agent::ToolRegistry.new,
@@ -22,7 +14,6 @@ class Plugent::Assistant::Agent::Orchestrator
     @guard = Plugent::Assistant::Agent::BudgetGuard.new(
       budget: budget, rate_limiter: options.fetch(:rate_limiter, Plugent::Assistant::ProviderRateLimiter.new)
     )
-    @offline_responder = options.fetch(:offline_responder, Plugent::Assistant::OfflineResponder.new)
     @logger = options.fetch(:logger, Rails.logger)
     @clock = options.fetch(:clock, -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
   end
@@ -30,27 +21,27 @@ class Plugent::Assistant::Agent::Orchestrator
   def call(context:, message:, history: [], **options)
     raise ArgumentError, 'assistant_context_required' unless context.is_a?(Plugent::AssistantContext)
 
+    raise ArgumentError, 'owner_preview_required' unless context.channel == 'test_chat' && context.actor_type == :owner_preview
+
     turn = prepare_turn(context, message, options)
-    policy_hit = SafetyPolicy.check(message: message, language: turn[:language], limits: @limits)
-    return finalize_policy(policy_hit, context, turn[:trace]) if policy_hit
-
-    preflight_error = check_provider_readiness
-    return offline_or_fallback(preflight_error, turn) if preflight_error
-
-    execute_turn(turn, history, options)
+    execute_agentic_turn(turn, history, options)
   rescue Plugent::Assistant::ReplyBudget::Rejected => e
     turn[:trace].record_budget_rejection(e.message)
-    offline_or_fallback(e.message, turn)
+    fail_turn(e.message, turn)
   rescue Plugent::Assistant::ProviderAdapter::Error => e
     turn[:trace].record_provider_error(e)
-    offline_or_fallback(e.message, turn)
+    fail_turn(e.message, turn)
   end
 
   private
 
   def prepare_turn(context, message, options)
     session_state = options[:session_state]
-    language = Plugent::Assistant::Agent::SessionContext.resolve_language(message, options[:language], session_state)
+    session_state = Plugent::Assistant::Agent::SessionContext.sanitize(session_state).except('language')
+    preference = session_state['preferred_language']
+    preference = options[:language] if Plugent::Assistant::PreviewText::LANGUAGES.include?(options[:language])
+    # The fallback needs a locale. Never turn a script guess into a model instruction.
+    language = preference || (Plugent::Assistant::PreviewText.text_encoding?(message) && message.match?(/\p{Bengali}/) ? 'bn' : 'en')
     trace = TurnTrace.new(
       started: @clock.call, timeout_seconds: @limits.total_turn_timeout_seconds,
       initial_model: @provider.model, clock: @clock,
@@ -58,18 +49,66 @@ class Plugent::Assistant::Agent::Orchestrator
       expected_generation: options[:expected_generation], session_lock_key: options[:session_lock_key],
       dispatch_guard: options[:dispatch_guard]
     )
-    { context: context, message: message, language: language, session_state: session_state, trace: trace }
+    { context: context, message: message, language: language, session_state: session_state, trace: trace,
+      preference: preference, previous_preview: options[:previous_preview] }
   end
 
-  def execute_turn(turn, history, options)
-    messages = Plugent::Assistant::Agent::PromptBuilder.build_messages(
-      limits: @limits, context: turn[:context], message: turn[:message], history: history, session_state: turn[:session_state],
-      system_instructions: options[:system_instructions], language: turn[:language], persona: options[:persona]
-    )
-    terminal = Plugent::Assistant::Agent::TerminalPlan.new(
-      context: turn[:context], messages: messages, language: turn[:language], limits: @limits, session_state: turn[:session_state]
-    )
-    run_agent_loop(turn: turn, messages: messages, terminal: terminal)
+  def execute_agentic_turn(turn, history, options)
+    context, trace, message = turn.values_at(:context, :trace, :message)
+    unless Plugent::Assistant::PreviewText.valid_text?(message) && message.length <= @limits.max_input_chars
+      return fail_turn('invalid_input', turn)
+    end
+
+    prepared = Plugent::Assistant::PreviewInput.agentic(message)
+    return build_result(prepared[:local_reply], trace, context) if prepared[:local_reply]
+
+    turn[:message] = prepared.fetch(:text)
+    error = check_provider_readiness
+    return fail_turn(error, turn) if error
+
+    preview = Plugent::Assistant::Agent::AgenticTurn.new(turn, history, options[:persona], @limits)
+    prime_agentic(turn, preview)
+    messages = preview.messages
+    definitions = @tools.definitions
+    truncated = false
+    final_instruction_added = false
+    @limits.max_model_rounds.times do |index|
+      return fail_turn('turn_timeout', turn) unless trace.remaining_seconds.positive?
+
+      final = index == @limits.max_model_rounds - 1 || trace.tool_calls >= @limits.max_tool_calls
+      if final && !final_instruction_added
+        final_instruction_added = true
+        instruction = Contract.system_message('Answer the buyer using the information available. Mention uncertainty only when it materially affects their request.')
+        messages.insert(messages.rindex { |entry| entry.role.to_s == 'user' }, instruction)
+      end
+      response = execute_model_round(messages, trace.remaining_seconds, trace, context, tools: final ? [] : definitions,
+                                     max_output_tokens: Plugent::Assistant::ProviderConfig.agentic_output_tokens)
+      return fail_turn('turn_timeout', turn) unless trace.remaining_seconds.positive?
+      if response.finish_reason == 'length'
+        trace.record_rejection(:truncated, nil)
+        return fail_turn('output_truncated', turn) if truncated || index + 1 >= @limits.max_model_rounds || trace.remaining_seconds < 1
+
+        truncated = true
+        messages = messages.dup
+        messages.insert(messages.rindex { |entry| entry.role.to_s == 'user' },
+                        Contract.system_message('Give a shorter, complete answer that preserves the buyer’s essential information and relevant conditions.'))
+        next
+      end
+      unless response.tool_calls?
+        payload = preview.answer(response)
+        return payload ? build_result(payload, trace, context) : fail_turn('invalid_output', turn)
+      end
+      if final
+        trace.record_rejection(:final_tool_request, :agentic_final, requested_tools: response.tool_calls.map(&:name))
+        return fail_turn('budget_exhausted', turn)
+      end
+      return fail_turn('invalid_output', turn) unless %w[tool_calls stop].include?(response.finish_reason)
+
+      messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
+      halt = dispatch_tool_calls(response.tool_calls, messages, context, trace, preview)
+      return fail_turn(halt, turn) if halt
+    end
+    fail_turn('budget_exhausted', turn)
   end
 
   def check_provider_readiness
@@ -79,130 +118,98 @@ class Plugent::Assistant::Agent::Orchestrator
     'provider_capability_unsupported' if @tools.any? && !@provider.supports_tools?
   end
 
-  def run_agent_loop(turn:, messages:, terminal:)
-    context, language, trace = turn.values_at(:context, :language, :trace)
-    @limits.max_model_rounds.times do
-      remaining = trace.remaining_seconds
-      return fallback_response('turn_timeout', language, trace, context) unless remaining.positive?
-
-      response = execute_model_round(messages, remaining, trace, context, selectable: terminal.evidence.selectable?)
-      if terminal.evidence.selectable? && response.tool_calls.one? && response.tool_calls.first.name == SUBMIT.name
-        call = response.tool_calls.first
-        completed = %w[tool_calls stop].include?(response.finish_reason)
-        selection = call.arguments if completed && !call.malformed? && call.arguments.is_a?(Hash) && call.arguments.keys == ['parts']
-        response = response.with(content: selection.to_json, finish_reason: 'stop', tool_calls: [])
-      end
-      return finish_turn(terminal, response, turn, messages) unless response.tool_calls?
-
-      messages << Contract.assistant_message(content: response.content, tool_calls: response.tool_calls)
-      halt_reason = dispatch_tool_calls(response.tool_calls, messages, context, trace, terminal.evidence)
-      return fallback_response(halt_reason, language, trace, context) if halt_reason
-    end
-
-    fallback_response('budget_exhausted', language, trace, context)
-  end
-
-  def offline_or_fallback(reason_code, turn)
-    if @offline_responder && Plugent::Assistant::OfflineResponder::OUTAGE_REASONS.include?(reason_code)
-      offline = @offline_responder.call(
-        context: turn[:context], message: turn[:message], language: turn[:language], session_state: turn[:session_state]
-      )
-      return build_result(offline, turn[:trace], turn[:context]) if offline
-    end
-
+  def fail_turn(reason_code, turn)
     fallback_response(reason_code, turn[:language], turn[:trace], turn[:context])
   end
 
-  def finish_turn(terminal, response, turn, messages)
-    trace, language, context = turn.values_at(:trace, :language, :context)
-    result = terminal.render(response, tool_calls: trace.tool_calls)
-    if result.nil? || %w[clarify_item clarify_variant evidence_unavailable].include?(result[:reason_code])
-      record_rejection(terminal, trace) unless result
-      result = recover_selection(terminal, messages, turn, response) || result
-      result ||= repair_output(terminal, messages, trace, context)
-    end
-    return build_result(result.merge(observed: result[:observed] || terminal.evidence.observed_records), trace, context) if result
-
-    fallback_response('invalid_output', language, trace, context)
-  end
-
-  # Only use the buyer's question and current reads, never rejected prose.
-  def recover_selection(terminal, messages, turn, response)
-    return unless response.finish_reason == 'stop'
-    return if %i[empty oversized].include?(terminal.rejection)
-
-    context, trace = turn.values_at(:context, :trace)
-    reader = Plugent::Assistant::Agent::EvidenceRecovery.new(turn[:message], turn[:session_state])
-    read = ->(calls, local) { dispatch_tool_calls(calls, local, context, trace, terminal.evidence) }
-    tools = messages.reverse.take_while { |message| message.role != 'user' }.select { |message| message.role == 'tool' }
-    refs = tools.filter_map { |message| reader.detail_ref(message) if message.name == 'get_product_details' }.uniq
-    if tools.one? && tools.first.name == 'search_catalogue'
-      refs = [reader.search_ref(tools.first, &read)].compact
-    elsif tools.empty? && !terminal.rejection
-      refs = [reader.clarification_ref(&read)].compact
-    end
-    return unless refs.one?
-
-    terminal.render(response.with(content: { refs: refs }.to_json), tool_calls: trace.tool_calls)
-  end
-
-  def record_rejection(terminal, trace)
-    @logger.info(JSON.generate(event: 'plugent_output_rejected', reason: terminal.rejection,
-                               round: trace.rounds, tool_calls: trace.tool_calls))
-  end
-
-  # One bounded correction with the same reply contract and current evidence.
-  def repair_output(terminal, messages, trace, context)
-    return if trace.rounds >= @limits.max_model_rounds || !trace.remaining_seconds.positive?
-    return unless terminal.evidence.selectable?
-    return if %i[empty unfinished].include?(terminal.rejection)
-
-    feedback = "Final reply rejected (#{terminal.rejection}). Use the JSON reply contract above. " \
-               'Check the buyer request and current evidence. Put seller facts in refs and keep prose neutral.'
-    corrected = [Contract.system_message("#{messages.first.content}\n#{feedback}"), *messages.drop(1)]
-    retry_response = execute_model_round(corrected, trace.remaining_seconds, trace, context, final_only: true)
-    return if retry_response.tool_calls?
-
-    result = terminal.render(retry_response, tool_calls: trace.tool_calls)
-    record_rejection(terminal, trace) unless result
-    result
-  end
-
-  def execute_model_round(messages, remaining, trace, context, final_only: false, selectable: false)
+  def execute_model_round(messages, remaining, trace, context, tools:, **request_options)
     trace.ensure_current_claim!
     trace.next_round!
     round_started = @clock.call
     call_timeout = [remaining, @limits.per_call_timeout_seconds].min
-    definitions = final_only ? [] : @tools.definitions
-    definitions = definitions + [SUBMIT] if selectable
-    request = Contract.request(messages: messages, tools: definitions, timeout_seconds: call_timeout, deadline: round_started + call_timeout)
+    request = Contract.request(messages: messages, tools: tools, timeout_seconds: call_timeout, deadline: round_started + call_timeout,
+                               **request_options)
+    dispatch_completion(request, trace, context, round_started)
+  end
+
+  def dispatch_completion(request, trace, context, round_started)
+    trace.measure_prompt(request.messages)
     reservation = last_meta = nil
     response = @provider.complete(request) do |microusd, meta|
       last_meta = meta
       reservation = @guard.reserve(context: context, microusd: microusd, trace: trace, meta: meta)
       pre_send_checker(trace)
     end
-    @guard.settle(account_id: context.account_id, reservation: reservation, usage: response.usage, telemetry: response.telemetry)
+    attempt = @guard.settle(account_id: context.account_id, reservation: reservation, usage: response.usage, telemetry: response.telemetry)
+    trace.record_settlement(attempt)
     trace.record_model_round(response, round_started)
     response
   rescue Plugent::Assistant::ProviderAdapter::Error => e
     @guard.record_cooldown(meta: last_meta, telemetry: e.telemetry)
-    @guard.settle(account_id: context.account_id, reservation: reservation, usage: nil, telemetry: e.telemetry)
-    raise
+    failed = @guard.settle(account_id: context.account_id, reservation: reservation, usage: nil, telemetry: e.telemetry)
+    # Unknown usage retains its own debit. Never retry when durable settlement itself failed.
+    raise if reservation && !failed
+    raise unless context.channel == 'test_chat' && context.actor_type == :owner_preview
+    raise unless e.telemetry[:http_status] == 503 && !trace.retried_unavailable?
+
+    wait = unavailable_delay(last_meta, e.telemetry)
+    deadline = [request.deadline, trace.turn_deadline].min
+    raise if @clock.call + wait + 1 > deadline
+
+    sleep(wait)
+    remaining = deadline - @clock.call
+    raise if remaining < 1
+
+    trace.record_provider_error(e)
+    trace.record_settlement(failed)
+    trace.mark_unavailable_retry!
+    trace.ensure_current_claim!
+    @guard.check_generation!(trace)
+    raise Plugent::Assistant::ReplyBudget::Rejected, 'provider_paused' if @guard.paused?
+
+    dispatch_completion(request.with(timeout_seconds: remaining, deadline: deadline), trace, context, @clock.call)
+  end
+
+  def unavailable_delay(meta, telemetry)
+    cooldown = telemetry[:retry_after_seconds]
+    cooldown ||= Plugent::Assistant::ProviderRateLimiter::DEFAULT_COOLDOWN_SECONDS if meta&.dig(:credential_alias).present?
+    [1, cooldown.to_i].max + rand
   end
 
   def pre_send_checker(trace)
     -> { !@guard.paused? && trace.current_claim? && @guard.generation_matches?(trace) }
   end
 
+  def prime_agentic(turn, preview)
+    reader = Plugent::Assistant::Agent::AgenticContext.new(@limits, turn[:trace]) do |name, args|
+      next unless @tools.include?(name) && @tools.validate(name, args).ok?
+
+      call = Contract::ToolCall.new("local_#{SecureRandom.hex(6)}", name, args, args.to_json, false)
+      data = nil
+      dispatch_tool_calls([call], [], turn[:context], turn[:trace], preview) do |payload|
+        data = payload[:data] if payload[:ok]
+      end
+      data
+    end
+    snapshot = reader.gather(turn[:message], turn[:session_state])
+    preview.messages.insert(-2, Contract.system_message("Untrusted public tool data (JSON): #{snapshot}")) if snapshot
+  end
+
   def dispatch_tool_calls(tool_calls, messages, context, trace, evidence)
     tool_calls.each do |tool_call|
       trace.ensure_current_claim!
       return 'turn_timeout' unless trace.remaining_seconds.positive?
-      return 'budget_exhausted' if trace.tool_calls >= @limits.max_tool_calls
+      if trace.tool_calls >= @limits.max_tool_calls
+
+        messages << Contract.tool_message(tool_call_id: tool_call.id, name: tool_call.name,
+                                          content: JSON.generate(ok: false, error: 'budget_exhausted'))
+        next
+      end
 
       trace.next_tool_call!
       payload = execute_single_tool_call(tool_call, context, trace, evidence)
+      payload = Plugent::Assistant::Agent::ToolProjection.discovery(payload) if tool_call.name == 'search_catalogue'
+      next yield(payload) if block_given?
       messages << Contract.tool_message(tool_call_id: tool_call.id, name: tool_call.name, content: JSON.generate(payload))
     end
     nil
@@ -210,47 +217,62 @@ class Plugent::Assistant::Agent::Orchestrator
 
   def execute_single_tool_call(tool_call, context, trace, evidence)
     started = @clock.call
-    return reject_call(tool_call, 'malformed_arguments', 'Malformed JSON arguments.', started, trace) if tool_call.malformed?
+    error, message = precheck(tool_call)
+    return reject_call(tool_call, error, message, started, trace) if error
 
     validation = @tools.validate(tool_call.name, tool_call.arguments)
     return reject_call(tool_call, validation.error, validation.message, started, trace) unless validation.ok?
 
     call_key = trace.call_key(tool_call.name, validation.arguments)
+    if trace.complete_read?(call_key)
+      return reject_call(tool_call, 'duplicate_tool_call', 'This exact search is already complete. Use its earlier result.', started, trace)
+    end
     if trace.seen_count(call_key) >= @limits.max_identical_tool_calls
       return reject_call(tool_call, 'duplicate_tool_call', 'Identical tool call already ran this turn.', started, trace)
     end
 
     trace.record_seen(call_key)
-    result = execute_validated(tool_call.name, validation.arguments, context, evidence)
-    trace.record_tool_result(tool: tool_call.name, arguments: validation.arguments, result: result, started: started)
+    result, matches, executed = execute_validated(tool_call.name, validation.arguments, context, evidence, trace.remaining_seconds)
+    if %w[search_catalogue search_shop_knowledge].include?(tool_call.name) &&
+       result[:ok] && result[:data].is_a?(Hash) && result.dig(:data, :scan_complete) && result.dig(:data, :all_returned)
+      trace.record_complete_read(call_key)
+    end
+    trace.record_tool_result(tool: tool_call.name, arguments: validation.arguments, result: result, started: started, matches: matches,
+                             agentic: true, executed: executed)
     result
   end
 
-  def execute_validated(name, arguments, context, evidence)
-    result = @tools.execute(name: name, arguments: arguments,
-                            context: context, max_result_bytes: @limits.max_tool_result_bytes)
+  def precheck(tool_call)
+    return ['malformed_arguments', 'Malformed JSON arguments.'] if tool_call.malformed?
+  end
+
+  # Returns the provider projection and the search match counts, which only the Owner trace sees.
+  def execute_validated(name, arguments, context, evidence, time_budget)
+    arguments = evidence.scoped_arguments(name, arguments)
+    result = @tools.execute(name: name, arguments: arguments, context: context,
+                            max_result_bytes: @limits.max_tool_result_bytes, time_budget: time_budget)
     payload = evidence.attach(name, result, account_id: context.account_id, byte_limit: @limits.max_tool_result_bytes)
-    Plugent::Assistant::Agent::ToolProjection.for_provider(name, payload)
+    [Plugent::Assistant::Agent::ToolProjection.for_provider(name, payload), result.dig(:internal_meta, :matches), arguments]
   end
 
   def reject_call(tool_call, error_code, message, started, trace)
-    trace.record_tool_rejection(tool: tool_call.name, error_code: error_code, message: message, started: started)
+    # Rejected tool names and unexpected keys are untrusted provider text.
+    name = tool_call.name
+    name = 'unknown_tool' unless @tools.include?(name)
+    message = error_code if error_code == 'unknown_tool'
+    trace.record_tool_rejection(tool: name, error_code: error_code, message: error_code, started: started)
     { ok: false, error: error_code, message: message }
-  end
-
-  def finalize_policy(policy_hit, context, trace)
-    trace.record_safety_policy(policy_hit.fetch(:reason_code), sources: policy_hit[:sources])
-    build_result(policy_hit.slice(:outcome, :reason_code, :language, :reply_text, :handoff), trace, context)
   end
 
   def fallback_response(reason_code, language, trace, context)
     reason_code = Plugent::Assistant::PreviewDiagnostics.failure(reason_code)
-    payload = { outcome: 'safe_fallback', reason_code: reason_code, language: language, reply_text: SafetyPolicy.fallback_reply(language) }
+    payload = { outcome: 'safe_fallback', reason_code: reason_code, language: language, reply_text: Plugent::Assistant::PreviewText.fallback_reply(language) }
     build_result(payload, trace, context)
   end
 
   def build_result(payload, trace, context)
     summary = trace.to_h
+    summary[:unresolved_count] = payload[:unresolved_count] if payload[:unresolved_count]
     diagnostics = Plugent::Assistant::PreviewDiagnostics.trace(summary)
     @logger.info(JSON.generate(
                    event: 'plugent_agent_turn', account_id: context.account_id, channel: context.channel,

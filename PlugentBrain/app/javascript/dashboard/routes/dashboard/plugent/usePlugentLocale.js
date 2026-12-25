@@ -1,4 +1,4 @@
-import { watch } from 'vue';
+import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import catalogue from 'dashboard/i18n/locale/en/plugentCatalogue.json';
 import details from 'dashboard/i18n/locale/en/plugentDetails.json';
@@ -17,19 +17,22 @@ const en = {
   ...answerPreview,
 };
 
-let selectedLanguage = 'en';
+export const selectedLanguage = ref('en');
 
 export function usePlugentLocale() {
   const i18n = useI18n({
     useScope: 'local',
     inheritLocale: false,
-    locale: selectedLanguage,
+    locale: selectedLanguage.value,
     fallbackLocale: 'en',
     messages: { en, bn },
   });
 
   watch(i18n.locale, locale => {
-    selectedLanguage = locale;
+    selectedLanguage.value = locale;
+  });
+  watch(selectedLanguage, locale => {
+    i18n.locale.value = locale;
   });
   return i18n;
 }
