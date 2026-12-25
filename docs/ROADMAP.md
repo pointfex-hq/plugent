@@ -1,50 +1,13 @@
 # Next work
 
-**Search and prompt caching** · Branch `jihad/search-and-caching` implements [the plan](SEARCH-AND-CACHING-PLAN.md) except the live measurement. On the fictional evaluation set, catalogue recall@5 rose from 0.547 to 0.641 with spelling match and to 0.734 with meaning match. Knowledge recall rose from 0.393 to 0.429 and 0.607. No-answer questions gained no wrong hit. With the encoder off, results equal the spelling-match figures. Prompts keep a stable prefix. Cached prompt tokens appear in Test Chat and settle at an optional cached rate, while reservations stay at full price. The disposable regression at `10f8b4c` ran 729 Rails examples with 0 failures and 6 pending (five MFA skips and the opt-in live Groq test). All 99 frontend tests, 29 Option B checks and 14 preflight tests passed. These are local results with fictional data, not customer readiness.
+## Agentic-only revision 1
 
-Local relaxed replies (`relaxedReplies` in live.json) let an Owner see unverified model wording in Test Chat while trying a provider such as Groq `openai/gpt-oss-20b`. RAG mode (`replyMode: "rag"`) answers with one model call over the top five published matches, which fits the Groq free-tier limit of 8,000 tokens per minute. It filters by the buyer's budget and recipient. A browse for a recipient follows catalogue order, so it can miss items for that group when they come late in the catalogue. A question that names the product type, such as saree or panjabi, finds them. Both are off by default and are not customer settings.
+Owner Test Chat now runs one text preview pipeline. [Cleanup verification](AGENTIC_CLEANUP.md) records the offline gates and archive. Use the [setup guide](LOCAL_SETUP.md) on each checkout.
 
-Open work on this branch: the A7 live cache measurement needs separate written approval and caps. Its steps are written in the plan. The schema owner has to sign off migrations `20261221090000` and `20261221100000` and their `indexer_write` and `llm_platform_budgets_super_admin_read` policies. The 0.83 meaning floor needs a recheck on more shops and real questions. Banglish and Bangla-script questions gain least. `get_delivery_fee` matches area names anywhere in the location text (see the plan).
-
-The regression follow-up corrects size-only variant quotes, rejects competing delivery destinations, and keeps selected-item material and published assembly answers grounded. Rails ran 657 examples with zero failures and six pending. All 94 frontend tests, 29 Option B checks and 14 preflight checks passed. Torve returned HTTP 429 on the assembly request. Plugent used its local fallback and the cooldown blocked the quote request. Both live checks remain open.
-
-Earlier run at b4e68ff. Five focused offline checks covered a Banglish assembly follow-up, explicit price and stock, conflicting attributes and unrelated questions. The frontend regression passed all 94 tests after its resume check was aligned with the current polling budget. Python preflight passed 14 tests. The disposable Rails regression ran 655 examples with 22 failures and 6 pending, including quote, clarification, publication and diagnostics cases. The Option B scorecard ran 29 tests with one failed clarification assertion and one quote-fixture error. The regression results above supersede these counts.
-
-Offline checks now cover different shop vocabularies, inconclusive searches, typed provider text blocks, and correction with verified references. Semantic screening remains rule-based. Live provider behavior still requires Owner verification.
-
-Offline checks cover first-round uncertainty, one correction after an unsupported reply, and an empty policy lookup followed by a referral. Live provider behavior still requires Owner verification.
-
-Test Chat timing and recovery passed focused offline checks. Live provider latency, model wording and unfamiliar requests still need Owner evaluation.
-
-Owner CSV import supports suggested mappings, new attributes and bulk visibility. Verify live answers separately after reviewing and publishing shop changes.
-
-The [full upgrade plan](true-agentic-upgrade-plan-by-orion.md) contains the B01–B39 contracts, examples and failure cases.
-
-## First finish the transition
-
-Use `dev-next` for integration and `main` for reviewed releases. The earlier `dev` branch preserves the pre-cleanup baseline. Review [the transition checks](TRANSITION.md) before merging. Keep both product roles and a functioning UI through every step. Final branding and visual redesign come after the engine.
-
-## True Agentic AI
-
-B09 publication is in progress. Option C is a comparison. One candidate writes the full answer, the other uses server-protected statements for consequential facts. Compare both with the same approved evidence, prices, read tools, memory, budgets and language cases. Preserve the existing preview as the control. Server configuration selects the candidate per isolated run. No winner has been chosen.
-
-**B09 progress** · The Owner can compare draft and published items, variant options, knowledge and delivery fees. An isolated publisher processes revision-checked requests and Test Chat checks for stale facts at acceptance and replay. The migration starts with an empty snapshot. Owners must approve the first publication.
-
-**Local checks on the branch based on PR #118 (`499d3b1`)** · Fresh schema and upgrade, matching SKUs in two shops, changed and revoked Owner approvals, private fields, stale prices, replay and denied runtime grants were checked offline. The Plugent Rails run had 489 examples, zero failures and one live-provider test pending. After adding a second connection to test the final memory lock, the focused suite passed 44 examples. The Vue regression run passed 93 tests. Edge rendered the component with fixture data at desktop width in English and 375 pixels in Bangla. This is local evidence only.
-
-**Local B09 follow-up** · Signed-in Edge checks passed for two isolated Owners sharing an SKU, including 51 products, mobile Bangla and recovery after stopping the publisher. The focused Rails run passed 46 examples, the Owner page passed 6 tests and the expanded isolation run passed 8 examples including a surviving Redis key after alias withdrawal. Part 1 development adds published catalogue discovery and exact whole-variant filters. The local showcase includes itemized quotes, accepted cart follow-ups, scoped policies, a timed percentage rule, sample CSV and opt-in live routing. Real provider behavior awaits an authorized pilot. Independent acceptance and non-local deployment grants remain unverified.
-
-| Work | Engineering result | Visible check |
-|---|---|---|
-| B09 publication | Separate restricted publisher connection with no ordinary runtime membership. Revision-checked owner publication and tenant version across edits, imports, hiding and deletion. Invalidate prior evidence on changes. | “What can Plugent answer?” shows permitted facts, gaps and links to edit. Draft differences stay private. Changing or hiding a price suppresses stale answers. |
-| B10–B12 discovery | Public field projection, exact SKU and unit matching, whole variant identity, browse and narrow. Never merge private identities from identical public labels. | Search and detail cards identify the exact option. Show a clarification when two choices still fit. |
-| B13–B15 accuracy | One quote calculator. Bind SKU, quantity, location and seller conditions. Validate scopes, validity instants and uncertainty at retrieval, verification and display. | Show item total, fee, source and unresolved conditions. Two AB-1 units at 950 plus 120 must total 2,020. A numerically identical AB-2 is still wrong. |
-| B16–B20 reliability | Durable limits, deadlines, accepted state, corrections, deduplication and suppression after ownership changes. | Owner sees retry, waiting, cancel and resume. Platform Admin sees usage and failures without private content. |
-| B21–B24 responses | One terminal contract, bounded tool use, semantic checks and one repair. Compare candidates separately using fictional Bangla, Banglish, English and mixed conversations. | Test Chat explains the answer source, clarification or reason for handoff. Keep unsupported claims out of the answer. |
-| B25–B26 correction | Turn gaps into owner tasks, edit the source and recheck. | Jump from the answer to the exact seller field, correct it and retry. |
-| B27 onward | Integrate, run concurrent workers, outages, restore, replay and performance tests. Record failures and compare quality. Live runs require separate written authorization and caps. | Demonstrate a whole shop journey on two machines, including narrow screens and recovery. |
-
-The Part 1 preview uses model-written conversational wording with protected evidence blocks, localized Owner referrals and recovery of verified itemized quotes. Live verification of these changes, the B15 and B22 semantic checks and independent language evaluation remain pending.
+1. Keep the Pass 6 baseline frozen until a new evaluation is approved. Use fictional offline cases for changes to search, stock and partial quotes.
+2. Review tenant boundaries, stale requests and cancellation on every release. Measure unknown usage independently.
+3. Verify clean-machine installation with an empty image cache and a documented backup restoration drill. Keep the publisher separate.
+4. Require separate authorization and capped budgets for any provider evaluation. No customer deployment is approved.
 
 Keep ordinary Rails migrations and versioned PostgreSQL policy helpers aligned. At each step isolate host-specific account, inbox, provider and job dependencies behind narrow interfaces as they are replaced. Remove a dependency only after proving a replacement on both fresh and upgraded databases.
 
@@ -78,3 +41,7 @@ After the new agent works end to end, revisit branding and navigation. Keep Owne
 Before parallel coding, G records agreed requests, responses and errors as fixtures beside the tests. A’s proposed public record carries shop, item and variant identity, publication revision, allowed fields and validity. C returns quantity, currency, component amounts, evidence revision and unresolved conditions. B and E agree on request and turn IDs, terminal state, evidence and retries. D handles missing, forbidden, conflicting and expired results. Keep private drafts out of every agent response.
 
 Use the README setup on each PC. Assign each route, lockfile and migration to one contributor per integration window. Split contracts, migrations and consumers into separate PRs. Keep unfinished features behind disabled server flags. Rebase consumers after the contract merges. Resolve conflicts with the interface owner and rerun focused checks before G runs the combined suite.
+
+[Catalogue Phases 1 and 2](catalogue-agentic-plan.md) cover wide CSVs, dynamic details, Owner review, SKU updates and published product previews. [Phase 3](catalogue-agentic-plan.md#phase-3-agentic-preview) adds isolated Owner-only preview context, privacy changes, option matching, delivery checks and partial quote results. The [pilot follow-up](catalogue-agentic-plan.md#pilot-follow-up) adds category recovery, payment reference minimization, shop dates, conditional quotes and provider wait notices. Live evaluation requires separate authorization.
+
+Phase 2 follow-up covers mobile menu clearance, Bangla catalogue errors and sidebar labels, lint cleanup and translation parity. See the [offline results](catalogue-agentic-plan.md#phase-2-follow-up).
