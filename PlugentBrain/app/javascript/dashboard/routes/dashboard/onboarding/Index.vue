@@ -275,7 +275,7 @@ const handleSubmit = async () => {
             </span>
           </div>
           <OnboardingFormRow
-            :title="t('ONBOARDING_NEXT.FIELDS.WEBSITE')"
+            :title="`${t('ONBOARDING_NEXT.FIELDS.WEBSITE')} *`"
             icon="i-lucide-globe"
           >
             <div class="flex items-center justify-end gap-2">

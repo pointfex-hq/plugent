@@ -11,6 +11,11 @@ import {
 } from './workspaceApi';
 import TestChatQuote from './TestChatQuote.vue';
 import TestChatHandoff from './TestChatHandoff.vue';
+import TestChatTracePanel from './TestChatTracePanel.vue';
+import {
+  parseReplyBlocks,
+  SHOWCASE_QUICK_PROMPTS,
+} from './testChatFormat';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { workspaceFieldClass } from './workspaceStyles';
 import { pollPreviewTurn } from './previewPolling';
@@ -47,6 +52,17 @@ function retryDelay(turn) {
     event => event?.type === 'provider_error' && event.http_status === 429
   )?.retry_after_seconds;
   return Number.isSafeInteger(delay) && delay > 0 ? delay : null;
+}
+
+const showTracePanel = ref(true);
+const latestTurn = computed(() =>
+  turns.value.length ? turns.value[turns.value.length - 1] : null
+);
+const quickPromptLabel = prompt =>
+  locale.value === 'bn' ? prompt.labelBn : prompt.labelEn;
+function useQuickPrompt(prompt) {
+  if (pending.value || activeRequest.value || !canPreview.value) return;
+  text.value = prompt.text;
 }
 
 function turnNotice(turn) {
@@ -603,7 +619,7 @@ async function simulateQuote(turn) {
   <section
     class="mb-20 min-w-0 flex-1 overflow-y-auto bg-n-background px-4 py-6 md:mb-0 sm:px-10 sm:py-9"
   >
-    <div class="mx-auto w-full max-w-4xl space-y-6">
+    <div class="mx-auto w-full max-w-6xl space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 class="text-2xl font-semibold tracking-tight text-n-slate-12">
@@ -679,14 +695,34 @@ async function simulateQuote(turn) {
         <p v-else-if="usageUnavailable" role="status">
           {{ t('PLUGENT_TEST_CHAT.usageUnavailable') }}
         </p>
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+          <div class="min-w-0 space-y-6">
+        <div class="flex items-center justify-end">
+          <button
+            type="button"
+            data-testid="toggle-trace-panel"
+            class="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-n-weak bg-n-solid-1 px-3 text-xs font-medium text-n-slate-11 hover:border-n-brand hover:text-n-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
+            @click="showTracePanel = !showTracePanel"
+          >
+            {{
+              showTracePanel
+                ? locale === 'bn'
+                  ? 'ট্রেস প্যানেল লুকান'
+                  : 'Hide live trace'
+                : locale === 'bn'
+                  ? 'ট্রেস প্যানেল দেখান'
+                  : 'Show live trace'
+            }}
+          </button>
+        </div>
         <ol class="m-0 list-none space-y-6 p-0" aria-live="polite">
           <li
             v-for="turn in turns"
             :key="turn.turn_id"
-            class="space-y-4 rounded-xl border border-n-weak bg-n-solid-1 p-4 sm:p-6"
+            class="space-y-4 rounded-2xl border border-n-weak bg-n-solid-1 p-4 shadow-sm sm:p-6"
           >
             <p
-              class="ms-auto w-fit max-w-prose whitespace-pre-wrap break-words rounded-xl bg-n-alpha-2 px-4 py-3 text-sm leading-6 text-n-slate-12"
+              class="ms-auto w-fit max-w-prose whitespace-pre-wrap break-words rounded-2xl rounded-br-sm bg-n-brand px-4 py-3 text-sm leading-6 text-white shadow-sm"
             >
               {{ turn.message }}
             </p>
@@ -696,12 +732,40 @@ async function simulateQuote(turn) {
             >
               {{ t('PLUGENT_TEST_CHAT.rateLimited') }}
             </p>
-            <p
+            <div
               v-else
-              class="max-w-prose whitespace-pre-wrap break-words text-sm leading-7 text-n-slate-12"
+              class="w-fit max-w-prose space-y-2 break-words rounded-2xl rounded-bl-sm border border-n-weak bg-n-alpha-1 px-4 py-3 text-sm leading-7 text-n-slate-12"
             >
-              {{ turn.reply_text || t('PLUGENT_TEST_CHAT.noReply') }}
-            </p>
+              <template
+                v-for="(block, bIndex) in parseReplyBlocks(
+                  turn.reply_text || t('PLUGENT_TEST_CHAT.noReply')
+                )"
+                :key="bIndex"
+              >
+                <p v-if="block.type === 'paragraph'" class="m-0 whitespace-pre-wrap">
+                  <template v-for="(span, sIndex) in block.spans" :key="sIndex">
+                    <strong v-if="span.bold" class="font-semibold">{{
+                      span.text
+                    }}</strong>
+                    <template v-else>{{ span.text }}</template>
+                  </template>
+                </p>
+                <ul
+                  v-else-if="block.type === 'list'"
+                  class="my-1 list-disc space-y-1 ps-5"
+                >
+                  <li v-for="(item, iIndex) in block.items" :key="iIndex">
+                    <template v-for="(span, sIndex) in item" :key="sIndex">
+                      <strong v-if="span.bold" class="font-semibold">{{
+                        span.text
+                      }}</strong>
+                      <template v-else>{{ span.text }}</template>
+                    </template>
+                  </li>
+                </ul>
+                <div v-else class="h-1" aria-hidden="true" />
+              </template>
+            </div>
             <p
               v-if="
                 turn.outcome === 'safe_fallback' &&
@@ -737,7 +801,10 @@ async function simulateQuote(turn) {
                 </span>
               </template>
             </p>
-            <p v-if="turn.trace" class="break-words text-xs text-n-slate-11">
+            <p
+              v-if="turn.trace"
+              class="flex flex-wrap items-center gap-x-2 gap-y-0.5 break-words text-xs text-n-slate-11"
+            >
               <span v-if="turn.outcome === 'safe_fallback'">
                 {{ t('PLUGENT_TEST_CHAT.fallbackLabel') }}
               </span>
@@ -984,6 +1051,21 @@ async function simulateQuote(turn) {
           <p v-if="settingsError" role="alert" class="text-sm text-n-ruby-11">
             {{ settingsError }}
           </p>
+          <div
+            v-if="canPreview && !pending && !activeRequest"
+            class="flex flex-wrap gap-2"
+            data-testid="quick-prompt-chips"
+          >
+            <button
+              v-for="prompt in SHOWCASE_QUICK_PROMPTS"
+              :key="prompt.id"
+              type="button"
+              class="rounded-full border border-n-weak bg-n-alpha-1 px-3 py-1.5 text-xs font-medium text-n-slate-11 transition hover:border-n-brand hover:bg-n-brand/10 hover:text-n-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-n-brand"
+              @click="useQuickPrompt(prompt)"
+            >
+              {{ quickPromptLabel(prompt) }}
+            </button>
+          </div>
           <label
             for="plugent-preview-text"
             class="block text-sm font-medium text-n-slate-12"
@@ -998,6 +1080,16 @@ async function simulateQuote(turn) {
             :class="workspaceFieldClass"
             :disabled="!!activeRequest || pending || !canPreview"
           />
+          <div
+            v-if="pending || activeRequest"
+            data-testid="typing-indicator"
+            class="flex items-center gap-2 text-xs text-n-slate-11"
+            aria-hidden="true"
+          >
+            <span class="size-2 animate-bounce rounded-full bg-n-brand [animation-delay:-0.2s]" />
+            <span class="size-2 animate-bounce rounded-full bg-n-brand [animation-delay:-0.1s]" />
+            <span class="size-2 animate-bounce rounded-full bg-n-brand" />
+          </div>
           <p v-if="cancelled" role="status">
             {{ t('PLUGENT_TEST_CHAT.cancelledTurn') }}
           </p>
@@ -1040,6 +1132,14 @@ async function simulateQuote(turn) {
           />
         </form>
         <div ref="latest" />
+          </div>
+          <TestChatTracePanel
+            v-if="showTracePanel"
+            :turn="latestTurn"
+            :locale="locale"
+            class="lg:sticky lg:top-6"
+          />
+        </div>
       </template>
     </div>
   </section>

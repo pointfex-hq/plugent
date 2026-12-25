@@ -4,7 +4,7 @@ import { useAccount } from 'dashboard/composables/useAccount';
 import { useAdmin } from 'dashboard/composables/useAdmin';
 import { usePlugentLocale } from './usePlugentLocale';
 import { createWorkspaceRecord, getWorkspace } from './workspaceApi';
-import { workspaceFieldClass } from './workspaceStyles';
+import { workspaceFieldClass, workspaceSelectClass } from './workspaceStyles';
 
 const { accountId, accountScopedRoute } = useAccount();
 const { isAdmin } = useAdmin();
@@ -187,7 +187,7 @@ onBeforeUnmount(() => {
         </div>
         <label class="grid gap-2 text-sm text-n-slate-11">
           {{ t('PLUGENT_ANSWER_PREVIEW.language') }}
-          <select v-model="locale" :class="workspaceFieldClass">
+          <select v-model="locale" :class="workspaceSelectClass" class="w-36">
             <option value="en">
               {{ t('PLUGENT_ANSWER_PREVIEW.english') }}
             </option>
@@ -225,9 +225,11 @@ onBeforeUnmount(() => {
                 {{ field.label }} · {{ field.value }}
               </p>
               <p v-for="variant in item.variants" :key="variant.id">
-                <span v-for="option in variant.options" :key="option.label"
-                  >{{ option.label }} · {{ option.value }}
-                </span>
+                <span class="me-2">{{
+                  variant.options
+                    .map(option => `${option.label} · ${option.value}`)
+                    .join(' / ')
+                }}</span>
                 {{ variant.price_bdt }}
                 {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
               </p>
@@ -357,9 +359,11 @@ onBeforeUnmount(() => {
                 </div>
               </dl>
               <p v-for="variant in item.variants" :key="variant.id">
-                <span v-for="option in variant.options" :key="option.label"
-                  >{{ option.label }} · {{ option.value }}
-                </span>
+                <span class="me-2">{{
+                  variant.options
+                    .map(option => `${option.label} · ${option.value}`)
+                    .join(' / ')
+                }}</span>
                 {{ variant.price_bdt }}
                 {{ t(`PLUGENT_ANSWER_PREVIEW.${variant.stock_state}`) }}
               </p>

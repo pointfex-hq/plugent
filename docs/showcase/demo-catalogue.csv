@@ -1,0 +1,12 @@
+name,sku,kind,category,price_mode,price_bdt,stock,parent_ref,Color,Size,variant_price_bdt,variant_stock,Fabric
+Rong tee,TL-101,product,Apparel,fixed,520,10,rong-tee,Navy,L,550,0,Cotton jersey
+Rong tee,TL-101,product,Apparel,fixed,520,10,rong-tee,Navy,M,520,4,Cotton jersey
+Rong tee,TL-101,product,Apparel,fixed,520,10,rong-tee,Olive,L,560,3,Cotton jersey
+Rong tee,TL-101,product,Apparel,fixed,520,10,rong-tee,Olive,M,540,2,Cotton jersey
+Hawa scarf,TL-102,product,Apparel,fixed,310,8,,,,,,Cotton voile
+Bela cap,TL-103,product,Accessories,fixed,260,0,,,,,,Twill cotton
+Padma bowl,TL-104,product,Homeware,fixed,375,7,,,,,,Stoneware 14 cm
+Bakul cup,TL-105,product,Homeware,fixed,225,12,,,,,,Stoneware 200 ml
+Bakul tray,TL-106,product,Homeware,fixed,640,2,,,,,,Acacia wood
+Kheya journal,TL-107,product,Stationery,fixed,340,15,,,,,,A5 blank 120 gsm
+Renu pen,TL-108,product,Stationery,fixed,85,40,,,,,,Black ink 0.5 mm

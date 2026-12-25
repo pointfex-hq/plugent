@@ -6,10 +6,12 @@ const slots = new Map([
   ['torve', ['torve.json', 'https://api.torveai.com/v1']],
   ['groq', ['groq.json', 'https://api.groq.com/openai/v1']],
   ['groq-backup', ['groq-backup.json', 'https://api.groq.com/openai/v1']],
+  ['tokenharbor', ['tokenharbor.json', 'https://tokenharbor.ai/v1']],
 ]);
 
 function slot(name = 'default') {
-  if (!slots.has(name)) throw Error('Choose default, torve, groq or groq-backup');
+  if (!slots.has(name))
+    throw Error('Choose default, torve, groq, groq-backup or tokenharbor');
   return slots.get(name);
 }
 
