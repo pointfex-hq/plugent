@@ -2,6 +2,8 @@
 
 # Recover only tightly scoped buyer requests. Never parse provider prose as tool arguments.
 class Plugent::Assistant::Agent::EvidenceRecovery
+  Vocabulary = Plugent::Assistant::Agent::PublishedVocabulary
+
   def self.read(name, arguments)
     call = Plugent::Assistant::ProviderContract::ToolCall.new('local', name, arguments, arguments.to_json, false)
     messages = []
@@ -13,6 +15,7 @@ class Plugent::Assistant::Agent::EvidenceRecovery
   # A clarification is premature if a single published item already answers the question.
   def clarification_ref(&)
     args = requested_identity
+    args ||= { 'item_id' => @item } if @codes.empty? && @item.is_a?(Integer)
     return unless args && simple_lookup?
 
     verified_ref(self.class.read('get_product_details', args, &), args)
@@ -38,7 +41,7 @@ class Plugent::Assistant::Agent::EvidenceRecovery
 
   def requested_identity
     return { 'sku' => @codes.first } if @codes.one?
-    return unless @codes.empty? && @item.is_a?(Integer) && @route[:item_id] == @item
+    return unless @codes.empty? && @item.is_a?(Integer) && (@hint&.dig(:use_selected) || selected_reference?)
 
     { 'item_id' => @item }
   end
@@ -51,7 +54,7 @@ class Plugent::Assistant::Agent::EvidenceRecovery
   end
 
   def simple_lookup?
-    %w[price stock lookup].include?(@route[:intent]) && @route[:variant_options].blank? && @codes.size <= 1
+    @codes.size <= 1 && !Plugent::Assistant::OfflinePatterns::COMPOUND.match?(@text)
   end
 
   # Routing hints such as "hobe" and "koto" are too broad to select a fact.
@@ -82,7 +85,9 @@ class Plugent::Assistant::Agent::EvidenceRecovery
     # Field titles come from this shop. Ambiguous labels require model selection.
     question = item.values_at('name', 'sku').compact_blank.reduce(@text) { |text, value| text.gsub(value.downcase, ' ') }
     tokens = field_tokens(question)
-    fields = item['field_labels'].to_h.select { |_, label| (field_tokens(label) & tokens).any? }
+    labels = item['field_labels'].to_h
+    exact = Vocabulary.requested_fields(question, labels)
+    fields = exact.empty? ? labels.select { |_, label| (field_tokens(label) & tokens).any? } : labels.slice(*exact)
     basic = requested_kind(question)
     return if fields.size > 1 || (fields.any? && basic)
 
@@ -100,10 +105,23 @@ class Plugent::Assistant::Agent::EvidenceRecovery
     @text = message.unicode_normalize(:nfkc).downcase.tr('০১২৩৪৫৬৭৮৯', '0123456789').strip.squish
     @item = state.to_h.dig('selected_item', 'id')
     @codes = Plugent::Assistant::Agent::VariantMatcher.extract_skus(@text)
-    @route = Plugent::Assistant::Router.new.call(@text, context: { item_id: @item })
-    # A bare follow-up can refer to an accepted selection even without a pronoun.
-    follow_up = Plugent::Assistant::OfflinePatterns.match(@text)
-    @route = @route.merge(item_id: @item) if follow_up&.dig(:use_selected) && @codes.empty?
+    # An optional exact fast path cannot choose or exclude a model tool.
+    @hint = Plugent::Assistant::OfflinePatterns.match(@text)
+  end
+
+  # A pronoun can narrow a read to the accepted item. It never supplies
+  # a value or selects a field on its own.
+  def selected_reference?
+    @text.match?(/\b(?:this|that|it|eta|oita|eita)\b|এটা|ওটা|এটির|ওটির|ওইটার/)
+  end
+
+  def prefetch_identity
+    return unless simple_lookup?
+    # Let the model supply variant_query before spending a detail read on a partial page.
+    return if Plugent::Assistant::Agent::VariantMatcher::SIZE_PATTERN.match?(@text)
+    return unless @hint || requested_kind(@text)
+
+    requested_identity
   end
 
   def detail_ref(message)

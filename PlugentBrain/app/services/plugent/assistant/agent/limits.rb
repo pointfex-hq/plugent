@@ -16,7 +16,10 @@ class Plugent::Assistant::Agent::Limits
   attr_reader(*DEFAULTS.keys)
 
   def self.from_env(overrides = {})
+    agentic = Plugent::Assistant::PreviewMode.engine == 'agentic'
     values = DEFAULTS.each_with_object({}) do |(key, (default, range, env_key, kind)), acc|
+      default = 10 if agentic && key == :max_tool_calls
+      default = range.end if agentic && key == :max_output_chars
       raw = overrides.key?(key) ? overrides[key] : ENV[env_key].presence
       acc[key] = parse_value(raw, default, range, kind)
     end

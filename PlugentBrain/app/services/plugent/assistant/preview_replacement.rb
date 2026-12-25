@@ -14,9 +14,9 @@ module Plugent::Assistant::PreviewReplacement
     { id: yield(input['turn_id']), previous_text: previous, digest: digest_text(previous) }
   end
 
-  def prepare(text, photo, prior)
+  def prepare(text, photo, prior, &resolve_skus)
     combined, digest = text_and_digest(text, photo, prior)
-    prepared = Plugent::Assistant::PreviewInput.prepare(combined, correction: (text if prior))
+    prepared = Plugent::Assistant::PreviewInput.prepare(combined, correction: (text if prior), &resolve_skus)
     prepared.merge(digest: digest, input_digest: digest_text(combined))
   end
 

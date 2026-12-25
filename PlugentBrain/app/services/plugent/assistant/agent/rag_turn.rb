@@ -18,19 +18,6 @@ class Plugent::Assistant::Agent::RagTurn
   SUMMARY_CHARS = 160
   LOW_STOCK = 3
 
-  # Buyer words that name who an item is for, matched as whole words after common Bangla endings are removed.
-  RECIPIENTS = {
-    men: %w[abbu abba baba father dad daddy papa bhai bhaiya brother husband swami jamai dada chele son boyfriend men mens gents
-            বাবা আব্বু আব্বা ভাই ভাইয়া স্বামী জামাই দাদা ছেলে],
-    women: %w[ammu amma ma mother mom mum bon apu sister wife bou stri meye daughter khala fupu nani dadi girlfriend women womens ladies
-              মা মায়ের আম্মু আম্মা বোন আপু বউ স্ত্রী মেয়ে খালা নানি দাদি]
-  }.transform_values(&:to_set).freeze
-  WORD_ENDINGS = /(?:yer|der|er|ke|re|ra|r|য়ের|দের|ের|কে|র)\z/
-  # A published field or category value that marks an item for one group only.
-  ITEM_GROUP = {
-    men: /\A(?:men|man|gents?|male|boys?|পুরুষ|ছেলে)(?:'?s)?\z/i,
-    women: /\A(?:women|woman|ladies|lady|female|girls?|মহিলা|নারী|মেয়ে)(?:'?s)?\z/i
-  }.freeze
   BUDGET_PATTERNS = [
     /(?:budget|bajet|বাজেট|under|below|within|max(?:imum)?|less than|up ?to)\s*(?:of\s*)?(?:tk\.?|taka|bdt|৳|টাকা)?\s*([\d০-৯][\d০-৯,]*)/i,
     /([\d০-৯][\d০-৯,]*)\s*(?:tk\.?|taka|bdt|৳|টাকা)?\s*(?:r|er|ar|এর|ের|র)?\s*(?:moddhe|modhe|moddhey|vitore|bhitore|niche|মধ্যে|ভিতরে|নিচে)/i
@@ -49,16 +36,16 @@ class Plugent::Assistant::Agent::RagTurn
     Never invent a product, price, discount, delivery time or policy.
     When the buyer is browsing or wants a suggestion, recommend up to three fitting items with their price and one short reason each,
     then ask one short question that moves the sale on, such as size, colour, budget or who it is for.
-    Match the person: a father, brother or husband needs men's or unisex items; a mother, sister or wife needs women's or unisex items. Ask if unsure.
-    Keep every suggestion within the buyer's budget. Add prices together only when the buyer asks for a total.
+    Respect stated preferences. Never infer preferences from a relationship. Ask if unsure.
+    Keep every suggestion within the buyer's budget. Never calculate totals or confirm orders.
     A short follow-up such as "XL ache?" refers to the items in your previous reply. If it could mean several items, ask which one.
     If the shop data does not answer the question, say you are not sure and suggest checking with the shop owner.
-    For a total, multiply each price by its quantity, add the delivery fee for the buyer's area and show the sum.
+    A total requires the verified quote tool, unavailable in this preview. Offer to check with the shop.
     Keep replies under 120 words in plain text. Do not use markdown such as ** or #, and no tables.
   TEXT
 
   def self.mode
-    ENV['PLUGENT_REPLY_MODE'] == 'rag' ? 'rag' : 'agent'
+    Plugent::Assistant::PreviewMode.engine
   end
 
   def self.top_k
@@ -102,14 +89,16 @@ class Plugent::Assistant::Agent::RagTurn
   end
 
   def payload(response, language, limit)
+    return unless response.finish_reason == 'stop'
+
     text = response.content.to_s.strip
     fence = /\A\x60{3}[a-z]*[ \t]*\r?\n(.*?)\r?\n\x60{3}\z/im.match(text)
     text = fence[1].strip if fence
     # Test Chat and Messenger show plain text, so drop bold and heading marks.
     text = text.gsub(/\*\*(.+?)\*\*/m, '\\1').gsub(/__(.+?)__/m, '\\1').gsub(/^[ \t]*\#{1,6}[ \t]+/, '').strip
-    return if text.empty?
+    return if text.empty? || text.size > limit
 
-    { outcome: 'answer', reason_code: 'rag_model_text', language: language, reply_text: text[0, limit], sources: [], observed: {} }
+    { outcome: 'answer', reason_code: 'rag_model_text', language: language, reply_text: text, sources: [], observed: {} }
   end
 
   private
@@ -120,10 +109,10 @@ class Plugent::Assistant::Agent::RagTurn
   end
 
   # A short follow-up such as "eta koto?" also searches the previous question, with that question's
-  # budget and recipient unless the new message names its own.
+  # budget unless the new message names its own.
   def candidates(message, previous)
     rows = search(message)
-    if rows.size < @top_k && previous.present?
+    if rows.empty? && previous.present? && @hints.empty?
       @hints = hints(previous).merge(@hints)
       rows = (rows + search(previous)).uniq { |row| row[:id] }
     end
@@ -132,11 +121,10 @@ class Plugent::Assistant::Agent::RagTurn
     rows
   end
 
-  # Over-fetch when a recipient is named, because items for the other group are dropped after their details are read.
   def search(query, browse: false)
     return [] if query.blank? && !browse
 
-    limit = [@hints[:for] ? @top_k + 2 : @top_k, MAX_SEARCH_ROWS].min
+    limit = [@top_k, MAX_SEARCH_ROWS].min
     arguments = { 'limit' => limit }
     arguments['query'] = query.to_s.strip[0, 120] unless browse
     arguments['max_price_bdt'] = @hints[:max_price_bdt] if @hints[:max_price_bdt]
@@ -145,44 +133,33 @@ class Plugent::Assistant::Agent::RagTurn
     Array(rows).select { |row| row.is_a?(Hash) && row[:id].is_a?(Integer) }
   end
 
-  # Reads details for the best rows. An item whose published fields mark it for the other group is skipped.
-  # Without details a row is kept only when no recipient was named, because it cannot be checked.
   def pick(rows)
     kept = []
     rows.each do |row|
       break if kept.size >= @top_k
 
-      item = (read('get_product_details', { 'item_id' => row[:id] }) || {})[:item]
-      if item.nil?
-        kept << row unless @hints[:for]
-      elsif !other_group?(item)
-        kept << item
-      end
+      details = read('get_product_details', { 'item_id' => row[:id] })
+      next unless details.is_a?(Hash) && details[:found] && details.dig(:item, :id) == row[:id]
+
+      kept << details[:item]
     end
     kept
   end
 
-  def other_group?(item)
-    return false unless @hints[:for]
-
-    values = [item[:category], *Array(item[:custom_fields]&.values)].select { |value| value.is_a?(String) }.map(&:strip)
-    other = @hints[:for] == :men ? :women : :men
-    values.any? { |value| value.match?(ITEM_GROUP[other]) } && values.none? { |value| value.match?(ITEM_GROUP[@hints[:for]]) }
-  end
-
-  # Budget and recipient from the buyer's own words. Both groups named, or none, means no recipient filter.
   def hints(text)
     text = text.to_s.downcase
-    words = text.scan(/[\p{L}\p{M}]+/).flat_map { |word| [word, word.sub(WORD_ENDINGS, '')] }
-    groups = RECIPIENTS.select { |_group, set| words.any? { |word| set.include?(word) } }.keys
     budget = BUDGET_PATTERNS.lazy.filter_map { |pattern| pattern.match(text)&.[](1) }.first
     budget = Integer(budget.tr('০-৯', '0-9').delete(','), 10) if budget
-    { for: groups.one? ? groups.first : nil, max_price_bdt: budget&.between?(1, 9_999_999) ? budget : nil }.compact
+    { max_price_bdt: budget&.between?(1, 9_999_999) ? budget : nil }.compact
   end
 
   def knowledge(message)
     data = read('search_shop_knowledge', { 'query' => message.to_s.strip[0, 120], 'limit' => KNOWLEDGE_TOP_K })
-    Array(data.is_a?(Hash) ? data[:entries] : data).select { |row| row.is_a?(Hash) }.first(KNOWLEDGE_TOP_K)
+    return [] if data.is_a?(Hash) && data[:coverage_complete] == false
+
+    Array(data.is_a?(Hash) ? data[:entries] : data).select do |row|
+      row.is_a?(Hash) && row[:body_complete] != false && row[:body].to_s.size <= KNOWLEDGE_CHARS
+    end.first(KNOWLEDGE_TOP_K)
   end
 
   def read(name, arguments)
@@ -233,7 +210,7 @@ class Plugent::Assistant::Agent::RagTurn
     lines = ['SHOP DATA']
     lines << "Categories: #{data[:categories].join(', ')}" if data[:categories].any?
     filters = data[:filters] || {}
-    applied = [("for #{filters[:for]} or everyone" if filters[:for]), ("up to #{money(filters[:max_price_bdt])}" if filters[:max_price_bdt])].compact
+    applied = [("up to #{money(filters[:max_price_bdt])}" if filters[:max_price_bdt])].compact
     lines << "Products matching this question (#{applied.join(', ')}):" if applied.any?
     lines << 'Products matching this question:' if applied.empty?
     lines.concat(data[:products].any? ? data[:products].map { |item| product_line(item, data[:labels]) } : ['- none found'])
@@ -261,13 +238,17 @@ class Plugent::Assistant::Agent::RagTurn
 
   def availability(item)
     variants = Array(item[:variants]).select { |variant| variant.is_a?(Hash) }
+    return 'Variant stock not confirmed' if variants.empty? && (item[:variants_truncated] || item[:total_variants].to_i.positive?)
     return stock_word(item[:stock_state], item[:stock]) if variants.empty?
 
     base = item[:price_bdt]
-    available, sold_out = variants.partition { |variant| variant[:stock_state] == 'in_stock' || variant[:stock].to_i.positive? }
+    available, others = variants.partition { |variant| variant[:stock_state] == 'in_stock' }
+    sold_out, unknown = others.partition { |variant| variant[:stock_state] == 'out_of_stock' }
     text = []
     text << "Available: #{available.map { |variant| variant_label(variant, base) }.join(', ')}" if available.any?
     text << "Sold out: #{sold_out.map { |variant| variant_label(variant, base, stock: false) }.join(', ')}" if sold_out.any?
+    text << "Stock not recorded: #{unknown.map { |variant| variant_label(variant, base, stock: false) }.join(', ')}" if unknown.any?
+    text << 'Partial variant list. Other options are unconfirmed' if item[:variants_truncated]
     text.join('. ')
   end
 
@@ -298,6 +279,7 @@ class Plugent::Assistant::Agent::RagTurn
 
   def knowledge_line(entry)
     text = "- #{entry[:title]}: #{entry[:body].to_s[0, KNOWLEDGE_CHARS]}"
+    text += " Applies to: #{entry[:scope_label]}." if entry[:scope_label].present?
     text += " Conditions: #{entry[:conditions]}." if entry[:conditions].present?
     text += " Exceptions: #{entry[:exceptions]}." if entry[:exceptions].present?
     text += " Valid until #{entry[:expires_at].to_s[0, 10]}." if entry[:expires_at].present?

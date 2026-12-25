@@ -21,7 +21,12 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::V1::Accounts::Pluge
       item = catalogue_item!(account, params[:id])
       images = images_for(item)
       warnings = item.kind == 'product' && images.empty? ? ['image_missing'] : []
-      serialize_item(item).merge(variants: variants_for(item), images: images, readiness: warnings)
+      result = serialize_item(item).merge(variants: variants_for(item), images: images, readiness: warnings)
+      if params[:workspace] == 'true'
+        result[:published] = ::Plugent::PublishedShopData.new(account.id).published_item(item.id)
+        result[:detail_limit] = ::Plugent::CatalogueFields::MAX_DETAILS
+      end
+      result
     end
     render json: { data: data }
   end
@@ -72,7 +77,25 @@ class Api::V1::Accounts::Plugent::CatalogueController < Api::V1::Accounts::Pluge
     items = scope.order(:id).limit(PAGE_SIZE + 1).to_a
     page = items.first(PAGE_SIZE)
     next_cursor = page.last.id.to_s if items.size > PAGE_SIZE
-    { data: page.map { |item| serialize_item(item) }, meta: { next_cursor: next_cursor } }
+    meta = { next_cursor: next_cursor }
+    if params[:workspace] == 'true'
+      if cursor.nil?
+        fields = ::Plugent::ShopField.where(account_id: account.id).where.not(publication: 'retired').order(:id)
+        meta[:labels] = fields.select { |field| field.publication == 'published' && field.definition['uses'].include?('display') }
+                              .to_h { |field| [field.storage_key, field.definition['label']] }
+        meta[:private_count] = fields.count { |field| field.publication == 'private' }
+        version = ::Plugent::PublicationVersion.find_by(account_id: account.id)
+        meta[:pending] = version.present? && version.version > version.published_version
+      end
+      # List projections exclude private values and long descriptions, even for the Owner.
+      data = page.map do |item|
+        item.slice(:id, :revision, :name, :sku, :kind, :category, :stock, :status, :price_mode)
+            .merge(price_bdt: item.price_bdt && ::Plugent::Money.format(item.price_bdt),
+                   custom_fields: item.custom_fields.except('assistant_aliases'))
+      end
+      return { data: data, meta: meta }
+    end
+    { data: page.map { |item| serialize_item(item) }, meta: meta }
   end
 
   def valid_cursor?(cursor)

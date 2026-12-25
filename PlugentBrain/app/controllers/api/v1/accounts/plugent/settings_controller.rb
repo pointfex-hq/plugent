@@ -79,7 +79,7 @@ class Api::V1::Accounts::Plugent::SettingsController < Api::V1::Accounts::Plugen
 
   def settings_response(settings)
     reason = ::Plugent::Assistant::PreviewPolicy.new(settings).disabled_reason
-    { data: serialize(settings), meta: { test_chat: { enabled: reason.nil?, reason: reason } } }
+    { data: serialize(settings), meta: { preview_mode: ::Plugent::Assistant::PreviewMode.label, test_chat: { enabled: reason.nil?, reason: reason } } }
   end
 
   def serialize(settings)

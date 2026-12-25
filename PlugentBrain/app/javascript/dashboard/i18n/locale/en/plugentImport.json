@@ -15,7 +15,7 @@
     "notes": {
       "invalid_row": "The row does not match the template.",
       "invalid_value": "Check the value in this field.",
-      "image_not_supported": "Remove the image reference. Upload private images from the item after importing.",
+      "image_not_supported": "Remove the image reference from the CSV.",
       "image_missing": "No image attached. This row can still be imported.",
       "duplicate_sku": "This SKU is already in use.",
       "unchanged": "This SKU already has the same values. Nothing will change.",

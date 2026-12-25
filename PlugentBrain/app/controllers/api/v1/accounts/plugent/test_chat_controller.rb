@@ -88,8 +88,7 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   end
 
   def recheck_presented_evidence(presented, conversation_key)
-    has_evidence = Array(presented[:sources]).any? || Array(presented[:evidence_dependencies]).any?
-    return presented unless presented[:outcome] == 'answer' && has_evidence
+    return presented unless ::Plugent::Assistant::TurnResult.evidence_required?(presented)
 
     account_id = params[:account_id].to_i
     context = ::Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: current_user)

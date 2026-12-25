@@ -9,6 +9,22 @@ module Plugent::Assistant::Agent::QuoteReply
 
   module_function
 
+  QUESTIONS = {
+    'variant_required' => ['Which option would you like?', 'কোন অপশনটি চান?', 'Kon option ta chan?'],
+    'quote_mismatch' => ['Could you confirm the items, quantities and delivery area?',
+                         'পণ্য, পরিমাণ আর ডেলিভারির এলাকা নিশ্চিত করবেন?', 'Product, quantity ar delivery area confirm korben?'],
+    'quantity_unavailable' => ['Would you like to check a different quantity?',
+                               'অন্য পরিমাণ যাচাই করতে চান?', 'Onno quantity check korte chan?']
+  }.freeze
+
+  def clarification(failure, language)
+    choices = QUESTIONS[failure]
+    return unless choices
+
+    index = { 'en' => 0, 'bn' => 1, 'mixed' => 1, 'banglish' => 2 }.fetch(language, 0)
+    { outcome: 'safe_fallback', reason_code: 'quote_clarification', language: language, reply_text: choices[index], sources: [] }
+  end
+
   def render(data, language)
     subtotal, fee, total = data.values_at(:subtotal_bdt, :delivery_fee_bdt, :total_bdt)
     return unless Plugent::Money.valid?(subtotal)
@@ -55,6 +71,29 @@ module Plugent::Assistant::Agent::QuoteReply
     location = Plugent::Assistant::Agent::SessionDetails.locality(meta[:location])
     lines << [location&.titleize, totals].compact.join(' — ')
     lines.join("\n")
+  end
+
+  # Never put this transient view, a price or an expiry in accepted cart memory.
+  def proposal(payload, meta)
+    data = payload.fetch(:data)
+    internal = payload.fetch(:internal_meta)
+    expiry = [5.minutes.from_now.to_i, internal[:offer_expires_at]].compact.min
+    location = Plugent::Assistant::Agent::SessionDetails.locality(meta[:location])
+    state = if data[:offer_unresolved] || (internal[:offer] && !internal[:offer_expires_at])
+              'offer'
+            elsif !location || !data[:total_bdt] || !data[:delivery_fee_bdt]
+              'delivery'
+            else
+              'ready'
+            end
+    rows = data[:lines].map do |line|
+      item = meta[:items].fetch(line[:item_id])
+      variant = meta[:variants][line[:variant_id]]
+      line.slice(:quantity, :unit_price_bdt, :subtotal_bdt).merge(name: item[:name], sku: item[:sku], options: variant&.dig(:options)&.values)
+    end
+    amounts = data.slice(:subtotal_bdt, :discount_bdt)
+    amounts.merge!(data.slice(:delivery_fee_bdt, :total_bdt)) if state == 'ready'
+    amounts.merge(lines: rows, location: location, state: state, expires_at: expiry)
   end
 
   def fee_facts(payload, language)

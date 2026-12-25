@@ -61,6 +61,8 @@ class Plugent::Assistant::Agent::EvidenceRechecker
 
       offer = Plugent::Assistant::CartOffer.current(account_id, BigDecimal(dep['subtotal']))
       offer.dig(:source, :id) == dep['id'] && !!offer[:unresolved] == dep['unresolved']
+    when 'knowledge_window'
+      dep['until'].is_a?(Numeric) && Time.current.to_f < dep['until']
     when 'publication_version'
       return false unless dep['version'].is_a?(Integer) && dep['version'] >= 0
 

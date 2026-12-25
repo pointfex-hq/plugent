@@ -32,19 +32,23 @@ class Plugent::Assistant::Tools::SearchShopKnowledge
 
       result = load_candidates(account.id, item: item, query: query, variant_id: variant_id, vector: vector)
       ranked = rank_entries(result, query, item)
-      selected = ranked.first(limit)
-      build_response(selected, item, variant, coverage_complete: !result.scan_capped && ranked.size <= limit)
-        .merge(internal_meta: { matches: match_counts(selected, result, query, item) })
+      selected, response = result_page(ranked, arguments, limit, item, variant, result.scan_capped)
+      response.merge(internal_meta: { matches: match_counts(selected, result, query, item) })
     end
   end
 
   private
 
+  def result_page(ranked, _arguments, limit, item, variant, capped)
+    selected = ranked.first(limit)
+    [selected, build_response(selected, item, variant, coverage_complete: !capped && ranked.size <= limit)]
+  end
+
   def load_candidates(account_id, item:, query:, variant_id:, vector:)
     Plugent::Assistant::Tools::KnowledgeSearchQuery.new(
       account_id: account_id,
       item: item,
-      variant_id: variant_id, max_scan: MAX_SCAN
+      variant_id: variant_id, max_scan: self.class::MAX_SCAN
     ).fetch(query, vector: vector)
   end
 

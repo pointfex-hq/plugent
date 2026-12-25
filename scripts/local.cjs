@@ -79,7 +79,7 @@ async function local() {
     throw Error('Health check failed. Inspect local Rails and worker logs.');
   };
   if (['live-init', 'live', 'offline'].includes(mode)) {
-    const privateFile = path.join(state, 'live.json');
+    const privateFile = require('./provider-slot.cjs').resolveSlot(state, mode === 'live' ? process.argv[3] : undefined);
     if (mode === 'live-init') {
       if (!fs.existsSync(privateFile)) {
         const config = {
@@ -96,6 +96,7 @@ async function local() {
       let profile;
       try {
         profile = JSON.parse(fs.readFileSync(privateFile, 'utf8').replace(/^\uFEFF/, ''));
+        require('./provider-slot.cjs').checkSlot(process.argv[3], profile);
         const endpoint = new URL(profile.baseUrl);
         const freeLaguna = profile.baseUrl === 'https://api.torveai.com/v1' &&
           profile.model === 'laguna-xs-2-1' && profile.inputUsdPerMillion === 0 && profile.outputUsdPerMillion === 0;
@@ -108,7 +109,7 @@ async function local() {
         // Optional local opt-in that shows unverified model wording instead of a fallback. Absent means off.
         const validRelaxed = profile.relaxedReplies === undefined || typeof profile.relaxedReplies === 'boolean';
         // Optional single-call retrieval mode and its product count. Absent means the verified agent.
-        const validMode = [undefined, 'agent', 'rag'].includes(profile.replyMode) &&
+        const validMode = [undefined, 'agent', 'rag', 'agentic'].includes(profile.replyMode) &&
           (profile.ragTopK === undefined || (Number.isInteger(profile.ragTopK) && profile.ragTopK >= 1 && profile.ragTopK <= 7));
         if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !validRelaxed || !validMode ||
             !/^[\w./:-]{1,100}$/.test(profile.model) || typeof profile.apiKey !== 'string' ||
@@ -116,7 +117,7 @@ async function local() {
             !Number.isFinite(profile.dailyBdt) || profile.dailyBdt > 100000 ||
             !Number.isSafeInteger(profile.dailyBdt * 1e6) || profile.dailyBdt * 1e6 < 1) throw Error();
       } catch {
-        throw Error('Run live-init and complete live.json with an HTTPS API root, model, key, valid USD rates ' +
+        throw Error('Complete the selected private profile with an HTTPS API root, model, key, valid USD rates ' +
           '(cachedInputUsdPerMillion optional, at most the input rate) and daily BDT cap.');
       }
       env.PLUGENT_PROFILE_FILE = privateFile;
@@ -128,7 +129,12 @@ async function local() {
         ? String(profile.cachedInputUsdPerMillion) : '';
       env.PLUGENT_DAILY_CAP = String(profile.dailyBdt * 1e6);
       env.PLUGENT_RELAXED_REPLIES = profile.relaxedReplies === true ? 'true' : 'false';
-      env.PLUGENT_REPLY_MODE = profile.replyMode === 'rag' ? 'rag' : 'agent';
+      env.PLUGENT_REPLY_MODE = profile.replyMode ?? 'agent';
+      // Agentic uses Agent::Limits defaults. Preserve historical worker limits for other modes.
+      if (env.PLUGENT_REPLY_MODE !== 'agentic') {
+        env.PLUGENT_AGENT_MAX_ROUNDS = '6';
+        env.PLUGENT_AGENT_MAX_TOOL_CALLS = '10';
+      }
       env.PLUGENT_RAG_TOP_K = String(profile.ragTopK ?? 5);
       flags.push('-f', 'ops/local/live.yaml');
     }

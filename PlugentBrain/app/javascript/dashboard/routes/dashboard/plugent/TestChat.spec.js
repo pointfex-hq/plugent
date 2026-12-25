@@ -26,7 +26,9 @@ vi.mock('./workspaceApi', () => ({
 let wrapper;
 
 function mountTestChat() {
-  wrapper = shallowMount(TestChat);
+  wrapper = shallowMount(TestChat, {
+    global: { stubs: { TestChatQuote: false } },
+  });
   return wrapper;
 }
 
@@ -117,6 +119,110 @@ it('keeps the new shop settings when a previous shop save finishes late', async 
   expect(toggle.element.checked).toBe(true);
   expect(toggle.element.disabled).toBe(false);
 });
+
+it.each(['Verified', 'Relaxed', 'RAG 3', 'RAG 5', 'Agentic'])(
+  'shows the server-selected %s profile before sending',
+  async mode => {
+    getWorkspace.mockImplementation((_shop, path) =>
+      Promise.resolve({
+        data: {
+          data: {},
+          meta: path === 'settings' ? { preview_mode: mode } : {},
+        },
+      })
+    );
+    const view = mountTestChat();
+    await flushPromises();
+    expect(view.get('[data-testid="preview-mode"]').text()).toContain(mode);
+    expect(view.text().includes('checks published shop data')).toBe(
+      mode === 'Agentic'
+    );
+    expect(view.text().includes('previous preview reply')).toBe(
+      mode === 'Agentic'
+    );
+  }
+);
+
+it('distinguishes an incomplete generation from an unavailable provider', async () => {
+  createWorkspaceRecord.mockResolvedValueOnce({
+    data: {
+      data: {
+        turn_id: '11111111-1111-1111-1111-111111111111',
+        preview_session_id: 'signed-session-token',
+        status: 'completed',
+        outcome: 'safe_fallback',
+        reason_code: 'output_truncated',
+        reply_text: 'Please try again.',
+        sources: [],
+      },
+    },
+  });
+  const view = mountTestChat();
+  await flushPromises();
+  await view.get('#plugent-preview-text').setValue('Describe the range');
+  await view.get('form').trigger('submit');
+  await flushPromises();
+  expect(view.text()).toContain('The answer was cut short');
+});
+
+it.each([
+  [null, 'No calculator result'],
+  ['complete', 'Inputs and AI wording remain unverified'],
+  ['partial', 'No final total'],
+  ['conditional', 'depends on the delivery area'],
+  ['unknown', 'could not be checked'],
+])(
+  'labels unverified Agentic replies with calculator status %s',
+  async (calculation, label) => {
+    createWorkspaceRecord.mockResolvedValueOnce({
+      data: {
+        data: {
+          turn_id: '11111111-1111-1111-1111-111111111111',
+          preview_session_id: 'signed-session-token',
+          status: 'completed',
+          outcome: 'answer',
+          reason_code: 'agentic_model_text',
+          trace: {
+            events: calculation
+              ? [
+                  {
+                    type: 'tool_call',
+                    tool: 'calculate_quote',
+                    status: 'ok',
+                    calculation,
+                    round: 1,
+                    resolved_lines: [
+                      { item_id: 72, variant_id: 13, quantity: 4 },
+                      { item_id: 'private-text', quantity: 2 },
+                    ],
+                  },
+                ]
+              : [],
+          },
+          reply_text: 'What would you like to explore?',
+          sources: [],
+        },
+      },
+    });
+    const view = mountTestChat();
+    await flushPromises();
+    await view.get('#plugent-preview-text').setValue('Hello');
+    await view.get('form').trigger('submit');
+    await flushPromises();
+    expect(view.text()).toContain('Agentic mode');
+    expect(view.get('[data-testid="calculator-note"]').text()).toContain(label);
+    if (calculation) {
+      expect(view.text()).toContain('Item #72 · Variant #13 · Qty 4');
+      expect(view.text()).not.toContain('private-text');
+      view.vm.locale = 'bn';
+      await flushPromises();
+      expect(view.text()).toContain('পণ্য #72 · ভ্যারিয়েন্ট #13 · পরিমাণ 4');
+      view.vm.locale = 'en';
+      await flushPromises();
+    }
+    expect(view.text()).toContain('Unverified AI reply');
+  }
+);
 
 it('renders the agent reply, sources, and owner-only execution trace for completed text turns', async () => {
   const completedTurn = {
@@ -212,6 +318,8 @@ it('shows prompt and cached tokens per round and names every business tool', asy
               tool: 'search_catalogue',
               status: 'ok',
               duration_ms: 20,
+              scan_complete: true,
+              all_returned: false,
               matches: { exact: 1, keyword: 2, spelling: 0, meaning: 1 },
             },
             {
@@ -250,6 +358,7 @@ it('shows prompt and cached tokens per round and names every business tool', asy
   ]);
   expect(trace.text()).toContain('list_catalogue_overview (ok)');
   expect(trace.text()).toContain('calculate_quote (ok)');
+  expect(trace.text()).toContain('Scan complete · Some results omitted');
   const matches = () =>
     trace.findAll('[data-testid="trace-matches"]').map(item => item.text());
   expect(matches()).toEqual([
@@ -272,39 +381,56 @@ it('shows prompt and cached tokens per round and names every business tool', asy
   view.vm.locale = 'en';
 });
 
-it('renders safe fallback notice on provider failure without leaking internals', async () => {
-  createWorkspaceRecord.mockResolvedValueOnce({
-    data: {
+it.each([null, 19])(
+  'renders provider rate limits with optional delay %s',
+  async delay => {
+    createWorkspaceRecord.mockResolvedValueOnce({
       data: {
-        turn_id: '22222222-2222-2222-2222-222222222222',
-        preview_session_id: 'signed-session-token',
-        status: 'completed',
-        outcome: 'safe_fallback',
-        reason_code: 'provider_quota',
-        reply_text: 'Sorry, I cannot confirm that right now.',
-        sources: [],
-        trace: {
-          provider: 'groq',
-          model: 'openai/gpt-oss-20b',
-          rounds: 1,
-          tool_calls: 0,
-          duration_ms: 150,
-          events: [],
+        data: {
+          turn_id: '22222222-2222-2222-2222-222222222222',
+          preview_session_id: 'signed-session-token',
+          status: 'completed',
+          outcome: 'safe_fallback',
+          reason_code: 'provider_quota',
+          reply_text: 'Sorry, I cannot confirm that right now.',
+          sources: [],
+          trace: {
+            provider: 'groq',
+            model: 'openai/gpt-oss-20b',
+            rounds: 1,
+            tool_calls: 0,
+            duration_ms: 150,
+            events: [
+              {
+                type: 'provider_error',
+                http_status: 429,
+                retry_after_seconds: delay,
+              },
+            ],
+          },
         },
       },
-    },
-  });
+    });
 
-  const view = mountTestChat();
-  await flushPromises();
+    const view = mountTestChat();
+    await flushPromises();
 
-  await view.get('#plugent-preview-text').setValue('Hello');
-  await view.get('form').trigger('submit');
-  await flushPromises();
+    await view.get('#plugent-preview-text').setValue('Hello');
+    await view.get('form').trigger('submit');
+    await flushPromises();
 
-  expect(view.text()).toContain('Sorry, I cannot confirm that right now.');
-  expect(view.text()).toContain('Safe fallback used (provider_quota).');
-});
+    expect(view.text()).toContain('Sorry, I cannot confirm that right now.');
+    expect(view.text()).toContain(
+      delay
+        ? 'wait of 19 seconds'
+        : 'The AI provider reached its request limit.'
+    );
+    view.vm.locale = 'bn';
+    await flushPromises();
+    expect(view.text()).toContain(delay ? '19 সেকেন্ড' : 'অনুরোধের সীমা');
+    view.vm.locale = 'en';
+  }
+);
 
 it.each(['channel_disabled', 'environment_disabled'])(
   'keeps the global switch editable but blocks submission for %s',
@@ -434,6 +560,147 @@ const completed = {
   },
 };
 
+function quoteResponse() {
+  return {
+    data: {
+      data: {
+        ...completed.data.data,
+        turn_id: 'quote-turn',
+        outcome: 'answer',
+        publication_version: 9,
+        quote_preview: {
+          state: 'ready',
+          lines: [
+            {
+              name: 'Loom',
+              sku: 'AA-93',
+              quantity: 2,
+              unit_price_bdt: '80.00',
+              subtotal_bdt: '160.00',
+            },
+          ],
+          subtotal_bdt: '160.00',
+          delivery_fee_bdt: '60.00',
+          total_bdt: '220.00',
+          expires_at: Math.floor(Date.now() / 1000) + 60,
+        },
+      },
+    },
+  };
+}
+
+it('simulates a quote only after rechecking the same turn', async () => {
+  const response = quoteResponse();
+  createWorkspaceRecord.mockResolvedValueOnce(response);
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view);
+  const card = view.get('[data-testid="quote-preview"]');
+  expect(card.text()).toContain('৳220.00');
+  expect(view.text()).toContain('publication 9');
+  getWorkspace.mockResolvedValueOnce(response);
+  await card.get('button[type="button"]').trigger('click');
+  await flushPromises();
+  expect(getWorkspace).toHaveBeenCalledWith(
+    1,
+    'test_chat/turns/quote-turn',
+    expect.any(Object)
+  );
+  expect(card.text()).toContain('No order was placed');
+  expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+  view.vm.locale = 'bn';
+  await flushPromises();
+  expect(card.text()).toContain('কোনো অর্ডার হয়নি');
+  view.vm.locale = 'en';
+});
+
+it('expires the preview without triggering a confirmation or sending again', async () => {
+  vi.useFakeTimers();
+  try {
+    createWorkspaceRecord.mockResolvedValueOnce(quoteResponse());
+    const view = mountTestChat();
+    await flushPromises();
+    await submitPreview(view);
+    const card = view.get('[data-testid="quote-preview"]');
+    expect(card.get('button').attributes('type')).toBe('button');
+    await vi.advanceTimersByTimeAsync(61000);
+    expect(card.text()).toContain('Quote expired');
+    expect(card.find('button').exists()).toBe(false);
+    expect(createWorkspaceRecord).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('blocks a suppressed recheck and hides the old amount', async () => {
+  createWorkspaceRecord.mockResolvedValueOnce(quoteResponse());
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view);
+  getWorkspace.mockResolvedValueOnce({
+    data: { data: { outcome: 'suppressed' } },
+  });
+  const card = view.get('[data-testid="quote-preview"]');
+  await card.get('button').trigger('click');
+  await flushPromises();
+  expect(card.text()).toContain('no longer be verified');
+  expect(card.text()).not.toContain('220.00');
+  expect(view.text()).not.toContain('Current answer');
+  expect(card.find('button').exists()).toBe(false);
+});
+
+it('explains recovery and incomplete usage without rendering raw events', async () => {
+  createWorkspaceRecord.mockResolvedValueOnce({
+    data: {
+      data: {
+        ...completed.data.data,
+        reason_code: 'offline_verified_answer',
+        trace: {
+          attempts: 2,
+          usage: { input_tokens: 520, thinking_tokens: 23 },
+          prompt_bytes: 2400,
+          used_context: true,
+          unresolved_count: 1,
+          usage_incomplete: true,
+          events: [
+            { type: 'tool_call', tool: 'search_catalogue', status: 'ok' },
+            { type: 'output_rejected', reason: 'private text' },
+            { type: 'output_rejected', reason: 'oversized' },
+            { type: 'output_rejected', reason: 'final_tool_request' },
+            { type: 'provider_error', http_status: 429, error: 'private text' },
+          ],
+        },
+      },
+    },
+  });
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view);
+  const panel = view.get('[data-testid="execution-trace"]');
+  expect(panel.classes()).toContain('[overflow-wrap:anywhere]');
+  expect(panel.text()).toContain('Provider attempts 2');
+  expect(panel.text()).toContain('Reasoning tokens 23');
+  expect(panel.text()).toContain('preview character limit');
+  expect(panel.text()).toContain('another lookup in the final round');
+  expect(panel.text()).toContain('output not reported');
+  expect(panel.text()).toContain('Prompt messages 2400 bytes');
+  expect(panel.text()).toContain('Catalogue searched');
+  expect(panel.text()).toContain('Accepted conversation context');
+  expect(panel.text()).toContain('remain unconfirmed');
+  expect(panel.text()).toContain('flagged for review: 1');
+  expect(panel.text()).toContain('counts are incomplete');
+  expect(panel.text()).toContain('rejected an AI draft');
+  expect(panel.text()).toContain('usage limit');
+  expect(panel.text()).toContain('verified shop information');
+  expect(panel.text()).not.toContain('private text');
+  view.vm.locale = 'bn';
+  await flushPromises();
+  expect(panel.text()).toContain('তথ্য দিয়ে উত্তর দিয়েছে');
+  expect(panel.text()).toContain('এখনও নিশ্চিত');
+  expect(panel.text()).toContain('সব টোকেনের হিসাব');
+  view.vm.locale = 'en';
+});
+
 it('checks the original ID after a lost POST response and blocks duplicate submits', async () => {
   createWorkspaceRecord.mockRejectedValueOnce(new Error('offline'));
   const view = mountTestChat();
@@ -465,8 +732,12 @@ it('pauses when the polling budget runs out and resumes with a read', async () =
       path.endsWith('/turn') ? Promise.resolve(running) : defaultGet(shop, path)
     );
     await submitPreview(view);
-    await vi.advanceTimersByTimeAsync(PREVIEW_MAX_POLLS * PREVIEW_POLL_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(
+      PREVIEW_MAX_POLLS * PREVIEW_POLL_INTERVAL_MS
+    );
     expect(view.get('#plugent-preview-text').element.disabled).toBe(true);
+    expect(view.text()).toContain('Still waiting for a result');
+    await view.get('form').trigger('submit');
     getWorkspace.mockResolvedValueOnce(completed);
     await view.get('[data-testid="resume-preview"]').trigger('click');
     await flushPromises();
@@ -494,6 +765,7 @@ it('cancels a pending request and ignores the late answer', async () => {
   finish(completed);
   await flushPromises();
   expect(view.text()).not.toContain('Current answer');
+  expect(view.text()).toContain('Request cancelled');
   expect(deleteWorkspaceRecord).toHaveBeenCalledTimes(1);
   expect(view.get('#plugent-preview-text').element.disabled).toBe(false);
 });
@@ -545,7 +817,9 @@ it('retains the request after a failed cancel and releases it on expiry', async 
 
 it('hides the photo input when matching is disabled', async () => {
   getWorkspace.mockResolvedValue({
-    data: { data: { revision: 4, assistant_enabled: true, photo_enabled: false } },
+    data: {
+      data: { revision: 4, assistant_enabled: true, photo_enabled: false },
+    },
   });
   const view = mountTestChat();
   await flushPromises();

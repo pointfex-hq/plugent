@@ -3,6 +3,7 @@
 # Match buyer constraints independently of the model's calculator arguments.
 # Only line identities and counts may carry over from an accepted cart.
 class Plugent::Assistant::Agent::QuoteRequest
+  Vocabulary = Plugent::Assistant::Agent::PublishedVocabulary
   Matcher = Plugent::Assistant::Agent::VariantMatcher
   Fees = Plugent::Assistant::Tools::GetDeliveryFee
   WORDS = {
@@ -17,7 +18,7 @@ class Plugent::Assistant::Agent::QuoteRequest
   EDIT = /\b(?:change|update|make|instead|korun|koro)\b|করুন|বদলে|করে দিন/
 
   def initialize(question, state)
-    @text = question.downcase.unicode_normalize(:nfkc)
+    @text = question.downcase.unicode_normalize(:nfkc).tr('০১২৩৪৫৬৭৮৯', '0123456789')
     @state = state.to_h.deep_stringify_keys
     @skus = Matcher.extract_skus(@text)
     @areas = @text.scan(AREA).uniq
@@ -31,9 +32,14 @@ class Plugent::Assistant::Agent::QuoteRequest
     skus = lines.map { |line| meta[:items].dig(line[:item_id], :sku).to_s.downcase }
     return false unless (@skus - skus).empty?
     return false unless location_matches?(meta[:location])
+    return false unless lines.all? { |line| variant_bound?(line, meta) }
 
     labels = skus + meta[:items].values.filter_map { |item| item[:name]&.downcase }
+    # A numeric specification cannot double as a requested quantity.
+    labels += meta[:variants].values.flat_map { |variant| variant.fetch(:options, {}).values }.map { |v| Vocabulary.normalize(v) }
     counts = quantities(@text, labels)
+    return false if counts.empty? && !saved_quantities?(lines)
+
     if @previous.many? && counts.one? && EDIT.match?(@text)
       return edited_cart?(lines, skus, counts.first)
     end
@@ -42,7 +48,8 @@ class Plugent::Assistant::Agent::QuoteRequest
     segments = @text.split(/\s*(?:[,;+&]|\b(?:and|plus|ar)\b|এবং|আর)\s*/)
     return false unless segments.all? { |segment| segment_matches?(segment, lines, skus, meta, labels) }
 
-    return false if counts.any? && counts.sum != lines.sum { |line| line[:quantity] }
+    # A matching sum alone can hide an invented split between items.
+    return false if counts.any? && counts.sort != lines.pluck(:quantity).sort
 
     consistent_follow_up?(lines, counts)
   end
@@ -65,6 +72,53 @@ class Plugent::Assistant::Agent::QuoteRequest
   end
 
   private
+
+  def variant_bound?(line, meta)
+    return true unless line[:variant_id]
+
+    id = line[:item_id]
+    options = meta[:variants].dig(line[:variant_id], :options)
+    return false if options.blank?
+    previous_line = @previous.any? { |old| old.values_at('item_id', 'variant_id') == [id, line[:variant_id]] }
+    saved = @state['selected_variant']
+    inherited = saved && saved['item_id'] == id ? saved['options'].to_h : {}
+
+    sku = meta[:items].dig(id, :sku).to_s.downcase
+    segments = meta[:cart].one? ? [@text] : @text.split(/\s*(?:[,;+&]|\b(?:and|plus|ar)\b|এবং|আর)\s*/)
+    segments.any? do |segment|
+      next false unless meta[:cart].one? || (sku.present? && mentions_sku?(segment, sku))
+
+      words = Vocabulary.normalize(segment.gsub(Matcher::SKU_EXTRACT, ' '))
+      next false if meta[:cart].one? && !compatible_options?(words, options, meta[:items][id])
+
+      options.all? do |field, option|
+        value = Vocabulary.normalize(option)
+        prior = inherited[field] || (inherited['color'] if field == 'colour')
+        value.present? && (words.match?(Vocabulary.boundary(value)) || previous_line || Vocabulary.normalize(prior) == value)
+      end
+    end
+  end
+
+  def compatible_options?(words, options, item)
+    matcher = Matcher.new(words)
+    if item&.dig(:product_colour_only)
+      matcher.match_variant?({ options: options }, item, [{ options: options }])
+    else
+      matcher.matches_saved_options?(options)
+    end
+  end
+
+  def saved_quantities?(lines)
+    if @previous.empty?
+      line = lines.first
+      return lines.one? && @state.dig('selected_item', 'id') == line[:item_id] &&
+             @state.dig('selected_variant', 'id') == line[:variant_id] && @state['quantity'] == line[:quantity]
+    end
+
+    lines.size == @previous.size && lines.all? do |line|
+      @previous.any? { |old| old.values_at('item_id', 'variant_id', 'quantity') == line.values_at(:item_id, :variant_id, :quantity) }
+    end
+  end
 
   def edited_cart?(lines, skus, quantity)
     targets = lines.each_index.select { |i| skus[i].present? && mentions_sku?(@text, skus[i]) }

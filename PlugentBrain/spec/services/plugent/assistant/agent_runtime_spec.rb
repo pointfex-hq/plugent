@@ -40,6 +40,21 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
   end
 
   # The per-turn system block sits just before the buyer message (see PromptBuilder).
+  it 'binds agentic previews to publication without proposing trusted conversation changes' do
+    allow(ENV).to receive(:[]).and_call_original
+    allow(ENV).to receive(:[]).with('PLUGENT_REPLY_MODE').and_return('agentic')
+    expect(Plugent::Assistant::Agent::SafetyPolicy).not_to receive(:check)
+    expect(Plugent::Assistant::PreviewInput.prepare('I have a complaint')).to eq(text: 'I have a complaint')
+    expect(Plugent::Assistant::PreviewInput.prepare('OTP 123456')[:minimized]).to be(true)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    before = memory.read_snapshot(account_id: shop.id, session_key: session_key, policy_revision: nil)
+    runtime = described_class.new(provider: scripted_provider(['hello']), memory: memory, budget: budget)
+    result = runtime.call(context: context, session_key: session_key, message: 'hello')
+    expect(result[:reason_code]).to eq('agentic_model_text')
+    expect(result[:evidence_dependencies]).to include(include(kind: 'publication_version'))
+    expect(memory.read_snapshot(account_id: shop.id, session_key: session_key, policy_revision: nil)).to eq(before)
+  end
+
   def turn_prompt(request)
     request.messages.reverse.find { |message| message.role == 'system' }.content
   end
@@ -314,6 +329,29 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     provider
   end
 
+  { 'agentic' => 'agentic_model_text', 'rag' => 'rag_model_text', 'agent' => 'unverified_model_text' }.each do |mode, reason|
+    it "keeps #{reason} out of both memory proposals and accepted history", :aggregate_failures do
+      allow(Plugent::Assistant::PreviewMode).to receive(:engine).and_return(mode)
+      allow(Plugent::Assistant::Agent::TerminalPlan).to receive(:relaxed?).and_return(mode == 'agent')
+      provider = queue_provider { ['The price is 999 taka.', []] }
+      runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+      publish_fixture(shop, owner)
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+      scope = { account_id: shop.id, session_key: session_key }
+      cart = [{ 'item_id' => 1, 'quantity' => 2 }]
+      memory.commit_proposal(**scope, expected_version: 0,
+                             proposal: { state: { 'cart' => cart }, user_message: 'Two shirts', assistant_message: 'Two selected.' })
+      accepted = memory.read_snapshot(**scope)
+      expect(accepted[:state]['cart']).to eq(cart)
+
+      [false, true].each do |persist|
+        result = runtime.call(context: context, session_key: session_key, message: 'What is the price?', persist: persist)
+        expect(result).to include(outcome: 'answer', reason_code: reason, memory_proposal: nil)
+        expect(memory.read_snapshot(**scope)).to eq(accepted)
+      end
+    end
+  end
+
   def quote_tool_call(id, lines, location: 'Sylhet')
     args = { 'lines' => lines, 'location' => location }
     contract::ToolCall.new(id: id, name: 'calculate_quote', arguments: args, raw_arguments: args.to_json, malformed: false)
@@ -396,7 +434,7 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     publish_fixture(shop, owner)
     context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
 
-    corrected = runtime.call(context: context, session_key: session_key, message: 'na XL Sylhet', language: 'banglish')
+    corrected = runtime.call(context: context, session_key: session_key, message: 'na 1 Black XL Sylhet', language: 'banglish')
     expect(corrected[:reply_text]).to include('1670.00')
     expect(memory.read_snapshot(account_id: shop.id, session_key: session_key)[:state].dig('selected_variant', 'id')).to eq(xl_var.id)
 
@@ -579,4 +617,64 @@ RSpec.describe Plugent::Assistant::AgentRuntime, type: :model do
     expect(provider.requests.length).to eq(2)
     expect(result.dig(:trace, :tool_calls)).to eq(2)
   end
+  it 'reuses displayed order only for the same publication and does not accept unverified history' do
+    allow(Plugent::Assistant::PreviewMode).to receive(:engine).and_return('agentic')
+    publish_fixture(shop, owner)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop.id, actor: owner)
+    version = Plugent::Assistant::ShopPersona.load(context).publication_version
+    provider = scripted_provider(['hello', 'hello'])
+    runtime = described_class.new(provider: provider, memory: memory, budget: budget)
+    [version, version + 1].each do |revision|
+      result = runtime.call(context: context, session_key: session_key, message: 'দ্বিতীয়টি?',
+                            previous_preview: { version: revision, text: 'Opal before Jade' })
+      expect(result).to include(reason_code: 'agentic_model_text', sources: [], memory_proposal: nil)
+    end
+    replies = provider.requests.map { |request| request.messages.select { |item| item.role == 'assistant' }.map(&:content) }
+    expect(replies).to eq([['Opal before Jade'], []])
+  end
+
+
+  it 'carries real Owner preview corrections through the job without changing accepted state' do
+    allow(Plugent::Assistant::PreviewMode).to receive(:engine).and_return('agentic')
+    publish_fixture(shop, owner)
+    provider = scripted_provider(['Cedar or birch?', 'Birch selected for discussion', 'Checking both'])
+    allow(Plugent::Assistant::ProviderRouter).to receive(:for_agent).and_return(provider)
+    store = Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id)
+    token = nil
+    revision = Plugent::Assistant::PreviewPolicy.load(account_id: shop.id, actor: owner).revision
+    ['Cedar with a round rim', 'বরং birch, একই আকার', 'Compare both in English'].each do |message|
+      turn = store.create(request_id: SecureRandom.uuid, text: message, preview_session_id: token, policy_revision: revision) do |id, server_id|
+        Plugent::PreviewTurnJob.perform_now(shop.id, owner.id, id, server_id)
+      end
+      token = turn.fetch(:preview_session_id)
+      displayed = store.show(turn.fetch(:turn_id))
+      expect(displayed[:reason_code]).to eq('agentic_model_text')
+      expect(displayed.keys & %i[preview_text previous_id]).to be_empty
+      key = "preview:#{store.send(:read, turn[:turn_id])[:session_key]}"
+      expect(redis.exists?(memory.history_key(shop.id, key))).to be(false)
+      expect(redis.exists?(memory.context_key(shop.id, key))).to be(false)
+    end
+    conversation = provider.requests.last.messages.reject { |m| m.role == 'system' }
+    expect(conversation.map(&:role)).to eq(%w[user assistant user assistant user])
+    expect(conversation.map(&:content)).to match(['Cedar with a round rim', include('Cedar or birch?'), 'বরং birch, একই আকার',
+                                                  include('Birch selected'), 'Compare both in English'])
+  end
+
+  it 'resolves a published numeric SKU locally but never forwards the buyer digit span' do
+    allow(Plugent::Assistant::PreviewMode).to receive(:engine).and_return('agentic')
+    Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
+      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', status: 'visible', name: 'Cobalt reed',
+                                     sku: '1234567890123', price_mode: 'fixed', price_bdt: 90)
+    end
+    publish_fixture(shop, owner)
+    store = Plugent::Assistant::PreviewTurns.new(account_id: shop.id, actor_id: owner.id)
+    ['1234567890123', '1234567890124'].each_with_index do |sku, index|
+      id = SecureRandom.uuid
+      store.create(request_id: id, text: "Details? #{sku}", preview_session_id: nil)
+      text = store.claim(id)[:text]
+      expect(text).not_to include(sku)
+      expect(text).to include(index.zero? ? 'Cobalt reed' : '[omitted]')
+    end
+  end
+
 end

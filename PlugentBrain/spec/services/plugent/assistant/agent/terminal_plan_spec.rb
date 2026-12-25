@@ -89,6 +89,72 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     expect(reply[:sources]).to contain_exactly(hash_including(fields_used: [key]))
   end
 
+  context 'with open-ended shop fields' do
+    let(:message) { 'ZX-71 price and kiln temperature? Can you engrave it?' }
+
+    it 'restores an explicitly named published attribute omitted from a price selection' do
+      key = "f_#{'a' * 32}"
+      record = item.merge(sku: 'ZX-71', total_variants: 0, variants: [], field_labels: { key => 'Kiln temperature' },
+                          custom_fields: { key => '900 C' })
+      price = attach(details.merge(data: { found: true, item: record })).find { |claim| claim['kind'] == 'price' }
+      result = render({ mode: 'grounded', parts: [{ ref: price['ref'] }] })
+      expect(result[:reply_text]).to include('80.00', 'Kiln temperature', '900 C')
+      expect(result[:sources].first[:fields_used]).to contain_exactly('price_bdt', key)
+    end
+
+    it 'rejects invented gap descriptions and broad affirmations' do
+      record = item.merge(sku: 'ZX-71', total_variants: 0, variants: [])
+      price = attach(details.merge(data: { found: true, item: record })).find { |claim| claim['kind'] == 'price' }
+      [{ gap: 'free gift' }, { gap: 'grave' }, { gap: false }, { text: 'Yes!' }].each do |part|
+        expect(render({ mode: 'grounded', parts: [{ ref: price['ref'] }, part] })).to be_nil
+      end
+    end
+  end
+
+  context 'with published vocabulary from unrelated sellers' do
+    let(:key) { "f_#{'e' * 32}" }
+
+    it 'checks complete labels, units and overlapping names without answering from a substring' do
+      vocabulary = Plugent::Assistant::Agent::PublishedVocabulary
+      labels = { 'a' => 'Finish', 'b' => 'Surface finish', 'c' => 'Width · cm' }
+      expect(vocabulary.requested_fields('Surface finish and width?', labels)).to contain_exactly('b', 'c')
+      expect(vocabulary.requested_fields('Unfinished', labels)).to be_empty
+      expect(vocabulary.requested_fields('Width', labels.merge('d' => 'WIDTH'))).to be_empty
+    end
+
+    it 'retains independent seller attributes and flags an omitted request even after a follow-up' do
+      ['Weave', 'Connector', 'Texture', 'Spice level', 'Filling', 'Seat depth', 'Purity', 'Edition', 'Revisions', 'Wrapping'].each do |label|
+        turn = described_class.new(context: context, language: 'en', limits: limits, session_state: { selected_item: { id: 9 } },
+                                   messages: [Plugent::Assistant::ProviderContract.system_message('test'),
+                                              Plugent::Assistant::ProviderContract.user_message("Price? #{label}? Any other conditions?")])
+        record = item.merge(total_variants: 0, variants: [], field_labels: { key => label }, custom_fields: { key => 'Sample' })
+        read = turn.evidence.attach('get_product_details', details.merge(data: { found: true, item: record }), account_id: 17, byte_limit: 4096)
+        price = read[:claims].find { |claim| claim['kind'] == 'price' }
+        answer = render_raw("GROUNDED: #{price['ref']}", turn: turn)
+        expect(answer[:reply_text]).to include(label, 'Sample', 'remaining details')
+        expect(answer[:unresolved_count]).to eq(1)
+        expect(answer[:sources].sole[:fields_used]).to contain_exactly('price_bdt', key)
+      end
+    end
+
+    it 'binds option prices to the requested value across multilingual shops' do
+      ['Archival matte', 'গোলাপ জল', 'খসড়া', 'Studio'].each do |value|
+        record = item.merge(total_variants: 2, option_labels: { key => 'Format' }, variants: [
+                              { id: 81, revision: 1, options: { key => value }, effective_price_bdt: '400.00', stock_state: 'in_stock' },
+                              { id: 82, revision: 1, options: { key => 'Standard' }, effective_price_bdt: '200.00', stock_state: 'out_of_stock' }
+                            ])
+        result = render_with_question(question: "#{value} price?", language_code: 'en', tool: 'get_product_details',
+                                      payload: details.merge(data: { found: true, item: record }),
+                                      grounded: lambda { |claims|
+                                        price = claims.select { |claim| claim['kind'] == 'price' }.sole
+                                        "GROUNDED: #{price['ref']}"
+                                      })
+        expect(result[:reply_text]).to include(value, '400.00')
+        expect(result[:reply_text]).not_to include(key, '200.00')
+      end
+    end
+  end
+
   it 'keeps model phrasing with a verified fact and rejects unsupported additions' do
     price = attach.find { |entry| entry['kind'] == 'price' && !entry['item_id'] }
     parts = [{ ref: price['ref'] }, { text: 'Would you like another option?' }]
@@ -220,6 +286,36 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
     details[:sources].first[:revision] = item[:revision]
     item[:custom_fields].merge!('warranty_months' => 'lifetime', 'portion' => '2')
     expect(attach.pluck('kind')).not_to include('warranty_months', 'portion')
+  end
+
+  context 'with an expiring calculator proposal' do
+    let(:message) { '2 AA-93 to Sylhet total?' }
+    let(:offer_end) { 1.minute.from_now.to_i }
+    let(:calculator) do
+      { ok: true, sources: [{ kind: 'catalogue_item', id: 9, revision: 4, label: 'Loom', fields_used: ['price_bdt'] }],
+        data: { subtotal_bdt: '160.00', delivery_fee_bdt: '60.00', discount_bdt: '16.00', total_bdt: '204.00',
+                lines: [{ item_id: 9, quantity: 2, unit_price_bdt: '80.00', subtotal_bdt: '160.00' }] },
+        internal_meta: { account_id: 17, location: 'Sylhet', offer: 8, offer_expires_at: offer_end,
+                         items: [{ id: 9, revision: 4, name: 'Loom', sku: 'AA-93' }], variants: [] } }
+    end
+
+    it 'exposes only a selected current quote and caps the simulation at offer expiry' do
+      claim = attach(calculator, tool: 'calculate_quote').sole
+      result = render_raw("GROUNDED: #{claim['ref']}")
+      expect(result[:quote_preview]).to include(state: 'ready', total_bdt: '204.00', expires_at: offer_end, location: 'sylhet')
+      expect(result.dig(:quote_preview, :lines).sole).to include(quantity: 2, sku: 'AA-93', unit_price_bdt: '80.00')
+      expect(result[:observed].keys).not_to include(:quote_preview, :total_bdt)
+      expect(plan.verified_quote[:quote_preview]).to eq(result[:quote_preview])
+      expect(render_raw('GROUNDED: forged')).to be_nil
+    end
+
+    it 'withholds the final total for an unresolved offer' do
+      calculator[:data].merge!(offer_unresolved: true, total_bdt: nil)
+      claim = attach(calculator, tool: 'calculate_quote').sole
+      preview = render_raw("GROUNDED: #{claim['ref']}")[:quote_preview]
+      expect(preview[:state]).to eq('offer')
+      expect(preview).not_to have_key(:total_bdt)
+    end
   end
 
   it 'grounds quote totals and rejects the quote after a newer price revision is observed', :aggregate_failures do
@@ -684,7 +780,8 @@ RSpec.describe Plugent::Assistant::Agent::TerminalPlan do
       expect(plan.relaxed_reply(raw_response('{"mode":"grounded","parts":[{"ref":"forged"}]}'))).to be_nil
       expect(plan.relaxed_reply(raw_response('{"mode":'))).to be_nil
       expect(plan.relaxed_reply(raw_response('   '))).to be_nil
-      expect(plan.relaxed_reply(raw_response('x' * 5000))[:reply_text].size).to eq(limits.max_output_chars)
+      expect(plan.relaxed_reply(raw_response('x' * 5000))).to be_nil
+      expect(plan.relaxed_reply(instance_double(Plugent::Assistant::ProviderContract::Response, finish_reason: 'length'))).to be_nil
     end
 
     it 'is off unless the local switch is exactly true' do

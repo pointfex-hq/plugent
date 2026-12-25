@@ -27,8 +27,10 @@ module Plugent::Assistant::PreviewInput
 
   module_function
 
-  def prepare(text, correction: nil)
+  def prepare(text, correction: nil, &resolve_skus)
     return { text: '' } if text.empty?
+
+    return agentic(text, &resolve_skus) if Plugent::Assistant::PreviewMode.engine == 'agentic'
 
     normalized = text.unicode_normalize(:nfkc).gsub(/\p{Cf}/, '')
     language = Plugent::Assistant::Interpreter.language_for(text) || 'en'
@@ -39,6 +41,52 @@ module Plugent::Assistant::PreviewInput
     return local(safety) if safety
 
     minimize(normalized, language, correction)
+  end
+
+  # Remove only self-contained contact spans. Never extract a guessed product
+  # or locality from a credential, payment proof or unstructured address.
+  CONTACT_SPAN = %r{[^\s@]+@[^\s@]+|\+?\p{Nd}(?:[\s.()/\p{Pd}]*\p{Nd}){8,}}u
+  PAYMENT_REFERENCE = /(?:[:=#]\s*\p{Nd}{5,}|\b(?=[\p{L}\p{Nd}]*\p{Nd})(?=[\p{L}\p{Nd}]*\p{L})[\p{L}\p{Nd}]{6,}\b)/u
+
+  # Proof labels are distinct from statements about having paid. Only remove
+  # self-contained references. Ambiguous proofs and credentials stay local.
+  PROOF_LABEL = /(?:\b(?:trx|txn)\b|(?:trx|txn|transaction)[\s_-]*(?:id|ref(?:erence)?|no\b|number|code|[:=#])|
+                    payment\s+(?:proof|screenshot|receipt|ref)|ট্রানজেকশন)/ix
+  REFERENCE_SPAN = /(?:\b(?:transaction|txn|trx)[\s_-]*(?:id|ref(?:erence)?|number|code)|ট্রানজেকশন\s*আইডি)
+                    \s*[:=#]?\s*[\p{L}\p{Nd}][\p{L}\p{Nd}_-]{4,}(?=\s*[,;!?।]|\s*$)/ix
+
+  # Ambiguous nouns alone are not credentials or numbered addresses.
+  SECRET_VALUE = /(?:\b(?:pin|token|secret)\b|পিন)(?:\s*[:=#]|\s+(?:is\b|হলো|হল)|\s*[\p{Pd}]?\s*\p{Nd}|\s+\S{12,}|\s+\S*[\p{Nd}_])/iu
+  ADDRESS_VALUE = /(?:#{ADDRESS})(?:\s*[:=#]|\s+(?:is\b|হলো|হল)|\s*(?:no\.?|number|নং)?\s*[\p{Pd}]?\s*\p{Nd})|
+                   \p{Nd}+\s+(?:[\p{L}\p{M}]+\s+){0,3}(?:#{ADDRESS})/ix
+  LONG_CODE = /(?<![\p{Nd}+])\p{Nd}{9,80}(?!\p{Nd})/u
+
+  def protected_input?(text)
+    return true if IDENTIFIER.match?(text) || SECRET_VALUE.match?(text) || ADDRESS_VALUE.match?(text)
+
+    # Keep strong credential signals even when embedded in a product question.
+    credential?(text.gsub(/\b(?:pin|token|secret)\b|পিন(?=\s|[?।]|$)/iu, ' ')) ||
+      text.match?(/\b(?:security|verification|login|access|auth|api|recovery|backup)[\s_-]*(?:pin|token|secret)\b/iu)
+  end
+
+  def agentic(text)
+    normalized = text.unicode_normalize(:nfkc).gsub(/\p{Cf}/, '')
+    cleaned = normalized.gsub(REFERENCE_SPAN, '[omitted]')
+    proof = PROOF_LABEL.match?(cleaned) ||
+            (Plugent::Assistant::Interpreter::PAYMENT.match?(cleaned) && PAYMENT_REFERENCE.match?(cleaned))
+    unless proof || protected_input?(normalized)
+      return { text: text } if cleaned == normalized && !CONTACT.match?(normalized)
+
+      codes = cleaned.scan(LONG_CODE).uniq
+      references = block_given? && codes.any? ? yield(codes) : {}
+      cleaned = cleaned.gsub(CONTACT_SPAN) { |value| references.fetch(value, '[omitted]') }.strip
+      if cleaned != normalized && !CONTACT.match?(cleaned) && !protected_input?(cleaned) && cleaned.gsub('[omitted]', '').match?(/\p{L}/u)
+        return { text: cleaned, minimized: true }
+      end
+    end
+    language = normalized.match?(/\p{Bengali}/) ? 'bn' : 'en'
+    local(outcome: 'clarify', reason_code: 'preview_private_input', language: language, sources: [],
+          reply_text: SAFE_QUESTION.fetch(language))
   end
 
   def local_only?(safety)

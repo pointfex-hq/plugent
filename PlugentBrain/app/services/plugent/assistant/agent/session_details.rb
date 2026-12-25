@@ -47,13 +47,24 @@ module Plugent::Assistant::Agent::SessionDetails
     return unless state['selected_item'] && previous['pending_clarification'] != 'budget'
 
     text = message.to_s.unicode_normalize(:nfkc).tr('০১২৩৪৫৬৭৮৯', '0123456789').strip
-    quantity = QUANTITY.match(text)
-    return unless quantity
+    # Combine standalone corrections with a locality or language instruction.
+    # Never interpret an arbitrary number from an address or an SKU as quantity.
+    clauses = text.split(/[,;।\n]+/).map(&:strip).reject(&:empty?)
+    amounts = clauses.filter_map { |clause| QUANTITY.match(clause) }
+    return unless amounts.one? && clauses.all? { |clause| correction_clause?(clause) }
+    return if state['cart']&.many?
 
+    quantity = amounts.first
     state['quantity'] = quantity[1].to_i
-    if state['cart']&.one?
+    line = state['cart']&.first
+    if line && line['item_id'] == state.dig('selected_item', 'id') && line['variant_id'] == state.dig('selected_variant', 'id')
       state['cart'] = [state['cart'].first.merge('quantity' => state['quantity'])]
     end
+  end
+
+  def correction_clause?(clause)
+    QUANTITY.match?(clause) || DELIVERY_TO.match?(clause) ||
+      clause.match?(/\A(?:reply |speak )?in (?:english|bangla|banglish|bengali)[.!]?\z/i)
   end
 
   def prompt_lines(state)
@@ -65,7 +76,20 @@ module Plugent::Assistant::Agent::SessionDetails
   end
 
   def update_location(state, previous, message)
-    match = DELIVERY_TO.match(message.to_s.strip)
+    text = message.to_s.unicode_normalize(:nfkc).downcase.strip
+    if text.scan(Plugent::Assistant::Agent::QuoteRequest::AREA).uniq.many?
+      state.delete('delivery_location')
+      return
+    end
+    clauses = text.split(/[,;।\n]+/).map(&:strip)
+    candidates = clauses.filter_map { |part| DELIVERY_TO.match(part) }
+    match = DELIVERY_TO.match(text)
+    if candidates.one? && clauses.all? { |part| correction_clause?(part.tr('০১২৩৪৫৬৭৮৯', '0123456789')) }
+      match = candidates.first
+    elsif candidates.any?
+      state.delete('delivery_location')
+      return
+    end
     if locality(message)
       state['delivery_location'] = locality(message)
       return

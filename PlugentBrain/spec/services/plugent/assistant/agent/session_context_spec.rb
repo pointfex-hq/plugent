@@ -11,6 +11,27 @@ RSpec.describe Plugent::Assistant::Agent::SessionContext do
     expect(described_class.resolve_language('ওটার কাপড় কী?', nil, state)).to eq('bn')
   end
 
+  it 'keeps an explicit language and edits a single cart without saving old prices' do
+    prior = { selected_item: { id: 31, name: 'Reed' }, cart: [{ item_id: 31, quantity: 1 }], delivery_location: 'uttara' }
+    state = described_class.next_state(previous: prior, message: '৩টা, deliver to Sylhet, reply in English',
+                                       result: { outcome: 'answer', language: 'en' }, observed: {})
+    expect(state).to include('quantity' => 3, 'delivery_location' => 'sylhet', 'preferred_language' => 'en')
+    expect(state['cart']).to eq([{ 'item_id' => 31, 'quantity' => 3 }])
+    expect(described_class.resolve_language('দাম কত?', nil, state)).to eq('en')
+    expect(described_class.resolve_language('in English, actually reply in Bangla', nil, state)).to eq('bn')
+    expect(prior[:cart].first[:quantity]).to eq(1)
+    ambiguous = described_class.next_state(previous: state, message: 'Uttara or Sylhet?',
+                                          result: { outcome: 'clarify', reason_code: 'clarify_location' }, observed: {})
+    expect(ambiguous).not_to have_key('delivery_location')
+    expect(ambiguous['cart']).to eq(state['cart'])
+  end
+
+  it 'ignores changes in a comparison preview' do
+    prior = { 'language' => 'en', 'delivery_location' => 'uttara' }
+    result = { outcome: 'answer', reason_code: 'rag_model_text', language: 'bn' }
+    expect(described_class.next_state(previous: prior, message: 'deliver to Sylhet', result: result, observed: {})).to eq(prior)
+  end
+
   it 'remembers an accepted budget clarification and treats Bengali digits as a budget with unconfirmed scope' do
     pending = described_class.next_state(
       previous: {}, message: 'Show me a budget option',

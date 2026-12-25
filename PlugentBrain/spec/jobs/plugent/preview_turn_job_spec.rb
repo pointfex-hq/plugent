@@ -30,6 +30,9 @@ RSpec.describe Plugent::PreviewTurnJob do
   end
 
   it 'routes text turns through AgentRuntime with sanitized execution trace and does not call GroundedReply' do
+    checker = instance_double(Plugent::Assistant::Agent::EvidenceRechecker)
+    allow(Plugent::Assistant::Agent::EvidenceRechecker).to receive(:new).and_return(checker)
+    expect(checker).to receive(:admit).with(context: context, sources: [include(id: 1)], dependencies: []).and_yield.and_return(true)
     row = { turn_id: turn_id, server_turn_id: turn_id, session_key: session_key, text: 'Show cotton panjabi', policy_revision: 3 }
     allow(store).to receive_messages(claim: row, take_photo: nil)
     expect(Plugent::Assistant::GroundedReply).not_to receive(:new)

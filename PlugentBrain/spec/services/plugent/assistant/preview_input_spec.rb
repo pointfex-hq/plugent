@@ -128,4 +128,47 @@ RSpec.describe Plugent::Assistant::PreviewInput do
     sample = { text: 'fictional-current', replacement: { previous_text: 'fictional-old' }, preview_session_id: 'fictional-session' }
     expect(filters.filter(sample).to_json).not_to include('fictional-')
   end
+
+  context 'with Agentic selected' do
+    before { allow(Plugent::Assistant::PreviewMode).to receive(:engine).and_return('agentic') }
+
+    it 'keeps payment questions and minimizes only separable private input' do
+      ['বিকাশ নেন?', 'Nagad available for a deposit?', 'bKash?', 'bKash: available?', 'Nagad for 125000 BDT?'].each { |q| expect(prepare(q)).to eq(text: q) }
+      ['০ ১ ৭ ০ ০ ১ ২ ৩ ৪ ৫ ৬', 'person@example.invalid', '১7০০-০০০-০০০'].each do |contact|
+        result = prepare("Copper satin finish? #{contact}")
+        expect(result).to include(minimized: true, text: 'Copper satin finish? [omitted]')
+        expect(result.to_json).not_to include(contact)
+      end
+    end
+
+    it 'keeps proof, addresses and credentials out of the model even when combined with options' do
+      ['OTP ১২৩৪ XL', 'XL Banani road 88', 'Payment receipt 1234', 'txn: secret99', 'bKash: ABC123456'].each do |text|
+        expect(prepare(text)).to include(text: '', local_reply: include(outcome: 'clarify'))
+      end
+    end
+  end
+
+  it 'preserves ordinary payment conversation and removes clearly labelled references' do
+    ['I have paid, when can I collect?', 'পেমেন্ট করেছি, কবে পাব?', 'Payment sent, is my booking ready?'].each do |text|
+      expect(described_class.agentic(text)).to eq(text: text)
+    end
+    input = 'Transaction ID: AB12CD67, when can I collect?'
+    expect(described_class.agentic(input)).to include(minimized: true, text: '[omitted], when can I collect?')
+    expect(described_class.agentic('Transaction ID: AB12CD67')[:local_reply]).to be_present
+    expect(described_class.agentic('Payment sent AB12CD67')[:local_reply]).to be_present
+  end
+
+
+  it 'preserves ordinary catalogue terms and protects private values in different scripts' do
+    ['Do you sell a rolling pin?', 'flat ribbon cable', 'road map', 'token ring', 'block printing', 'পিন আছে?'].each do |text|
+      expect(described_class.agentic(text)).to eq(text: text)
+    end
+    ['PIN: ১২৩৪', 'token=abcdef', 'pin is 8456', 'flat 61', 'Street 9', 'OTP ٣٤٥٦', 'password: abc'].each do |text|
+      expect(described_class.agentic(text)[:local_reply]).to be_present
+    end
+    ['０１７１２３４５６７８', '٠١٧١٢٣٤٥٦٧٨', '+880 1712-345678'].each do |phone|
+      expect(described_class.agentic("flat ribbon cable? #{phone}")[:text]).to eq('flat ribbon cable? [omitted]')
+    end
+  end
+
 end

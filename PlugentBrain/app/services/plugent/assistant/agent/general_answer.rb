@@ -47,20 +47,14 @@ class Plugent::Assistant::Agent::GeneralAnswer
       কত|আছে|নেই|পাবেন|পাব|পাওয়া|পাওয়া|কিনব|কিনতে|খোলা|বন্ধ|আপনাদের|তোমাদের|আমাদের|সাজেস্ট|রিকমেন্ড
     )(?![\p{L}\p{M}])
   /ix
-  PRODUCT_NOUNS = /
-    \b(?:panjabis?|punjabis?|shirts?|t[-\s]?shirts?|polos?|sarees?|saris?|kurtis?|kurtas?|
-         salwar|kameez|kamiz|dresses?|pants?|trousers?|jeans|jackets?|shoes?|sandals?|
-         bags?|watches?|perfumes?|products?|items?|pieces?|garments?|services?)\b|
-    (?<![\p{L}\p{M}])(?:
-      পাঞ্জাবি|শার্ট|টি[-\s]?শার্ট|পোলো|শাড়ি|শাড়ি|কুর্তি|কামিজ|ড্রেস|প্যান্ট|জ্যাকেট|জুতা|ব্যাগ|ঘড়ি|ঘড়ি|পণ্য|সার্ভিস
-    )(?:টা|টি|গুলো|ের|র|ে)?(?![\p{L}\p{M}])
-  /ix
+  # A specific request for seller evidence can involve any kind of item.
+  # Do not classify a business from a product noun or a list of industries.
   SPECIFIC_ITEM_CUE = /
-    \b(?:your|this|that|these|those|the\s+[a-z0-9]+|my|show\s+me|find|looking\s+for|want|need|
-         made\s+of|size|xs|s|m|l|xl|xxl|available|have|sell|carry|buy|order)\b|
-    \b(?:ei|oi|apnader|dekhao|dekhaw|lagbe|chai|ta|ti)\b|
-    (?<![\p{L}\p{M}])(?:এই|ওই|আপনাদের|দেখান|লাগবে|চাই)(?![\p{L}\p{M}])|(?:টা|টি)(?![\p{L}\p{M}])
+    \b(?:(?:is|are|does|do|can|will)\s+your\b|show\s+me|looking\s+for|do\s+you\s+(?:make|provide|carry)|your\s+\S+\s+(?:include|support)|buy|sell)\b|
+    \b(?:this|that|these|those|your|the)\s+(?:[\p{L}\p{M}\p{N}-]+\s+){1,6}made\s+of\b|
+    \b(?:apnader|dekhao|dekhaw)\b|(?:আপনাদের|দেখান)
   /ix
+
   def self.admit?(message, history, reply)
     question = normalize(message)
     text = normalize(reply)
@@ -93,16 +87,14 @@ class Plugent::Assistant::Agent::GeneralAnswer
   def self.general_question?(question)
     return false if AMBIGUOUS_FRAGMENT.match?(question)
     return false if seller_request?(question)
-    return false if Plugent::Assistant::Router::SKU.match?(question)
+    return false if Plugent::Assistant::Agent::VariantMatcher.extract_skus(question).any?
 
     question.scan(/[\p{L}\p{M}]+/).size >= 2
   end
 
   def self.seller_request?(question)
     return true if SELLER_REQUEST.match?(question)
-    return true if PRODUCT_NOUNS.match?(question) && SPECIFIC_ITEM_CUE.match?(question)
-
-    false
+    SPECIFIC_ITEM_CUE.match?(question)
   end
 
   def self.seller_reply?(text)

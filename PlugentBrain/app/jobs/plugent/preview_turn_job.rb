@@ -38,7 +38,8 @@ class Plugent::PreviewTurnJob < ApplicationJob
     )
     final_payload = eligible_result(payload, account_id, actor, conversation, expected_revision)
     return unless accept_turn(store, row, final_payload, proposal, account_id, actor)
-    return if row[:minimized] || final_payload[:outcome] == 'suppressed'
+    Plugent::Assistant::PreviewOperations.record(final_payload)
+    return if row[:minimized] || final_payload[:outcome] == 'suppressed' || Plugent::Assistant::TurnResult.preview_only?(final_payload)
 
     Plugent::KnowledgeGapCapture.record(
       account_id: account_id, actor: actor, message: row[:text],
@@ -49,7 +50,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def accept_turn(store, row, payload, proposal, account_id, actor)
     id = row.fetch(:turn_id)
     deps = Array(payload[:evidence_dependencies])
-    return complete_turn(store, id, row, payload, proposal) unless payload[:outcome] == 'answer' && deps.any?
+    return complete_turn(store, id, row, payload, proposal) unless Plugent::Assistant::TurnResult.evidence_required?(payload)
 
     context = Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: actor)
     committed = false
@@ -65,7 +66,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
   def complete_turn(store, turn_id, row, payload, proposal)
     return false if row[:claim_token] && !store.current_claim?(turn_id, row[:claim_token])
 
-    if proposal && payload[:outcome] != 'suppressed'
+    if proposal && (payload[:outcome] == 'would_handoff' || Plugent::Assistant::TurnResult.rememberable?(payload))
       store.complete_with_memory(
         turn_id, row, payload,
         memory: Plugent::Assistant::ConversationMemory.new,
@@ -133,6 +134,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
     return options unless row[:claim_token]
 
     store = Plugent::Assistant::PreviewTurns.new(account_id: account_id, actor_id: actor_id)
+    options[:previous_preview] = store.previous_preview(row) if Plugent::Assistant::PreviewMode.engine == 'agentic'
     lock_key = Plugent::Assistant::PreviewSessionCoordinator.lock_key(
       account_id: account_id, actor_id: actor_id, session_key: row.fetch(:session_key)
     )
@@ -152,6 +154,7 @@ class Plugent::PreviewTurnJob < ApplicationJob
       sources: Array(result[:sources]),
       evidence_dependencies: (deps if deps.any?),
       missing_topics: (topics if topics.any?),
+      quote_preview: (result[:quote_preview] if Plugent::Assistant::TurnResult.evidence_required?(result)),
       handoff: result[:handoff],
       cards: [],
       trace: Plugent::Assistant::PreviewDiagnostics.trace(result[:trace])

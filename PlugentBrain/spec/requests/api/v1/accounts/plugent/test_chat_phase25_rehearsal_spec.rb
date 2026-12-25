@@ -183,8 +183,8 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
     response.parsed_body.fetch('data')
   end
 
-  def corrected_quote_turn
-    previous = "Heritage Silk Panjabi black\nL er dam?"
+  def corrected_quote_turn(quantity: true)
+    previous = "#{quantity ? '1 ta ' : ''}Heritage Silk Panjabi black\nL er dam?"
     first_id = SecureRandom.uuid
     next_id = SecureRandom.uuid
     first = post_quote_fragment(first_id, previous)
@@ -231,8 +231,17 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
       %w[economy balanced].each do |key|
         control.verify_profile!(profile_key: key, actor_id: 1) { |_, router| router.replay_tool_contract? }
         control.activate!(profile_key: key, actor_id: 1, expected_lock_version: control.state.lock_version)
+        if key == 'economy'
+          _, ambiguous = corrected_quote_turn(quantity: false)
+          expect(ambiguous).to include('outcome' => 'safe_fallback', 'reason_code' => 'quote_clarification')
+          expect(ambiguous).not_to have_key('quote_preview')
+          expect(ambiguous['reply_text']).not_to include('1670.00')
+        end
         id, turn = corrected_quote_turn
         report_quote_evidence(turn)
+        expect(turn['publication_version']).to be_a(Integer)
+        expect(turn['quote_preview']).to include('state' => 'ready', 'total_bdt' => '1670.00')
+        expect(turn.dig('quote_preview', 'lines', 0, 'quantity')).to eq(1)
         expect(turn).to include('outcome' => 'answer', 'reply_text' => include('1670.00', 'confirm korte parchi na'))
         expect(turn.dig('trace', 'tool_calls')).to eq(1)
         expect(turn.dig('trace', 'rounds')).to eq(2)
@@ -243,7 +252,9 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
         expect(saved_state.dig('selected_variant', 'id')).to eq(variant.id)
 
         change_stock(variant, 0)
-        expect(poll_quote_turn(id)).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')
+        stale = poll_quote_turn(id)
+        expect(stale).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')
+        expect(stale.keys).not_to include('quote_preview', 'publication_version')
         change_stock(variant, 3)
         publish_fixture(shop, owner)
       end

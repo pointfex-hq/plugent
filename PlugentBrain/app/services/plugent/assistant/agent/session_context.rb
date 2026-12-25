@@ -26,6 +26,7 @@ class Plugent::Assistant::Agent::SessionContext
       'candidate_items' => sanitize_candidates(data['candidate_items']),
       'pending_clarification' => (data['pending_clarification'] if CLARIFY_REASONS.value?(data['pending_clarification'])),
       'language' => sanitize_language(data['language']),
+      'preferred_language' => sanitize_language(data['preferred_language']),
       'policy_revision' => data['policy_revision'].is_a?(Integer) ? data['policy_revision'] : nil
     }.merge(Plugent::Assistant::Agent::SessionDetails.sanitize(data)).compact
   end
@@ -52,12 +53,15 @@ class Plugent::Assistant::Agent::SessionContext
 
   def self.next_state(previous:, message:, result:, observed:, policy_revision: nil)
     prev = sanitize(previous)
+    return prev if Plugent::Assistant::TurnResult.preview_only?(result)
     return prev unless %w[answer clarify].include?(result[:outcome])
 
     return base_state({}, result[:language], policy_revision).compact if result[:reason_code] == 'shopping_ended'
 
     state = base_state(prev, result[:language], policy_revision)
 
+    preference = persistent_language_switch(message)
+    state['preferred_language'] = preference if preference
     apply_observed_context(state, prev, message, result, observed || {})
     Plugent::Assistant::Agent::SessionDetails.capture(state, prev, message)
     if observed&.dig(:cart).present? && result[:outcome] == 'answer'
@@ -77,19 +81,34 @@ class Plugent::Assistant::Agent::SessionContext
     explicit = explicit_language_switch(message)
     return explicit if explicit
 
+    if session_state.is_a?(Hash)
+      preference = sanitize_language(session_state['preferred_language'] || session_state[:preferred_language])
+      return preference if preference
+    end
+
     saved = extract_saved_language(session_state)
     return saved if saved && terse_follow_up?(message)
 
     Plugent::Assistant::Interpreter.language_for(message) || saved || 'en'
   end
 
+  # A question about a manual in English is not a standing language request.
+  def self.persistent_language_switch(message)
+    text = message.to_s.unicode_normalize(:nfkc)
+    return unless text.match?(/\b(?:reply|speak|bolo|bolun|likho|likhun)\b|বলুন|বলো|লিখুন|\A(?:in )?(?:english|bangla|banglish|bengali)(?: please)?[.!]?\z/i)
+
+    explicit_language_switch(text)
+  end
+
   def self.explicit_language_switch(message)
     text = message.to_s.unicode_normalize(:nfkc)
-    return 'en' if EXPLICIT_ENGLISH.match?(text) || text.strip.match?(/\Aenglish please[.!]?\z/i)
-    return 'bn' if EXPLICIT_BANGLA.match?(text)
-    return 'banglish' if EXPLICIT_BANGLISH.match?(text)
+    return 'en' if text.strip.match?(/\Aenglish please[.!]?\z/i)
 
-    nil
+    patterns = { 'en' => EXPLICIT_ENGLISH, 'bn' => EXPLICIT_BANGLA, 'banglish' => EXPLICIT_BANGLISH }
+    patterns.filter_map do |language, pattern|
+      index = text.rindex(pattern)
+      [index, language] if index
+    end.max&.last
   end
 
   def self.extract_saved_language(session_state)
@@ -209,7 +228,7 @@ class Plugent::Assistant::Agent::SessionContext
     value if Plugent::Assistant::Interpreter::LANGUAGES.include?(value)
   end
 
-  private_class_method :explicit_language_switch, :extract_saved_language, :terse_follow_up?,
+  private_class_method :persistent_language_switch, :explicit_language_switch, :extract_saved_language, :terse_follow_up?,
                        :build_prompt_lines, :selected_item_line, :selected_variant_line, :candidates_line,
                        :base_state, :apply_observed_context, :apply_clarification,
                        :apply_grounded_selection, :positive_int?, :sanitize_candidates, :sanitize_language

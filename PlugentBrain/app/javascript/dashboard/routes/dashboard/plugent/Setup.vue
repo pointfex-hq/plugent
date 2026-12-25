@@ -19,7 +19,7 @@ import {
   updateWorkspace,
 } from './workspaceApi';
 
-const { t } = usePlugentLocale();
+const { t, tm } = usePlugentLocale();
 const { accountId, accountScopedRoute, route } = useAccount();
 const profile = ref(null);
 const settings = ref(null);
@@ -74,7 +74,8 @@ const selectedTemplate = key =>
 
 function showError(error) {
   errorMessage.value =
-    error.response?.data?.error?.message || t('PLUGENT_SETUP.requestFailed');
+    tm('PLUGENT_CATALOGUE.errors')[error.response?.data?.error?.code] ||
+    t('PLUGENT_SETUP.requestFailed');
 }
 
 function editEntry(item) {
@@ -245,7 +246,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main
-    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 mb-20 md:mb-0 md:px-10 md:py-9"
   >
     <div class="mx-auto w-full max-w-4xl space-y-7">
       <header>

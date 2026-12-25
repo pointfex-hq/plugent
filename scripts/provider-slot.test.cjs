@@ -1,0 +1,22 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const path = require('node:path');
+const { resolveSlot, checkSlot } = require('./provider-slot.cjs');
+
+test('switches files without overwriting the default or mounting both secrets', () => {
+  assert.equal(resolveSlot('private'), path.join('private', 'live.json'));
+  for (const name of ['torve', 'groq', 'groq-backup'])
+    assert.equal(resolveSlot('private', name), path.join('private', name + '.json'));
+  for (const name of ['../live', '', 'unknown', '__proto__']) assert.throws(() => resolveSlot('.', name));
+});
+test('named slots reject crossed endpoints and missing keys', () => {
+  const groq = { baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'gsk_fixture' };
+  const torve = { baseUrl: 'https://api.torveai.com/v1', apiKey: 'fixture' };
+  checkSlot('groq-backup', groq);
+  checkSlot('torve', torve);
+  assert.throws(() => checkSlot('groq', torve));
+  assert.throws(() => checkSlot('torve', groq));
+  assert.throws(() => checkSlot('groq-backup', { ...groq, apiKey: '' }));
+});

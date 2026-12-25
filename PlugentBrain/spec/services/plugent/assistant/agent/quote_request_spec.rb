@@ -6,6 +6,25 @@ RSpec.describe Plugent::Assistant::Agent::QuoteRequest do
   let(:line) { { item_id: 8, quantity: 2 } }
   let(:quote) { { items: { 8 => { sku: 'AA-93' }, 9 => { sku: 'BB-45' } }, variants: {}, cart: [line], location: 'Sylhet' } }
 
+  it 'requires a buyer count and binds all selected option values' do
+    expect(described_class.new('AA-93 total to Sylhet?', nil).matches?(quote)).to be(false)
+    variant = quote.merge(variants: { 7 => { options: { 'size' => 'XL', 'colour' => 'Black' } } },
+                          cart: [line.merge(variant_id: 7)])
+    expect(described_class.new('2 XL AA-93 to Sylhet', nil).matches?(variant)).to be(false)
+    expect(described_class.new('2 Black XL AA-93 to Sylhet', nil).matches?(variant)).to be(true)
+  end
+
+  it 'separates numeric option values from buyer quantities and inherits only matching accepted fields' do
+    state = { selected_variant: { id: 4, item_id: 8, options: { 'finish' => 'Matte', 'capacity' => '64' } } }
+    data = quote.merge(variants: { 7 => { options: { 'finish' => 'Matte', 'capacity' => '128' } } },
+                       cart: [line.merge(variant_id: 7)])
+    text = '২টা AA-93 ১২৮ to Sylhet'
+    expect(described_class.new(text, state).matches?(data)).to be(true)
+    expect(described_class.new(text, nil).matches?(data)).to be(false)
+    expect(described_class.new('AA-93 128 to Sylhet', state).matches?(data)).to be(false)
+    expect(described_class.new(text, { selected_variant: state[:selected_variant].merge(item_id: 9) }).matches?(data)).to be(false)
+  end
+
   it 'binds item, quantity and locality, including Bangla counts' do
     ['Total for 2 AA-93 to Sylhet?', 'two AA-93 Sylhet', 'AA-93 ২টা Sylhet'].each do |text|
       request = described_class.new(text, nil)
@@ -33,6 +52,7 @@ RSpec.describe Plugent::Assistant::Agent::QuoteRequest do
     cart = [line, { item_id: 9, quantity: 1 }]
     request = described_class.new('2 AA-93 and 1 BB-45 to Sylhet', nil)
     expect(request.matches?(quote.merge(cart: cart))).to be(true)
+    expect(described_class.new('3 AA-93 BB-45 to Sylhet', nil).matches?(quote.merge(cart: cart))).to be(false)
     expect(request.matches?(quote.merge(cart: [line.merge(quantity: 1), cart.last.merge(quantity: 2)]))).to be(false)
     state = { 'cart' => cart.map(&:stringify_keys), 'delivery_location' => 'mirpur' }
     follow_up = described_class.new('Actually Sylhet', state)

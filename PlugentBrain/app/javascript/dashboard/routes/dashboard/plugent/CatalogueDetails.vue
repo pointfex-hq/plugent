@@ -1,9 +1,10 @@
 <script setup>
+import { normalizeDigits } from './catalogueNumbers';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import ShopFields from './ShopFields.vue';
 import { useRouter } from 'vue-router';
 import { usePlugentLocale } from './usePlugentLocale';
-import { workspaceFieldClass, workspaceFileClass } from './workspaceStyles';
+import { workspaceFieldClass } from './workspaceStyles';
 import Button from 'dashboard/components-next/button/Button.vue';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { useAdmin } from 'dashboard/composables/useAdmin';
@@ -14,7 +15,14 @@ import {
   updateWorkspace,
 } from './workspaceApi';
 
-const { t } = usePlugentLocale();
+const { t, tm, locale } = usePlugentLocale();
+const text = (en, bn) => (locale.value === 'bn' ? bn : en);
+const detailSearch = ref('');
+const stockLabel = state =>
+  ({
+    in_stock: text('In stock', 'মজুত আছে'),
+    out_of_stock: text('Out of stock', 'মজুত নেই'),
+  })[state] || t('PLUGENT_DETAILS.unknown');
 const { accountId, accountScopedRoute, route } = useAccount();
 const { isAdmin } = useAdmin();
 const router = useRouter();
@@ -79,9 +87,15 @@ watch(
   },
   { deep: true }
 );
-const pictures = ref([]);
-const stagedFile = ref(null);
 const error = ref('');
+const requestError = ref('');
+const errorMessage = computed(
+  () =>
+    error.value ||
+    (requestError.value &&
+      (tm('PLUGENT_CATALOGUE.errors')[requestError.value] ||
+        t('PLUGENT_CATALOGUE.errors.unavailable')))
+);
 const message = ref('');
 const loading = ref(true);
 const busy = ref(false);
@@ -96,20 +110,12 @@ watch(
   },
   { deep: true }
 );
-const urls = new Set();
 let generation = 0;
 
 const inputClass = workspaceFieldClass;
 
-function revokeImages() {
-  urls.forEach(url => URL.revokeObjectURL(url));
-  urls.clear();
-  pictures.value = [];
-}
-
 function reportError(failure) {
-  error.value =
-    failure.response?.data?.error?.message || t('PLUGENT_DETAILS.failed');
+  requestError.value = failure.response?.data?.error?.code || 'unavailable';
 }
 
 function pairs(data) {
@@ -130,9 +136,10 @@ function toFields(rows) {
 
 async function load(shop, itemPath, request) {
   loading.value = true;
-  revokeImages();
   try {
-    const { data } = await getWorkspace(shop, itemPath);
+    const { data } = await getWorkspace(shop, itemPath, {
+      params: { workspace: true },
+    });
     if (request !== generation) return;
     item.value = data.data;
     itemZero.value = false;
@@ -150,7 +157,6 @@ async function load(shop, itemPath, request) {
       description,
       category,
       custom_fields,
-      images,
     } = data.data;
     draft.value = {
       revision,
@@ -165,24 +171,6 @@ async function load(shop, itemPath, request) {
       category: category || '',
     };
     custom.value = pairs(custom_fields);
-    const loadedPictures = await Promise.all(
-      images.map(async ({ id }) => {
-        try {
-          const reply = await getWorkspace(shop, `${itemPath}/media/${id}`, {
-            responseType: 'blob',
-          });
-          if (request !== generation) return { id };
-          const url = URL.createObjectURL(reply.data);
-          urls.add(url);
-          return { id, url };
-        } catch {
-          if (request === generation)
-            error.value = t('PLUGENT_DETAILS.imageUnavailable');
-          return { id };
-        }
-      })
-    );
-    if (request === generation) pictures.value = loadedPictures;
   } catch (failure) {
     if (request === generation) reportError(failure);
   } finally {
@@ -192,19 +180,19 @@ async function load(shop, itemPath, request) {
 
 function reset() {
   generation += 1;
+  detailSearch.value = '';
   definitions.value = [];
   item.value = null;
   draft.value = null;
   custom.value = [];
   variant.value = newVariant();
-  stagedFile.value = null;
   willArchive.value = false;
   loading.value = true;
   busy.value = false;
   message.value = '';
   error.value = '';
+  requestError.value = '';
   if (!isAdmin.value) {
-    revokeImages();
     loading.value = false;
     return;
   }
@@ -218,12 +206,12 @@ async function run(action, reload = true) {
   const request = generation;
   busy.value = true;
   error.value = '';
+  requestError.value = '';
   message.value = '';
   try {
     await action(shop, itemPath);
     if (request !== generation) return;
     variant.value = newVariant();
-    stagedFile.value = null;
     message.value = t('PLUGENT_DETAILS.saved');
     if (reload) await load(shop, itemPath, request);
     else await router.push(accountScopedRoute('plugent_catalogue'));
@@ -295,15 +283,6 @@ function saveVariant() {
   );
 }
 
-function upload() {
-  if (!stagedFile.value) return;
-  const body = new FormData();
-  body.append('file', stagedFile.value);
-  run((shop, itemPath) =>
-    createWorkspaceRecord(shop, `${itemPath}/media`, body)
-  );
-}
-
 function editVariant(row) {
   variant.value = {
     ...row,
@@ -313,10 +292,6 @@ function editVariant(row) {
   };
 }
 
-const removeImage = id =>
-  run((shop, itemPath) =>
-    deleteWorkspaceRecord(shop, `${itemPath}/media/${id}`)
-  );
 const removeVariant = row =>
   run((shop, itemPath) =>
     deleteWorkspaceRecord(shop, `${itemPath}/variants/${row.id}`, {
@@ -333,14 +308,17 @@ const archive = () =>
 watch([accountId, itemId, isAdmin], reset, { immediate: true, flush: 'sync' });
 onBeforeUnmount(() => {
   generation += 1;
-  revokeImages();
 });
+const emptyValue = '—';
+const separator = '·';
+const fraction = '/';
+const countLabel = count => '(' + count + ')';
 </script>
 
 <template>
   <main
     v-if="isAdmin"
-    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 mb-20 md:mb-0 md:px-10 md:py-9"
   >
     <div class="mx-auto w-full max-w-5xl space-y-7">
       <RouterLink
@@ -349,13 +327,20 @@ onBeforeUnmount(() => {
       >
         {{ t('PLUGENT_DETAILS.catalogue') }}
       </RouterLink>
+      <button
+        class="float-end min-h-11 text-n-brand"
+        type="button"
+        @click="locale = locale === 'bn' ? 'en' : 'bn'"
+      >
+        {{ text('বাংলা', 'English') }}
+      </button>
       <h1 class="break-words text-2xl font-semibold tracking-tight">
         {{ item?.name || t('PLUGENT_DETAILS.title') }}
       </h1>
       <p v-if="loading" role="status">{{ t('PLUGENT_DETAILS.loading') }}</p>
-      <div v-if="error" class="flex flex-wrap items-center gap-2">
+      <div v-if="errorMessage" class="flex flex-wrap items-center gap-2">
         <p role="alert" class="break-words text-sm text-n-ruby-11">
-          {{ error }}
+          {{ errorMessage }}
         </p>
         <Button
           class="min-h-11"
@@ -367,6 +352,68 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="message" role="status">{{ message }}</p>
 
+      <details
+        v-if="item"
+        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-4 text-sm"
+      >
+        <summary class="cursor-pointer font-semibold">
+          {{ text('What the AI can see', 'AI কী দেখতে পায়') }}
+        </summary>
+        <template v-if="item.published">
+          <p>
+            {{ text('Currently published', 'বর্তমানে প্রকাশিত') }}
+            {{ separator }} {{ item.published.name }} {{ separator }}
+            {{ item.published.sku }}
+          </p>
+          <p>
+            {{
+              item.published.price_bdt == null
+                ? t('PLUGENT_CATALOGUE.quote')
+                : '৳' + item.published.price_bdt
+            }}
+            {{ separator }} {{ stockLabel(item.published.stock_state) }}
+          </p>
+          <p class="break-words">
+            {{ item.published.category }} {{ item.published.description }}
+          </p>
+          <dl class="grid grid-cols-2 gap-2 break-words">
+            <template v-for="field in item.published.fields" :key="field.label">
+              <dt>{{ field.label }}</dt>
+              <dd>{{ field.value }}</dd>
+            </template>
+          </dl>
+          <p
+            v-for="option in item.published.variants"
+            :key="option.id"
+            class="break-words"
+          >
+            {{ option.options.map(o => o.label + ' · ' + o.value).join(' / ') }}
+            {{ separator }}
+            {{
+              option.price_bdt ??
+              item.published.price_bdt ??
+              t('PLUGENT_CATALOGUE.quote')
+            }}
+            {{ separator }} {{ stockLabel(option.stock_state) }}
+          </p>
+        </template>
+        <p v-else>
+          {{
+            text(
+              'This item is not in the published catalogue.',
+              'প্রকাশিত ক্যাটালগে এই পণ্যটি নেই।'
+            )
+          }}
+        </p>
+        <div class="flex flex-wrap gap-4 text-n-brand">
+          <RouterLink :to="accountScopedRoute('plugent_answer_preview')">
+            {{ t('PLUGENT_IMPORT.review') }}
+          </RouterLink>
+          <RouterLink :to="accountScopedRoute('plugent_test_chat')">
+            {{ text('Try in Test Chat', 'টেস্ট চ্যাটে দেখুন') }}
+          </RouterLink>
+        </div>
+      </details>
       <details v-if="draft && isAdmin">
         <summary class="cursor-pointer text-n-brand">
           {{ t('PLUGENT_SETUP.shopFields') }}
@@ -386,8 +433,8 @@ onBeforeUnmount(() => {
           :disabled="!isAdmin || busy"
           class="grid gap-3 sm:grid-cols-2"
         >
-          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.name') }}
+          <label class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11">
+            {{ t('PLUGENT_DETAILS.name') }}
             <input
               v-model="draft.name"
               :class="inputClass"
@@ -395,20 +442,20 @@ onBeforeUnmount(() => {
               required
             />
           </label>
-          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.sku') }}
+          <label class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11">
+            {{ t('PLUGENT_DETAILS.sku') }}
             <input v-model="draft.sku" :class="inputClass" maxlength="80" />
           </label>
-          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.category') }}
+          <label class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11">
+            {{ t('PLUGENT_DETAILS.category') }}
             <input
               v-model="draft.category"
               :class="inputClass"
               maxlength="100"
             />
           </label>
-          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.status') }}
+          <label class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11">
+            {{ t('PLUGENT_DETAILS.status') }}
             <select v-model="draft.status" :class="inputClass">
               <option value="visible">
                 {{ t('PLUGENT_DETAILS.visible') }}
@@ -416,8 +463,8 @@ onBeforeUnmount(() => {
               <option value="hidden">{{ t('PLUGENT_DETAILS.hidden') }}</option>
             </select>
           </label>
-          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.priceMode') }}
+          <label class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11">
+            {{ t('PLUGENT_DETAILS.priceMode') }}
             <select v-model="draft.price_mode" :class="inputClass">
               <option value="fixed">{{ t('PLUGENT_DETAILS.fixed') }}</option>
               <option value="quote">{{ t('PLUGENT_DETAILS.quote') }}</option>
@@ -425,27 +472,29 @@ onBeforeUnmount(() => {
           </label>
           <label
             v-if="draft.price_mode === 'fixed'"
-            class="grid gap-2 text-sm font-medium text-n-slate-11"
+            class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11"
             >{{ t('PLUGENT_DETAILS.price') }}
             <input
-              v-model="draft.price_bdt"
+              :value="draft.price_bdt"
               :class="inputClass"
               inputmode="decimal"
               pattern="[0-9]{1,10}([.][0-9]{1,2})?"
               required
+              @input="draft.price_bdt = normalizeDigits($event.target.value)"
             />
           </label>
-          <label class="grid gap-2 text-sm font-medium text-n-slate-11"
-            >{{ t('PLUGENT_DETAILS.stock') }}
+          <label class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11">
+            {{ t('PLUGENT_DETAILS.stock') }}
             <input
-              v-model="draft.stock"
+              :value="draft.stock"
               :class="inputClass"
               inputmode="numeric"
               pattern="[0-9]{1,10}"
+              @input="draft.stock = normalizeDigits($event.target.value)"
             />
           </label>
-          <label class="grid gap-1 sm:col-span-2"
-            >{{ t('PLUGENT_DETAILS.description') }}
+          <label class="grid gap-1 sm:col-span-2">
+            {{ t('PLUGENT_DETAILS.description') }}
             <textarea
               v-model="draft.description"
               :class="inputClass"
@@ -453,13 +502,36 @@ onBeforeUnmount(() => {
               rows="3"
             />
           </label>
-          <p>{{ t('PLUGENT_DETAILS.fieldLimit') }}</p>
+          <div class="space-y-2 sm:col-span-2">
+            <h2 class="font-semibold">
+              {{ text('Details', 'বিবরণ') }} {{ separator }}
+              {{ custom.length }} {{ fraction }}
+              {{ item.detail_limit }}
+            </h2>
+            <input
+              v-if="custom.length > 6"
+              v-model="detailSearch"
+              type="search"
+              :class="inputClass"
+              :aria-label="text('Find a detail', 'তথ্য খুঁজুন')"
+              :placeholder="text('Find a detail', 'তথ্য খুঁজুন')"
+            />
+          </div>
           <div
             v-for="(row, index) in custom"
+            v-show="
+              !row.key ||
+              custom.length <= 6 ||
+              [labelFor(row.key), row.value]
+                .join(' ')
+                .toLowerCase()
+                .includes(detailSearch.trim().toLowerCase())
+            "
             :key="index"
             class="grid gap-2 sm:col-span-2 sm:grid-cols-2"
           >
-            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
+            <label
+              class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.fieldName') }}
               <select v-model="row.key" :class="inputClass" required>
                 <option
@@ -476,19 +548,21 @@ onBeforeUnmount(() => {
                   :key="field.id"
                   :value="field.storage_key"
                 >
-                  {{ field.definition.label }} {{ field.definition.unit }} ·
-                  {{ t('PLUGENT_SETUP.' + field.publication) }}
+                  {{ field.definition.label }} {{ field.definition.unit }}
+                  {{ separator }}
+                  {{ tm('PLUGENT_SETUP')[field.publication] }}
                 </option>
               </select>
             </label>
-            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
+            <label
+              class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.fieldValue') }}
               <select
                 v-if="definitionFor(row.key)?.definition.type === 'boolean'"
                 v-model="row.value"
                 :class="inputClass"
               >
-                <option value="">—</option>
+                <option value="">{{ emptyValue }}</option>
                 <option :value="true">{{ t('PLUGENT_DETAILS.yes') }}</option>
                 <option :value="false">{{ t('PLUGENT_DETAILS.no') }}</option>
               </select>
@@ -497,7 +571,7 @@ onBeforeUnmount(() => {
                 v-model="row.value"
                 :class="inputClass"
               >
-                <option value="">—</option>
+                <option value="">{{ emptyValue }}</option>
                 <option
                   v-for="choice in definitionFor(row.key).definition.choices"
                   :key="choice"
@@ -534,10 +608,10 @@ onBeforeUnmount(() => {
             <p v-for="(change, index) in diff" :key="index">
               {{ t('PLUGENT_DETAILS.change', change) }}
             </p>
-            <label
-              ><input v-model="approved" type="checkbox" required />
-              {{ t('PLUGENT_DETAILS.approve') }}</label
-            >
+            <label>
+              <input v-model="approved" type="checkbox" required />
+              {{ t('PLUGENT_DETAILS.approve') }}
+            </label>
           </div>
         </fieldset>
         <div v-if="isAdmin" class="flex flex-wrap gap-2">
@@ -551,20 +625,21 @@ onBeforeUnmount(() => {
             class="min-h-11"
             type="button"
             variant="ghost"
-            :disabled="busy || custom.length >= 20"
+            :disabled="busy || custom.length >= item.detail_limit"
             :label="t('PLUGENT_DETAILS.addField')"
             @click="custom.push(newOption())"
           />
         </div>
       </form>
 
-      <section
+      <details
         v-if="item"
+        :open="item.variants.length > 0"
         class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
       >
-        <h2 class="text-base font-semibold text-n-slate-12">
-          {{ t('PLUGENT_DETAILS.variants') }}
-        </h2>
+        <summary class="cursor-pointer font-semibold">
+          {{ text('Options', 'বিকল্প') }} {{ countLabel(item.variants.length) }}
+        </summary>
         <ul v-if="item.variants.length" class="space-y-2">
           <li
             v-for="row in item.variants"
@@ -606,10 +681,11 @@ onBeforeUnmount(() => {
           class="space-y-3"
           @submit.prevent="saveVariant"
         >
-          <label v-if="zeroPrice(variant.price_bdt)"
-            ><input v-model="optionZero" type="checkbox" required />
-            {{ t('PLUGENT_DETAILS.confirmZero') }}</label
-          >
+          <label v-if="zeroPrice(variant.price_bdt)">
+            <input v-model="optionZero" type="checkbox" required />
+            {{ t('PLUGENT_DETAILS.confirmZero') }}
+          </label>
+
           <p v-if="item.status === 'visible'">
             {{
               t('PLUGENT_DETAILS.change', {
@@ -619,16 +695,18 @@ onBeforeUnmount(() => {
               })
             }}
           </p>
-          <label v-if="item.status === 'visible'"
-            ><input v-model="variantApproved" type="checkbox" required />
-            {{ t('PLUGENT_DETAILS.approve') }}</label
-          >
+          <label v-if="item.status === 'visible'">
+            <input v-model="variantApproved" type="checkbox" required />
+            {{ t('PLUGENT_DETAILS.approve') }}
+          </label>
+
           <div
             v-for="(option, index) in variant.options"
             :key="index"
             class="grid gap-2 sm:grid-cols-2"
           >
-            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
+            <label
+              class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.option') }}
               <select v-model="option.key" :class="inputClass" required>
                 <option
@@ -645,12 +723,14 @@ onBeforeUnmount(() => {
                   :key="field.id"
                   :value="field.storage_key"
                 >
-                  {{ field.definition.label }} {{ field.definition.unit }} ·
-                  {{ t('PLUGENT_SETUP.' + field.publication) }}
+                  {{ field.definition.label }} {{ field.definition.unit }}
+                  {{ separator }}
+                  {{ tm('PLUGENT_SETUP')[field.publication] }}
                 </option>
               </select>
             </label>
-            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
+            <label
+              class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.optionValue') }}
               <input
                 v-model="option.value"
@@ -669,22 +749,28 @@ onBeforeUnmount(() => {
             />
           </div>
           <div class="grid gap-2 sm:grid-cols-2">
-            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
+            <label
+              class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.variantPrice') }}
               <input
-                v-model="variant.price_bdt"
+                :value="variant.price_bdt"
                 :class="inputClass"
                 inputmode="decimal"
                 pattern="[0-9]{1,10}([.][0-9]{1,2})?"
+                @input="
+                  variant.price_bdt = normalizeDigits($event.target.value)
+                "
               />
             </label>
-            <label class="grid gap-2 text-sm font-medium text-n-slate-11"
+            <label
+              class="grid min-w-0 gap-2 text-sm font-medium text-n-slate-11"
               >{{ t('PLUGENT_DETAILS.variantStock') }}
               <input
-                v-model="variant.stock"
+                :value="variant.stock"
                 :class="inputClass"
                 inputmode="numeric"
                 pattern="[0-9]{1,10}"
+                @input="variant.stock = normalizeDigits($event.target.value)"
               />
             </label>
           </div>
@@ -694,11 +780,9 @@ onBeforeUnmount(() => {
               type="submit"
               :disabled="busy"
               :label="
-                t(
-                  variant.id
-                    ? 'PLUGENT_DETAILS.saveVariant'
-                    : 'PLUGENT_DETAILS.addVariant'
-                )
+                variant.id
+                  ? t('PLUGENT_DETAILS.saveVariant')
+                  : t('PLUGENT_DETAILS.addVariant')
               "
             />
             <Button
@@ -719,66 +803,7 @@ onBeforeUnmount(() => {
             />
           </div>
         </form>
-      </section>
-
-      <section
-        v-if="item"
-        class="space-y-3 rounded-xl border border-n-weak bg-n-solid-1 p-5 sm:p-6"
-      >
-        <h2 class="text-base font-semibold text-n-slate-12">
-          {{ t('PLUGENT_DETAILS.images') }}
-        </h2>
-        <p
-          v-if="item.readiness.includes('image_missing')"
-          class="text-sm text-n-slate-11"
-        >
-          {{ t('PLUGENT_DETAILS.imageMissing') }}
-        </p>
-        <ul v-if="pictures.length" class="grid gap-3 sm:grid-cols-2">
-          <li v-for="picture in pictures" :key="picture.id" class="space-y-2">
-            <img
-              v-if="picture.url"
-              :src="picture.url"
-              :alt="t('PLUGENT_DETAILS.itemImage')"
-              class="h-36 max-w-full rounded-lg object-contain"
-            />
-            <Button
-              v-if="isAdmin"
-              class="min-h-11"
-              type="button"
-              variant="ghost"
-              :disabled="busy"
-              :label="t('PLUGENT_DETAILS.removeImage')"
-              @click="removeImage(picture.id)"
-            />
-          </li>
-        </ul>
-        <form
-          v-if="isAdmin && pictures.length < 4"
-          class="flex flex-wrap items-end gap-2"
-          @submit.prevent="upload"
-        >
-          <label class="grid min-w-0 gap-1">
-            {{ t('PLUGENT_DETAILS.chooseImage') }}
-            <input
-              :key="item.id"
-              class="max-w-full"
-              type="file"
-              :class="workspaceFileClass"
-              accept="image/jpeg,image/png,image/webp"
-              :disabled="busy"
-              @change="stagedFile = $event.target.files?.[0]"
-            />
-          </label>
-          <Button
-            class="min-h-11"
-            type="submit"
-            :disabled="busy || !stagedFile"
-            :label="t('PLUGENT_DETAILS.uploadImage')"
-          />
-        </form>
-      </section>
-
+      </details>
       <section v-if="item && isAdmin" class="space-y-2">
         <Button
           v-if="!willArchive"
@@ -812,4 +837,5 @@ onBeforeUnmount(() => {
       </section>
     </div>
   </main>
+  <p v-else role="status">{{ t('PLUGENT_CATALOGUE.errors.owner_required') }}</p>
 </template>

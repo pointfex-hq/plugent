@@ -2,29 +2,21 @@
 
 class Plugent::Assistant::Agent::TerminalPlan
   PROMPT = <<~TEXT
-    When ready to answer, return one JSON object. Write naturally in the buyer's language and respond to what they actually asked.
-    For a shop answer use {"mode":"grounded","parts":[{"text":"your optional conversational wording"},{"ref":"an exact claims[].ref"}]}.
-    If submit_reply is available, prefer calling it with these parts instead of printing JSON.
-    Check tool results already provided before requesting more. Do not repeat a lookup when the answer is already there.
-    Order the parts for this conversation. Each ref displays a complete verified statement as a separate block.
-    Keep seller facts, amounts, policies, availability and commitments in refs. Prose can acknowledge the buyer, state uncertainty
-    or ask a useful next question. Keep those sentences self-contained. Do not add numbers, promises or qualifiers to a verified block.
-    Use only refs from this turn. Search candidates are not facts. Read product details and use quote results for totals.
-    Use the buyer's exact locality, quantities and options for quotes. Preserve unchanged cart lines on follow-ups.
-    Never guess a destination. If quote_mismatch occurs, correct the arguments or ask for the missing detail.
-    For general conversation use {"mode":"direct","text":"your reply"} without calling shop tools.
-    For a clarification use {"mode":"clarify","question":"item|variant|location|preference|budget|policy|detail","text":"your question"}.
-    Use detail for any shop-specific topic outside those categories. The question field takes one value. Ask only for the detail that would let you proceed.
-    Ask about the missing item before asking for a delivery location. If tool results flag an ambiguous budget or policy, clarify it.
-    For unfamiliar requests, use general knowledge only for non-shop questions. If one missing detail would help, ask for it.
-    Otherwise acknowledge the gap in the buyer's language and suggest checking with the owner when relevant.
-    Never claim to have contacted anyone. Do not invent shop details or repeat tool errors.
-    If you cannot safely phrase an unknown answer, use report_uncertainty with an empty object for a localized Owner referral.
-    Use report_uncertainty for an unknown answer, including on the first turn. Look up relevant published facts first when available. Do not search unrelated products
-    or repeat searches to prove a negative. Mention what needs checking, without claiming the service is offered or refused.
-    If the tool is absent, use {"mode":"unavailable","text":"your explanation"}. State uncertainty without making a promise.
-    When the buyer explicitly ends shopping use {"mode":"end_shopping","text":"your acknowledgement"}.
-    If some facts are confirmed, use grounded parts for those facts. Explain briefly what you could not confirm.
+    Answer naturally in the buyer's language. Return one JSON object or prefer submit_reply with ordered parts.
+    Shop answer: {"mode":"grounded","parts":[{"text":"optional wording"},{"ref":"exact claims[].ref"}]}.
+    Cover every need across languages. For each unknown condition add {"gap":"short exact buyer phrase"} using words only.
+    No blanket yes. Each current-turn ref renders a complete verified block. Keep seller facts, numbers, availability,
+    policies and commitments in refs. Keep prose self-contained for advice, acknowledgement, uncertainty or a question.
+    Never qualify a ref, promise action or repeat tool errors. Check existing results first. Search candidates need details.
+    Quotes are simulations. Require exact buyer quantities, options and destination. Never guess. Correct quote_mismatch
+    or ask for the missing detail. Only quote refs may state totals. Never claim contact, an order or a reservation.
+    General or unrelated chat: {"mode":"direct","text":"reply"}. Skip reads. General knowledge cannot establish shop facts.
+    Clarify: {"mode":"clarify","question":"item|variant|location|preference|budget|policy|detail","text":"question"}.
+    Choose one field, detail for unfamiliar topics. Ask one useful question. Item before location. Clarify ambiguous policies or budgets.
+    Unknown even on turn one: read relevant published facts if available. Never repeat searches to prove a negative.
+    Use report_uncertainty with text explaining what needs checking, or {} for a localized Owner referral. Without that tool
+    use {"mode":"unavailable","text":"explanation"}. Do not assume that a service is offered or refused.
+    Explicit end: {"mode":"end_shopping","text":"acknowledgement"}.
   TEXT
   DIRECT_PATTERN = /\ADIRECT:[ \t]*(.+)\z/m
   GROUNDED_PATTERN = /\AGROUNDED:[ \t]*([A-Za-z0-9:_-]+(?:[ \t]*,[ \t]*[A-Za-z0-9:_-]+){0,5})\z/
@@ -89,6 +81,7 @@ class Plugent::Assistant::Agent::TerminalPlan
   end
 
   def render(response, tool_calls:)
+    @partial_refs = nil
     @rejection = @rejection_stage = nil
     @uncertainty_requested = false
     raw = response.content
@@ -110,7 +103,6 @@ class Plugent::Assistant::Agent::TerminalPlan
     # Log only fixed categories, never provider text, arbitrary mode names or references.
     @rejection_stage = %w[direct grounded summary clarify unavailable end_shopping objection].include?(plan['mode']) ? plan['mode'] : :unknown_mode
     result = admit(plan, tool_calls)
-    return reject_output(:direct_after_tool) if plan['mode'] == 'direct' && tool_calls.positive?
     return reject_output(:unverified_plan) unless result
     return reject_output(:oversized) if result[:reply_text].size > @limit
 
@@ -129,6 +121,30 @@ class Plugent::Assistant::Agent::TerminalPlan
     result if result && result[:reply_text].size <= @limit
   end
 
+  # A rejected sentence is never edited into a supposedly safe one. Rebuild
+  # only the selected, independently authorized fields from the current turn.
+  def verified_parts
+    return unless @partial_refs && @rejection == :unverified_plan
+
+    result = verified_selection(@partial_refs)
+    return unless result
+
+    return result if result[:unresolved_count].to_i.positive?
+
+    reply = [result[:reply_text], remaining_note].join("\n\n")
+    result.merge(reply_text: reply, unresolved_count: 1) if reply.size <= @limit
+  end
+
+  def remaining_note
+    note = {
+      'bn' => 'বাকি তথ্য নিশ্চিত করতে পারছি না।',
+      'mixed' => 'বাকি তথ্য confirm করতে পারছি না।',
+      'banglish' => 'Baki tottho confirm korte parchi na.',
+      'en' => 'I can’t confirm the remaining details.'
+    }
+    note.fetch(@language, note['en'])
+  end
+
   # Local opt-in (relaxedReplies in live.json). Off by default and never for customers.
   def self.relaxed?
     ENV['PLUGENT_RELAXED_REPLIES'] == 'true'
@@ -138,10 +154,12 @@ class Plugent::Assistant::Agent::TerminalPlan
   # Current refs still render as verified blocks, but the reply carries no sources,
   # quote or cart change, and Test Chat labels it unverified.
   def relaxed_reply(response)
-    text = relaxed_text(response.content)
-    return if text.blank?
+    return unless response.finish_reason == 'stop'
 
-    payload('answer', 'unverified_model_text', text.strip[0, @limit]).merge(observed: {})
+    text = relaxed_text(response.content)
+    return if text.blank? || text.strip.size > @limit
+
+    payload('answer', 'unverified_model_text', text.strip).merge(observed: {})
   end
 
   private
@@ -184,7 +202,7 @@ class Plugent::Assistant::Agent::TerminalPlan
     plan['mode'] = plan['mode'].strip.downcase if plan['mode'].is_a?(String)
     if plan['mode'] == 'grounded' && plan['parts'].is_a?(Array)
       plan['parts'] = plan['parts'].map do |part|
-        next part unless part.is_a?(Hash) && (part.keys - %w[text ref]).empty?
+        next part unless part.is_a?(Hash) && (part.keys - %w[text ref gap]).empty?
 
         part.compact
       end
@@ -277,10 +295,11 @@ class Plugent::Assistant::Agent::TerminalPlan
 
   def direct(plan, tool_calls)
     text = plan['text']
-    return unless tool_calls.zero? && plan.size == 2 && text.is_a?(String) && text.present?
+    return unless plan.size == 2 && text.is_a?(String) && text.present?
+    return if tool_calls.positive? && (!safe_prose?(text) || added_assertion?(text))
     return unless Plugent::Assistant::Agent::GeneralAnswer.admit?(@question, @history, text)
 
-    payload('answer', 'agent_answer', text)
+    payload('answer', 'agent_answer', text).merge(observed: {})
   end
 
   def grounded(plan)
@@ -290,7 +309,7 @@ class Plugent::Assistant::Agent::TerminalPlan
 
     parts = plan['parts']
     return unless plan.size == 2 && parts.is_a?(Array) && parts.size.between?(1, 12)
-    return unless parts.all? { |part| part.is_a?(Hash) && part.size == 1 && part.keys.first.in?(%w[ref text]) }
+    return unless parts.all? { |part| part.is_a?(Hash) && part.size == 1 && part.keys.first.in?(%w[ref text gap]) }
 
     refs = parts.select { |part| part.key?('ref') }.map { |part| part['ref'] }
     return unless refs.size.between?(1, 6) && refs.uniq.size == refs.size
@@ -299,9 +318,20 @@ class Plugent::Assistant::Agent::TerminalPlan
     return reject_at(:invalid_reference) if facts.any?(&:nil?)
     return if refused_recommendation?(facts)
 
+    gaps = parts.filter_map { |part| part['gap'] }
+    return unless gaps.size == parts.count { |part| part.key?('gap') }
+    return unless gaps.uniq.size == gaps.size && gaps.all? { |phrase| valid_gap?(phrase) }
+
     prose = parts.select { |part| part.key?('text') }.map { |part| part['text'] }
+    # No recovery from bad references, a rejected quote, ambiguous options,
+    # mixed products, or malformed parts. Those need a new selection.
+    if gaps.empty? && prose.all?(String) && evidence.independent_item_fields?(facts)
+      @partial_refs = refs
+    end
     return unless prose.all? { |text| safe_prose?(text) }
     if prose.any?
+      return reject_at(:assertion) if prose.any? { |text| text.strip.match?(/\A(?:yes|sure|of course|ji|হ্যাঁ|জি|অবশ্যই)(?:[,.!।\s]|\z)/i) }
+
       combined = prose.join(' ')
       return unless safe_prose?(combined)
       return reject_at(:assertion) if added_assertion?(combined)
@@ -315,10 +345,26 @@ class Plugent::Assistant::Agent::TerminalPlan
     facts_by_ref = refs.zip(facts).to_h
     reply = parts.map do |part|
       next part['text'].strip if part.key?('text')
+      next gap_reply(part['gap']) if part.key?('gap')
 
       Plugent::Assistant::Agent::ReplyRealizer.grounded([facts_by_ref.fetch(part['ref'])], @language)
     end.join("\n\n")
-    grounded_payload(reply, sources, facts)
+    grounded_payload(reply, sources, facts, gaps: gaps)
+  end
+
+  def valid_gap?(phrase)
+    return false unless phrase.is_a?(String) && phrase.size.between?(1, 64) && phrase.match?(/\A\p{L}[\p{L}\p{M} ]*\z/)
+    return false unless phrase == phrase.squish && safe_prose?(phrase) && !added_assertion?(phrase)
+
+    @question.match?(/(?<![\p{L}\p{M}\p{N}])#{Regexp.escape(phrase)}(?![\p{L}\p{M}\p{N}])/)
+  end
+
+  def gap_reply(phrase)
+    case @language
+    when 'bn', 'mixed' then "“#{phrase}” সম্পর্কে নিশ্চিত তথ্য নেই।"
+    when 'banglish' then "“#{phrase}” niye confirm korte parchi na."
+    else "I can’t confirm “#{phrase}”."
+    end
   end
 
   def summary(plan)
@@ -345,14 +391,33 @@ class Plugent::Assistant::Agent::TerminalPlan
     grounded_payload(reply, sources, facts, include_delivery_eta: include_delivery_eta) if reply
   end
 
-  def grounded_payload(reply, sources, facts, include_delivery_eta: false)
+  def grounded_payload(reply, sources, facts, include_delivery_eta: false, gaps: [])
     realizer = Plugent::Assistant::Agent::ReplyRealizer
+    omitted = evidence.omitted_fields(facts, gaps: gaps)
+    if omitted.any? && facts.size + omitted.size <= 6
+      extended = [reply, realizer.grounded(omitted, @language)].join("\n\n")
+      if extended.size <= @limit
+        reply = extended
+        facts += omitted
+        sources = used_sources(facts)
+      end
+    end
     missing = realizer.missing_topics_for(question: @question, facts: facts, include_delivery_eta: include_delivery_eta)
     full_reply = realizer.append_missing_uncertainties(reply, missing, @language)
+    # Independently check explicit published labels and separately punctuated
+    # questions. An omission may add uncertainty, never a new claim.
+    uncovered = evidence.requested_keys(facts, gaps) - facts.map { |fact| fact.claim['kind'] }
+    clauses = @question.scan(/[^?？؟]+[?？؟]+/).count { |part| part.match?(/\p{L}/) }
+    known_gaps = gaps.size + missing.size
+    outstanding = [uncovered.size, clauses - facts.size - known_gaps, 0].max
+    full_reply = [full_reply, remaining_note].join("\n\n") if outstanding.positive?
     deps = evidence.evidence_dependencies_for(facts)
     extra = { sources: sources, observed: evidence.observed_for(facts) }
+    proposal = evidence.proposal_for(facts)
+    extra[:quote_preview] = proposal if proposal
     extra[:evidence_dependencies] = deps if deps.any?
     extra[:missing_topics] = missing if missing.any?
+    extra[:unresolved_count] = known_gaps + outstanding if (known_gaps + outstanding).positive?
     payload('answer', 'agent_answer', full_reply).merge(extra)
   end
 

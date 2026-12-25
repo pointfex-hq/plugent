@@ -7,7 +7,7 @@ export async function pollPreviewTurn(
   { readTurn, isCurrent, remaining = PREVIEW_MAX_POLLS }
 ) {
   if (!isCurrent()) return null;
-  if (['completed', 'failed'].includes(turn.status) || remaining === 0) {
+  if (['completed', 'failed', 'cancelled', 'superseded'].includes(turn.status) || remaining === 0) {
     return turn;
   }
 

@@ -3,6 +3,7 @@
 # One instance per authorized turn. Each handle selects exactly one field at one
 # revision. The provider can copy a claim descriptor, but cannot supply its value.
 class Plugent::Assistant::Agent::TurnEvidence
+  Vocabulary = Plugent::Assistant::Agent::PublishedVocabulary
   Templates = Plugent::Assistant::ReplyTemplates
   Fact = Data.define(:claim, :text, :sources)
   STOCK = {
@@ -24,12 +25,24 @@ class Plugent::Assistant::Agent::TurnEvidence
     @policies = Plugent::Assistant::Agent::KnowledgeEvidence.new
     @observed = { items: {}, variants: {}, candidates: [] }
     @fact_observed = {}
+    @proposals = {}
     @fact_dependencies = {}
+    @simple_items = Set.new
+    @asked_fields = {}
+    @selected_id = session_state.to_h.deep_stringify_keys.dig('selected_item', 'id')
   end
 
   def observed_records = @observed.transform_values(&:dup)
   def observed_for(facts) = Plugent::Assistant::Agent::QuoteReply.merge_observed(observed_records, facts, @fact_observed)
   def evidence_dependencies_for(facts) = Plugent::Assistant::Agent::QuoteReply.merge_dependencies(facts, @fact_dependencies)
+
+  def proposal_for(facts)
+    quote = facts.find { |fact| fact.claim['kind'] == 'order_quote' }
+    return unless quote
+
+    ref = quote.claim['ref']
+    @proposals[ref] if resolve_ref(ref)
+  end
 
   def recoverable_quote
     refs = @fact_observed.keys.select { |ref| resolve_ref(ref) && @quote_request.explicit?(@fact_observed[ref]) }
@@ -37,6 +50,43 @@ class Plugent::Assistant::Agent::TurnEvidence
   end
 
   def selectable? = @facts.any?
+
+  def independent_item_fields?(facts)
+    return false if @requested_skus.many? || @variant_clarification_required
+
+    ids = facts.map { |fact| fact.claim['id'] }.uniq
+    return false unless ids.one? && @simple_items.include?(ids.first)
+    item = @observed[:items].fetch(ids.first)
+    if @requested_skus.one?
+      return false unless item[:sku].to_s.downcase == @requested_skus.first
+    else
+      name = Vocabulary.normalize(item[:name])
+      return false unless @observed[:items].one? && (@selected_id == ids.first || (name.present? && @question.match?(Vocabulary.boundary(name))))
+    end
+
+    facts.all? do |fact|
+      fact.sources.one? && fact.sources.first[:kind] == 'catalogue_item' && !fact.claim['kind'].in?(%w[recommendation material_match price_comparison])
+    end
+  end
+
+  # Check explicit seller-defined labels independently of the writer. Never
+  # infer an option, add a different product or use a discarded claim.
+  def requested_keys(facts, gaps)
+    return [] unless independent_item_fields?(facts)
+
+    labels = @asked_fields.fetch(facts.first.claim['id'], {})
+    Vocabulary.requested_fields(@question, labels) - Vocabulary.requested_fields(gaps.join(' '), labels)
+  end
+
+  def omitted_fields(facts, gaps: [])
+    return [] unless independent_item_fields?(facts)
+
+    id = facts.first.claim['id']
+    missing = requested_keys(facts, gaps) - facts.map { |fact| fact.claim['kind'] }
+    @facts.filter_map do |ref, fact|
+      resolve_ref(ref) if fact.claim['id'] == id && missing.include?(fact.claim['kind'])
+    end
+  end
 
   def budget_unclear? = @recommender.budget_unclear?
 
@@ -121,11 +171,21 @@ class Plugent::Assistant::Agent::TurnEvidence
     @observed[:items][item[:id]] = item.slice(:id, :name, :sku)
     label = Templates.name(item.stringify_keys, @language)
     variants = Array(item[:variants])
+    @simple_items.delete(item[:id])
+    published = item.fetch(:custom_fields, {}).to_h.keys & Plugent::CatalogueFields::PUBLIC_CUSTOM_FIELDS
+    @asked_fields[item[:id]] = published.index_with(&:humanize).merge(item.fetch(:field_labels, {}))
+    constraints = Vocabulary.options(@question, variants)
+    all_variants = variants
+    variants = variants.select { |variant| Vocabulary.satisfies?(variant[:options], constraints) } if constraints.any?
+    @simple_items.add(item[:id]) if variants.empty? && item[:total_variants] == 0 && !item[:variants_truncated] &&
+                                      item[:fields_complete] != false && item[:description_complete] != false && !item[:partial_read]
     facts = Plugent::Assistant::Agent::PublicAttributes.facts(item, label, @language, @recommender) do |kind, text|
       fact(kind, text, [source(item, 'catalogue_item', label, kind == 'material_match' ? 'material' : kind)])
     end
-    facts.concat(item_values(item, item, label)) if !item[:variant_query_applied] && @variant_matcher.allow_item_values?(item, variants)
-    (facts + variant_facts(item, variants) + [comparison_fact(item, label)]).compact
+    base_allowed = constraints.empty? && !item[:variant_query_applied] && !item[:variants_truncated]
+    facts.concat(item_values(item, item, label)) if base_allowed && @variant_matcher.allow_item_values?(item, variants)
+    comparison = comparison_fact(item, label) if base_allowed
+    (facts + variant_facts(item, variants, all_variants) + [comparison]).compact
   end
 
   def record_search_candidates(tool, payload)
@@ -142,14 +202,20 @@ class Plugent::Assistant::Agent::TurnEvidence
       (@requested_skus.empty? || @requested_skus.include?(item[:sku].to_s.downcase))
   end
 
-  def variant_facts(item, variants)
-    matched = variants.select { |variant| variant_belongs?(variant, item) && @variant_matcher.match_variant?(variant, item, variants) }
+  def variant_facts(item, variants, all_variants)
+    matched = variants.select { |variant| variant_belongs?(variant, item) && @variant_matcher.match_variant?(variant, item, all_variants) }
     return mark_variant_ambiguous if Plugent::Assistant::Agent::EvidencePayloadBudget.ambiguous_variants?(item, matched)
 
     matched.flat_map do |variant|
       display = @variant_matcher.display_options(variant[:options])
       @observed[:variants][variant[:id]] = { id: variant[:id], item_id: item[:id], options: display }
-      item_values(item, variant, Templates.item_label(item.stringify_keys, display, @language))
+      labels = item.fetch(:option_labels, {})
+      visible = display.each_with_index.to_h do |(key, value), index|
+        title = labels[key].presence || (key.start_with?('f_') ? "Option #{index + 1}" : key)
+        [title, value]
+      end
+      next [] if visible.size != display.size
+      item_values(item, variant, Templates.item_label(item.stringify_keys, visible, @language))
     end
   end
 
@@ -215,17 +281,13 @@ class Plugent::Assistant::Agent::TurnEvidence
     reply = Plugent::Assistant::Agent::QuoteReply
     meta = reply.verified_meta(payload, account_id: @account_id)
     return [] unless @quote_request.matches?(meta)
-    if meta[:cart]&.one? && meta[:variants].one?
-      variant = meta[:variants].values.first
-      return [] unless @variant_matcher.matches_saved_options?(variant[:options])
-    end
-
     text = reply.summary(payload.fetch(:data), meta, @language)
     entry = fact('order_quote', text, payload.fetch(:sources)) if text
     return [] unless entry
 
     ref = entry.claim.fetch('ref')
     @fact_observed[ref] = meta
+    @proposals[ref] = reply.proposal(payload, meta) if meta[:cart].present?
     @fact_dependencies[ref] = Plugent::Assistant::Agent::QuoteReply.delivery_dependencies_for_quote(payload)
     if payload[:internal_meta]&.key?(:offer)
       @fact_dependencies[ref] << { 'kind' => 'cart_offer', 'subtotal' => payload.dig(:data, :subtotal_bdt),

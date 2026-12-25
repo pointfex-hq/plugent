@@ -2,7 +2,7 @@
 
 class Plugent::Assistant::AgentRuntime
   def initialize(provider: Plugent::Assistant::ProviderRouter.for_agent,
-                 tools: Plugent::Assistant::Tools::BusinessTools.default_registry,
+                 tools: Plugent::Assistant::Tools::BusinessTools.default_registry(agentic: Plugent::Assistant::PreviewMode.engine == 'agentic'),
                  memory: Plugent::Assistant::ConversationMemory.new,
                  budget: Plugent::Assistant::ReplyBudget.new,
                  **options)
@@ -24,18 +24,24 @@ class Plugent::Assistant::AgentRuntime
     policy_revision = options[:policy_revision]
     persona = Plugent::Assistant::ShopPersona.load(context)
     snapshot = @memory.read_snapshot(account_id: context.account_id, session_key: session_key, policy_revision: policy_revision)
+    preview = options[:previous_preview]
+    if preview && preview[:version].is_a?(Integer) && preview[:version] == persona.publication_version
+      previous_text = preview[:exchanges] || preview[:text]
+    elsif preview && preview[:version].nil?
+      previous_text = Array(preview[:exchanges]).map { |exchange| exchange.slice(:user) }
+    end
     result = @orchestrator.call(
       context: context, message: message, history: snapshot[:history],
       session_state: snapshot[:state], persona: persona, language: language,
       turn_id: options[:turn_id], claim_token: options[:claim_token],
       expected_generation: options[:expected_generation], session_lock_key: options[:session_lock_key],
-      dispatch_guard: options[:dispatch_guard]
+      dispatch_guard: options[:dispatch_guard], previous_preview: previous_text
     )
     checked = revalidate_evidence(context, bind_publication_version(persona.publication_version, result))
     proposal = build_proposal(snapshot, message, checked, policy_revision)
     proposal = Plugent::Assistant::ConversationMemory.handoff_proposal(snapshot, policy_revision) if !persist && checked[:outcome] == 'would_handoff'
     if persist && proposal
-      if checked[:outcome] == 'answer' && checked[:evidence_dependencies].present?
+      if Plugent::Assistant::TurnResult.evidence_required?(checked)
         admitted = Plugent::Assistant::Agent::EvidenceRechecker.new.admit(
           context: context, sources: checked[:sources], dependencies: checked[:evidence_dependencies]
         ) { commit_proposal(context, session_key, proposal) }
@@ -50,16 +56,14 @@ class Plugent::Assistant::AgentRuntime
   private
 
   def bind_publication_version(version, result)
-    return result unless result[:outcome] == 'answer' && (Array(result[:sources]).any? || Array(result[:evidence_dependencies]).any?)
+    return result unless result[:reason_code] == 'agentic_model_text' || Plugent::Assistant::TurnResult.evidence_required?(result)
 
-    dependencies = Array(result[:evidence_dependencies])
-    dependencies << { kind: 'publication_version', version: version }
+    dependencies = Array(result[:evidence_dependencies]) + [{ kind: 'publication_version', version: version }]
     result.merge(evidence_dependencies: dependencies)
   end
 
   def revalidate_evidence(context, result)
-    has_evidence = Array(result[:sources]).any? || Array(result[:evidence_dependencies]).any?
-    return result unless result[:outcome] == 'answer' && has_evidence
+    return result unless Plugent::Assistant::TurnResult.evidence_required?(result)
     return result if @rechecker.valid?(context: context, sources: result[:sources], dependencies: result[:evidence_dependencies])
 
     stale_result(result)
@@ -74,13 +78,15 @@ class Plugent::Assistant::AgentRuntime
       sources: [],
       evidence_dependencies: nil,
       missing_topics: nil,
+      quote_preview: nil,
       handoff: nil,
       observed: nil
     )
   end
 
   def build_proposal(snapshot, message, result, policy_revision)
-    return unless %w[answer clarify].include?(result[:outcome]) && result[:reply_text].present?
+    return if result[:reason_code] == 'preview_private_input'
+    return unless Plugent::Assistant::TurnResult.rememberable?(result)
 
     next_state = Plugent::Assistant::Agent::SessionContext.next_state(
       previous: snapshot[:state], message: message, result: result,

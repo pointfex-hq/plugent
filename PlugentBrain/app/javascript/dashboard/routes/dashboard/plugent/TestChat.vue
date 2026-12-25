@@ -9,6 +9,7 @@ import {
   getWorkspace,
   updateWorkspace,
 } from './workspaceApi';
+import TestChatQuote from './TestChatQuote.vue';
 import TestChatHandoff from './TestChatHandoff.vue';
 import PhotoMatchCard from './PhotoMatchCard.vue';
 import Button from 'dashboard/components-next/button/Button.vue';
@@ -22,6 +23,47 @@ const path = 'test_chat/turns';
 const text = ref('');
 const turns = ref([]);
 const pending = ref(false);
+const cancelled = ref(false);
+const quoteCheck = ref('');
+const quoteTurn = ref(null);
+
+function blockQuote(turn) {
+  quoteCheck.value = 'quoteBlocked';
+  Object.assign(turn, {
+    quote_preview: {
+      state: 'blocked',
+      expires_at: turn.quote_preview.expires_at,
+    },
+    reply_text: null,
+    publication_version: null,
+    sources: [],
+    trace: null,
+  });
+}
+
+function retryDelay(turn) {
+  const events = turn.trace?.events;
+  if (!Array.isArray(events)) return null;
+  const delay = events.findLast(
+    event => event?.type === 'provider_error' && event.http_status === 429
+  )?.retry_after_seconds;
+  return Number.isSafeInteger(delay) && delay > 0 ? delay : null;
+}
+
+function turnNotice(turn) {
+  if (turn.outcome === 'suppressed') {
+    if (turn.reason_code === 'waiting_for_human') return 'waitingHuman';
+    if (turn.reason_code === 'assistant_disabled') return 'disabledTurn';
+    return 'staleTurn';
+  }
+  if (['provider_quota', 'provider_rate_limited'].includes(turn.reason_code))
+    return retryDelay(turn) ? 'providerWait' : 'providerLimited';
+  if (turn.reason_code === 'output_truncated') return 'outputTruncated';
+  if (turn.reason_code === 'quote_clarification') return 'quoteClarification';
+  if (turn.reason_code === 'stale_evidence') return 'staleTurn';
+  if (turn.trace?.unresolved_count > 0) return 'traceUnresolved';
+  return null;
+}
 const resumedHandoff = ref(null);
 const resuming = ref(false);
 const resumableHandoff = computed(() => {
@@ -32,6 +74,7 @@ const resumableHandoff = computed(() => {
 });
 const error = ref('');
 const settingsError = ref('');
+const previewMode = ref('');
 const settingsLoaded = ref(false);
 const savingSettings = ref(false);
 const settingsRevision = ref(0);
@@ -95,6 +138,9 @@ function reset() {
   pending.value = false;
   text.value = '';
   turns.value = [];
+  cancelled.value = false;
+  quoteTurn.value = null;
+  quoteCheck.value = '';
   error.value = '';
   activeRequest.value = null;
   cancelling.value = false;
@@ -121,6 +167,7 @@ function applySettings({ data, meta }) {
   settingsRevision.value = data.revision ?? 0;
   assistantEnabled.value = data.assistant_enabled !== false;
   const policy = meta?.test_chat;
+  previewMode.value = meta?.preview_mode || '';
   previewReason.value = assistantEnabled.value ? '' : 'global_disabled';
   if (policy?.enabled === false) {
     previewReason.value = policy.reason || 'channel_disabled';
@@ -240,6 +287,20 @@ function toolEvents(trace) {
   return trace.events.slice(0, 32).filter(event => event?.type === 'tool_call');
 }
 
+function calculatorNote(turn) {
+  const last = toolEvents(turn.trace || {}).findLast(
+    event => event.tool === 'calculate_quote'
+  );
+  if (!last) return t('PLUGENT_TEST_CHAT.calcNone');
+  if (last.status === 'rejected') return t('PLUGENT_TEST_CHAT.calcFailed');
+  if (last.calculation === 'complete' && last.status === 'ok')
+    return t('PLUGENT_TEST_CHAT.calcComplete');
+  if (last.calculation === 'conditional')
+    return t('PLUGENT_TEST_CHAT.calcConditional');
+  if (last.calculation === 'partial') return t('PLUGENT_TEST_CHAT.calcPartial');
+  return t('PLUGENT_TEST_CHAT.calcFailed');
+}
+
 function roundEvents(trace) {
   if (!Array.isArray(trace.events)) return [];
   return trace.events
@@ -247,12 +308,55 @@ function roundEvents(trace) {
     .filter(event => event?.type === 'model_round');
 }
 
+// Only translate known events. Never render provider output or rejected claims.
+function traceNotes(turn) {
+  const events = turn.trace.events;
+  const notes = new Set();
+  const recent = Array.isArray(events) ? events.slice(0, 32) : [];
+  recent.forEach(event => {
+    if (
+      event?.type === 'tool_call' &&
+      event.tool === 'search_catalogue' &&
+      event.status === 'ok'
+    ) {
+      notes.add('traceDiscovery');
+    }
+    if (event?.coverage === 'partial') notes.add('tracePartial');
+    if (['item', 'variant'].includes(event?.policy_scope))
+      notes.add('traceScoped');
+    if (event?.type === 'output_rejected') {
+      if (event.reason === 'oversized') notes.add('traceOversized');
+      else if (event.reason === 'empty') notes.add('traceEmpty');
+      else if (event.reason === 'final_tool_request') notes.add('traceFinalTool');
+      else notes.add('traceRejected');
+    }
+    if (event?.type === 'budget_rejected') notes.add('traceBlocked');
+    if (event?.type !== 'provider_error') return;
+    if (event.http_status === 429) notes.add('traceQuota');
+    else if (event.failure_class === 'timeout') notes.add('traceTimeout');
+    else if (event.provider_error_code === 'tool_use_failed')
+      notes.add('traceToolFailure');
+    else notes.add('traceProvider');
+  });
+  if (turn.reason_code === 'offline_verified_answer')
+    notes.add('traceRecovered');
+  if (turn.trace.used_context === true) notes.add('traceContext');
+  if (
+    Number.isInteger(turn.trace.unresolved_count) &&
+    turn.trace.unresolved_count > 0
+  ) {
+    notes.add('traceUnresolved');
+  }
+  if (turn.trace.usage_incomplete) notes.add('tracePartial');
+  return [...notes];
+}
+
 function tokenCount(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-// Providers that do not report cached tokens show "not reported", never zero.
-function cachedLabel(value) {
+// Distinguish missing usage from a reported zero.
+function reportedLabel(value) {
   const count = tokenCount(value);
   return count === null ? t('PLUGENT_TEST_CHAT.cacheNotReported') : count;
 }
@@ -278,6 +382,17 @@ function matchSummary(event) {
   return t('PLUGENT_TEST_CHAT.traceMatches', { list });
 }
 
+function resolvedLines(event) {
+  if (event.tool !== 'calculate_quote' || !Array.isArray(event.resolved_lines))
+    return [];
+  return event.resolved_lines.filter(
+    line =>
+      tokenCount(line?.item_id) &&
+      tokenCount(line.quantity) &&
+      (line.variant_id == null || tokenCount(line.variant_id))
+  );
+}
+
 function formatTraceEvent(event) {
   const tools = [
     'list_catalogue_overview',
@@ -292,7 +407,21 @@ function formatTraceEvent(event) {
     ? event.status
     : '-';
   const ms = Number.isSafeInteger(event.duration_ms) ? event.duration_ms : 0;
-  return `${tool} (${status}) · ${ms}ms`;
+  const parts = [`${tool} (${status}) · ${ms}ms`];
+  if (tokenCount(event.round) !== null) parts.push(`R${event.round}`);
+  if (tokenCount(event.resolved_item_id))
+    parts.push(
+      t('PLUGENT_TEST_CHAT.traceItem', { id: event.resolved_item_id })
+    );
+  if (event.scan_complete === false)
+    parts.push(t('PLUGENT_TEST_CHAT.scanPartial'));
+  if (event.scan_complete === true)
+    parts.push(t('PLUGENT_TEST_CHAT.scanComplete'));
+  if (event.all_returned === false && event.scan_complete === true)
+    parts.push(t('PLUGENT_TEST_CHAT.someOmitted'));
+  if (event.all_returned === true)
+    parts.push(t('PLUGENT_TEST_CHAT.allReturned'));
+  return parts.join(' · ');
 }
 
 function clearDraft() {
@@ -316,6 +445,7 @@ async function cancelTurn() {
     });
     if (version !== generation) return;
     activeRequest.value = null;
+    cancelled.value = true;
     clearDraft();
     loadUsage();
   } catch (failure) {
@@ -354,6 +484,7 @@ async function checkTurn(body) {
   )
     return;
   const { shop, id, message } = activeRequest.value;
+  activeRequest.value.pollLimit = false;
   const version = generation;
   controller = new AbortController();
   const options = { signal: controller.signal, timeout: requestTimeout };
@@ -374,17 +505,26 @@ async function checkTurn(body) {
       readTurn,
     });
     if (!turn || version !== generation) return;
+    if (['cancelled', 'superseded'].includes(turn.status)) {
+      activeRequest.value = null;
+      cancelled.value = true;
+      return;
+    }
     if (turn.status === 'failed') {
       activeRequest.value = null;
       error.value = t('PLUGENT_TEST_CHAT.failed');
       return;
     }
-    if (turn.status !== 'completed') return;
+    if (turn.status !== 'completed') {
+      activeRequest.value.pollLimit = true;
+      return;
+    }
     activeRequest.value = null;
     if (turn.reason_code === 'assistant_disabled' && !savingSettings.value) {
       await loadSettings();
       if (version !== generation) return;
     }
+    if (turn.quote_preview) quoteTurn.value = turn.turn_id;
     turns.value.push({
       message: message || t('PLUGENT_TEST_CHAT.photo'),
       ...turn,
@@ -405,6 +545,7 @@ async function checkTurn(body) {
 const progressLabel = computed(() => {
   if (cancelling.value) return t('PLUGENT_TEST_CHAT.cancelling');
   if (pending.value) return t('PLUGENT_TEST_CHAT.wait');
+  if (activeRequest.value?.pollLimit) return t('PLUGENT_TEST_CHAT.pollLimit');
   return t('PLUGENT_TEST_CHAT.paused');
 });
 
@@ -419,6 +560,9 @@ function send() {
   )
     return;
 
+  cancelled.value = false;
+  quoteTurn.value = null;
+  quoteCheck.value = '';
   const id = crypto.randomUUID();
   activeRequest.value = { shop: accountId.value, id, message };
   let body = { request_id: id, preview_session_id: session, text: message };
@@ -431,11 +575,53 @@ function send() {
   }
   checkTurn(body);
 }
+
+async function simulateQuote(turn) {
+  if (
+    turn.turn_id !== quoteTurn.value ||
+    quoteCheck.value === 'quoteChecking' ||
+    !canPreview.value ||
+    !isAdmin.value ||
+    activeRequest.value
+  )
+    return;
+  const version = generation;
+  const current = () =>
+    version === generation && quoteTurn.value === turn.turn_id;
+  quoteCheck.value = 'quoteChecking';
+  try {
+    // Re-read the same Owner-scoped turn. No order endpoint or provider call.
+    const response = await getWorkspace(
+      accountId.value,
+      path + '/' + turn.turn_id,
+      {
+        timeout: requestTimeout,
+      }
+    );
+    if (!current()) return;
+    const fresh = response.data.data;
+    const valid =
+      fresh.turn_id === turn.turn_id &&
+      fresh.status === 'completed' &&
+      fresh.outcome === 'answer' &&
+      fresh.publication_version === turn.publication_version &&
+      fresh.quote_preview?.state === 'ready' &&
+      fresh.quote_preview.expires_at === turn.quote_preview.expires_at &&
+      fresh.quote_preview.total_bdt === turn.quote_preview.total_bdt &&
+      fresh.quote_preview.expires_at * 1000 > Date.now();
+    if (valid) quoteCheck.value = 'quoteSimulated';
+    else blockQuote(turn);
+  } catch (failure) {
+    if (!current() || lostAccess(failure)) return;
+    if (failure.response?.status === 404) blockQuote(turn);
+    else quoteCheck.value = 'quoteRetry';
+  }
+}
 </script>
 
 <template>
   <section
-    class="h-full min-w-0 flex-1 overflow-y-auto bg-n-background px-4 py-6 pb-24 sm:px-10 sm:py-9"
+    class="mb-20 min-w-0 flex-1 overflow-y-auto bg-n-background px-4 py-6 md:mb-0 sm:px-10 sm:py-9"
   >
     <div class="mx-auto w-full max-w-4xl space-y-6">
       <header class="flex flex-wrap items-center justify-between gap-2">
@@ -443,6 +629,23 @@ function send() {
           <h1 class="text-2xl font-semibold tracking-tight text-n-slate-12">
             {{ t('PLUGENT_TEST_CHAT.title') }}
           </h1>
+          <p
+            v-if="settingsLoaded && previewMode"
+            class="mt-1 break-words text-sm font-medium text-n-slate-11"
+            data-testid="preview-mode"
+          >
+            {{ t('PLUGENT_TEST_CHAT.modeLabel') }}
+            {{ previewMode }}
+            <span v-if="previewMode !== 'Verified'" class="text-n-amber-11">
+              {{ t('PLUGENT_TEST_CHAT.verifyHint') }}
+            </span>
+          </p>
+          <p
+            v-if="previewMode === 'Agentic'"
+            class="mt-1 max-w-prose text-sm text-n-slate-11"
+          >
+            {{ t('PLUGENT_TEST_CHAT.agenticContext') }}
+          </p>
           <p class="mt-1 max-w-prose text-sm leading-6 text-n-slate-11">
             {{ t('PLUGENT_TEST_CHAT.hint') }}
           </p>
@@ -530,6 +733,7 @@ function send() {
             <p
               v-if="
                 turn.outcome === 'safe_fallback' &&
+                !turnNotice(turn) &&
                 turn.reason_code &&
                 turn.reason_code !== 'customer_rate_limited'
               "
@@ -544,36 +748,74 @@ function send() {
             </p>
             <p
               v-if="
-                ['unverified_model_text', 'rag_model_text'].includes(
-                  turn.reason_code
-                )
+                [
+                  'unverified_model_text',
+                  'rag_model_text',
+                  'agentic_model_text',
+                ].includes(turn.reason_code)
               "
               role="status"
               class="text-xs text-n-amber-11"
             >
-              {{
-                locale === 'bn'
-                  ? 'যাচাই না করা AI উত্তর। এই লেখার দোকানের তথ্য যাচাই করা হয়নি।'
-                  : 'Unverified AI reply. Shop facts in this text were not checked.'
-              }}
-              <template v-if="turn.reason_code === 'rag_model_text'">
-                {{ locale === 'bn' ? '(RAG মোড)' : '(RAG mode)' }}
+              {{ t('PLUGENT_TEST_CHAT.modelNotice') }}
+              <template v-if="turn.reason_code === 'agentic_model_text'">
+                {{ t('PLUGENT_TEST_CHAT.agenticModeNote') }}
+                <span class="block break-words" data-testid="calculator-note">
+                  {{ calculatorNote(turn) }}
+                </span>
+              </template>
+              <template v-else-if="turn.reason_code === 'rag_model_text'">
+                {{ t('PLUGENT_TEST_CHAT.ragModeNote') }}
               </template>
             </p>
             <p v-if="turn.trace" class="break-words text-xs text-n-slate-11">
               <span v-if="turn.reason_code === 'offline_verified_answer'">
-                {{ locale === 'bn' ? 'অফলাইন উত্তর' : 'Offline fallback' }}
+                {{ t('PLUGENT_TEST_CHAT.verifiedFallback') }}
               </span>
               <span v-else-if="turn.outcome === 'safe_fallback'">
-                {{ locale === 'bn' ? 'বিকল্প উত্তর' : 'Safe fallback' }}
+                {{ t('PLUGENT_TEST_CHAT.fallbackLabel') }}
               </span>
               <span v-else-if="!turn.trace.provider">
-                {{ locale === 'bn' ? 'স্থানীয় উত্তর' : 'Local reply' }}
+                {{ t('PLUGENT_TEST_CHAT.localLabel') }}
               </span>
               <span v-if="turn.trace.provider || turn.trace.model">
-                {{ [turn.trace.provider, turn.trace.model].filter(Boolean).join(' · ') }}
+                {{
+                  [turn.trace.provider, turn.trace.model]
+                    .filter(Boolean)
+                    .join(' · ')
+                }}
               </span>
             </p>
+            <p
+              v-if="turnNotice(turn)"
+              role="status"
+              class="text-sm text-n-amber-11"
+            >
+              {{
+                t('PLUGENT_TEST_CHAT.' + turnNotice(turn), {
+                  seconds: retryDelay(turn),
+                })
+              }}
+            </p>
+            <p
+              v-if="Number.isInteger(turn.publication_version)"
+              class="text-xs text-n-slate-11"
+            >
+              {{
+                t('PLUGENT_TEST_CHAT.publishedVersion', {
+                  version: turn.publication_version,
+                })
+              }}
+            </p>
+            <TestChatQuote
+              v-if="turn.quote_preview && turn.outcome === 'answer'"
+              :quote="turn.quote_preview"
+              :locale="locale"
+              :t="t"
+              :latest="quoteTurn === turn.turn_id && canPreview"
+              :check="quoteCheck"
+              @simulate="simulateQuote(turn)"
+            />
             <TestChatHandoff :handoff="turn.handoff" :locale="locale" />
             <ul
               v-if="turn.cards?.length"
@@ -630,7 +872,7 @@ function send() {
             </details>
             <details
               v-if="turn.trace"
-              class="border-t border-n-weak pt-3 text-xs leading-5 text-n-slate-11"
+              class="min-w-0 break-words border-t border-n-weak pt-3 text-xs leading-5 text-n-slate-11 [overflow-wrap:anywhere]"
               data-testid="execution-trace"
             >
               <summary
@@ -650,17 +892,58 @@ function send() {
                 }}
               </p>
               <p
+                v-if="
+                  Number.isSafeInteger(turn.trace.unresolved_count) &&
+                  turn.trace.unresolved_count > 0
+                "
+              >
+                {{
+                  t('PLUGENT_TEST_CHAT.coverageReview', {
+                    count: turn.trace.unresolved_count,
+                  })
+                }}
+              </p>
+              <p v-if="tokenCount(turn.trace.prompt_bytes) !== null">
+                {{
+                  t('PLUGENT_TEST_CHAT.promptBytes', {
+                    count: turn.trace.prompt_bytes,
+                  })
+                }}
+              </p>
+              <p v-if="tokenCount(turn.trace.attempts) !== null">
+                {{
+                  t('PLUGENT_TEST_CHAT.traceAttempts', {
+                    attempts: turn.trace.attempts,
+                  })
+                }}
+              </p>
+              <p
                 v-if="turn.trace.usage"
                 class="mt-2 break-words"
                 data-testid="trace-tokens"
               >
                 {{
                   t('PLUGENT_TEST_CHAT.traceTokens', {
-                    input: tokenCount(turn.trace.usage.input_tokens) ?? 0,
-                    output: tokenCount(turn.trace.usage.output_tokens) ?? 0,
-                    cached: cachedLabel(turn.trace.usage.cached_input_tokens),
+                    input: reportedLabel(turn.trace.usage.input_tokens),
+                    output: reportedLabel(turn.trace.usage.output_tokens),
+                    cached: reportedLabel(turn.trace.usage.cached_input_tokens),
                   })
                 }}
+              </p>
+              <p v-if="tokenCount(turn.trace.usage?.thinking_tokens) !== null">
+                {{
+                  t('PLUGENT_TEST_CHAT.traceThinking', {
+                    count: turn.trace.usage.thinking_tokens,
+                  })
+                }}
+              </p>
+              <p
+                v-for="note in traceNotes(turn)"
+                :key="note"
+                class="mt-1"
+                data-testid="trace-note"
+              >
+                {{ t(`PLUGENT_TEST_CHAT.${note}`) }}
               </p>
               <ul
                 v-if="roundEvents(turn.trace).length"
@@ -676,7 +959,7 @@ function send() {
                     t('PLUGENT_TEST_CHAT.traceRound', {
                       round: tokenCount(event.round) ?? index + 1,
                       input: tokenCount(event.input_tokens) ?? '-',
-                      cached: cachedLabel(event.cached_input_tokens),
+                      cached: reportedLabel(event.cached_input_tokens),
                     })
                   }}
                 </li>
@@ -691,6 +974,19 @@ function send() {
                   class="break-words rounded bg-n-alpha-1 px-2.5 py-1.5 font-mono text-[11px]"
                 >
                   {{ formatTraceEvent(event) }}
+                  <span
+                    v-for="(line, n) in resolvedLines(event)"
+                    :key="n"
+                    class="block"
+                  >
+                    {{
+                      t('PLUGENT_TEST_CHAT.resolvedLine', {
+                        item: line.item_id,
+                        variant: line.variant_id ?? '–',
+                        quantity: line.quantity,
+                      })
+                    }}
+                  </span>
                   <span
                     v-if="matchSummary(event)"
                     class="block"
@@ -767,6 +1063,9 @@ function send() {
             :class="workspaceFieldClass"
             :disabled="!!activeRequest || pending || !canPreview"
           />
+          <p v-if="cancelled" role="status">
+            {{ t('PLUGENT_TEST_CHAT.cancelledTurn') }}
+          </p>
           <p v-if="error" role="alert" class="text-sm text-n-ruby-11">
             {{ error }}
           </p>

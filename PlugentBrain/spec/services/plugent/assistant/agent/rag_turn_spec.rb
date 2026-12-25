@@ -85,6 +85,20 @@ RSpec.describe Plugent::Assistant::Agent::RagTurn do
     expect(trace.tool_calls).to eq(2)
     expect(data[:categories]).to eq([])
     expect(data[:knowledge].size).to eq(1)
+    expect(data[:products]).to be_empty
+  end
+
+  it 'preserves unknown and incomplete availability and excludes incomplete policies' do
+    polo[:variants_truncated] = true
+    polo[:variants] << { options: { size: 'XS' }, stock: nil, stock_state: 'unknown' }
+    data = rag.gather(context: context, message: 'polo', history: [{ role: 'user', content: 'gift under 200' }], trace: trace)
+    expect(searches).to eq(['polo'])
+    data[:knowledge].first[:scope_label] = 'T-Shirts'
+    text = data_message(rag.messages(persona: nil, context: context, language: 'en', history: [], message: 'polo', data: data))
+    expect(text).to include('Stock not recorded: XS', 'Partial variant list', 'Applies to: T-Shirts')
+    expect(text).not_to include('Sold out: XS', 'multiply each price')
+    expect(rag.payload(instance_double(contract::Response, finish_reason: 'length'), 'en', 100)).to be_nil
+    expect(rag.payload(instance_double(contract::Response, finish_reason: 'stop', content: 'Too long'), 'en', 2)).to be_nil
   end
 
   describe 'buyer budget and recipient' do
@@ -112,14 +126,14 @@ RSpec.describe Plugent::Assistant::Agent::RagTurn do
 
     def names(data) = data[:products].map { |item| item[:name] }
 
-    it 'passes the budget to search and drops items published for the other group', :aggregate_failures do
+    it 'passes the budget to search and preserves candidates regardless of family relationship', :aggregate_failures do
       data = filtered_rag.gather(context: context, message: 'abbu ke gift dite chai, budget 2000 er moddhe', history: [], trace: trace)
       text = data_message(filtered_rag.messages(persona: nil, context: context, language: 'banglish', history: [],
                                                 message: 'gift', data: data))
 
-      expect(search_calls.first).to include('max_price_bdt' => 2000, 'limit' => 7)
-      expect(names(data)).to eq(['Noksha Panjabi', 'Canvas Sneakers'])
-      expect(text).to include('Products matching this question (for men or everyone, up to ৳2000):')
+      expect(search_calls.first).to include('max_price_bdt' => 2000, 'limit' => 5)
+      expect(names(data)).to eq(['Long Kurti', 'Noksha Panjabi', 'Canvas Sneakers'])
+      expect(text).to include('Products matching this question (up to ৳2000):')
       expect(text).to start_with('The buyer writes Banglish. Reply in Banglish')
     end
 
@@ -128,8 +142,8 @@ RSpec.describe Plugent::Assistant::Agent::RagTurn do
       both = described_class.new(tools: filtered, limits: limits, clock: -> { 0.0 }, details: details)
                             .gather(context: context, message: 'bhaiyer ar boner jonno gift', history: [], trace: trace)
 
-      expect(women[:filters]).to eq(for: :women, max_price_bdt: 2500)
-      expect(names(women)).to eq(['Long Kurti', 'Canvas Sneakers'])
+      expect(women[:filters]).to eq(max_price_bdt: 2500)
+      expect(names(women)).to eq(['Long Kurti', 'Noksha Panjabi', 'Canvas Sneakers'])
       expect(both[:filters]).to eq({})
       expect(names(both)).to eq(['Long Kurti', 'Noksha Panjabi', 'Canvas Sneakers'])
     end
@@ -137,20 +151,20 @@ RSpec.describe Plugent::Assistant::Agent::RagTurn do
     it 'browses with the filters when the question names no product' do
       data = filtered_rag.gather(context: context, message: 'bhaiyer jonno 1000 takar moddhe kichu', history: [], trace: trace)
 
-      expect(search_calls.last).to eq('limit' => 7, 'max_price_bdt' => 1000)
-      expect(names(data)).to eq(['Noksha Panjabi', 'Canvas Sneakers'])
+      expect(search_calls.last).to eq('limit' => 5, 'max_price_bdt' => 1000)
+      expect(names(data)).to eq(['Long Kurti', 'Noksha Panjabi', 'Canvas Sneakers'])
     end
   end
 
   it 'returns the model text as an unverified answer and nothing for an empty reply', :aggregate_failures do
-    reply = instance_double(contract::Response, content: "```text\nPolo ache, ৳850.\n```")
+    reply = instance_double(contract::Response, finish_reason: 'stop', content: "```text\nPolo ache, ৳850.\n```")
     expect(rag.payload(reply, 'banglish', 1500)).to eq(
       outcome: 'answer', reason_code: 'rag_model_text', language: 'banglish', reply_text: 'Polo ache, ৳850.', sources: [], observed: {}
     )
-    markdown = instance_double(contract::Response, content: "## Polo\n1. **Pique Polo** – ৳850\n__Navy__ ache")
+    markdown = instance_double(contract::Response, finish_reason: 'stop', content: "## Polo\n1. **Pique Polo** – ৳850\n__Navy__ ache")
     expect(rag.payload(markdown, 'en', 1500)[:reply_text]).to eq("Polo\n1. Pique Polo – ৳850\nNavy ache")
-    expect(rag.payload(instance_double(contract::Response, content: '  '), 'en', 1500)).to be_nil
-    expect(rag.payload(instance_double(contract::Response, content: nil), 'en', 1500)).to be_nil
+    expect(rag.payload(instance_double(contract::Response, finish_reason: 'stop', content: '  '), 'en', 1500)).to be_nil
+    expect(rag.payload(instance_double(contract::Response, finish_reason: 'stop', content: nil), 'en', 1500)).to be_nil
   end
 
   it 'reads the mode and product count only from explicit settings' do

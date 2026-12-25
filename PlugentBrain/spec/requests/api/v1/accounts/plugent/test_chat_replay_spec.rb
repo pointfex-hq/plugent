@@ -156,6 +156,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
   def update_settings(revision, fields)
     patch "#{base}/settings", params: fields.merge(revision: revision), headers: owner.create_new_auth_token, as: :json
     expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.dig('meta', 'preview_mode')).to eq('Verified')
     response.parsed_body.dig('meta', 'test_chat')
   end
 
