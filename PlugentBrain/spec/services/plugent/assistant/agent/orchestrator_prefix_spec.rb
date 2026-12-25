@@ -55,15 +55,6 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     contract::ToolCall.new(id: "call_#{name}", name: name, arguments: arguments, raw_arguments: arguments.to_json, malformed: false)
   end
 
-  def first_ref(request)
-    read = request.messages.reverse.find { |message| message.role == 'tool' }
-    JSON.parse(read.content).fetch('claims').first.fetch('ref')
-  end
-
-  def grounded_answer
-    ->(request) { response(content: { mode: 'grounded', parts: [{ text: 'Here it is.' }, { ref: first_ref(request) }] }.to_json) }
-  end
-
   def run(provider, message, **)
     described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(nil)).call(context: context, message: message, **)
   end
@@ -81,7 +72,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       recording_provider([
                            response(tool_calls: [call('search_catalogue', { 'query' => 'black panjabi' })]),
                            response(tool_calls: [call('get_product_details', { 'item_id' => 101 })]),
-                           grounded_answer
+                           response(content: 'Here it is.')
                          ])
     end
 
@@ -94,36 +85,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
 
     it 'sends the same tool list in every round' do
       expect(provider.requests.map { |request| tool_names(request) }.uniq)
-        .to eq([%w[search_catalogue get_product_details submit_reply report_uncertainty]])
-    end
-  end
-
-  describe 'a turn with a correction round' do
-    let(:provider) do
-      recording_provider([
-                           response(tool_calls: [call('get_product_details', { 'item_id' => 101 })]),
-                           response(content: ''),
-                           ->(request) { response(tool_calls: [call('submit_reply', { 'parts' => [{ 'ref' => first_ref(request) }] })]) }
-                         ])
-    end
-
-    before { run(provider, 'What is the kurta made of?', language: 'en') }
-
-    it 'runs the correction as a third round' do
-      expect(provider.requests.size).to eq(3)
-      expect(starts_with?(provider.requests[1], provider.requests[0])).to be(true)
-    end
-
-    it 'resends the rejected round unchanged and appends the feedback last' do
-      expect(starts_with?(provider.requests[2], provider.requests[1])).to be(true)
-      expect(provider.requests[2].messages.size).to eq(provider.requests[1].messages.size + 1)
-      expect(provider.requests[2].messages.last).to have_attributes(role: 'system', content: include('previous reply was rejected'))
-    end
-
-    # A3 keeps the correction final-only: a lookup there would lose the correction. It accepts one cache miss.
-    it 'limits the correction round to the final tools' do
-      expect(tool_names(provider.requests[1])).to eq(%w[search_catalogue get_product_details submit_reply report_uncertainty])
-      expect(tool_names(provider.requests[2])).to eq(%w[submit_reply report_uncertainty])
+        .to eq([%w[search_catalogue get_product_details]])
     end
   end
 
@@ -131,9 +93,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     it 'adds reported counts per round and in total' do
       provider = recording_provider([
                                       response(tool_calls: [call('get_product_details', { 'item_id' => 101 })]),
-                                      lambda { |request|
-                                        response(content: { mode: 'grounded', parts: [{ ref: first_ref(request) }] }.to_json, cached: 40)
-                                      }
+                                      response(content: 'Read complete', cached: 40)
                                     ])
       trace = run(provider, 'What is the kurta made of?', language: 'en')[:trace]
 
@@ -156,10 +116,7 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
       run(bangla, 'টুপি আছে?', language: 'bn', session_state: { 'language' => 'bn', 'selected_item_id' => 101 })
 
       expect(bangla.requests.first.messages.first).to eq(english.requests.first.messages.first)
-      turn_block = bangla.requests.first.messages[-2]
-      expect(turn_block.role).to eq('system')
-      expect(turn_block.content).to include('detected: bn')
-      expect(bangla.requests.first.messages.first.content).not_to include('detected:')
+      expect(bangla.requests.first.messages.map(&:content).join).to include('Buyer language preference: bn')
     end
   end
 end

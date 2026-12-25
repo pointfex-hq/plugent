@@ -60,7 +60,7 @@ class Plugent::Assistant::Agent::BudgetGuard
   def reserve_durable(context, micro_bdt, trace, meta)
     merged_meta = (meta || {}).merge(claim_token: trace.claim_token)
     reservation = @budget.reserve_attempt(
-      account_id: context.account_id, micro_bdt: micro_bdt, turn_id: trace.turn_id, attempt_no: trace.rounds, meta: merged_meta
+      account_id: context.account_id, micro_bdt: micro_bdt, turn_id: trace.turn_id, attempt_no: trace.attempt_number, meta: merged_meta
     )
     authorize_dispatch!(context, reservation, trace)
     trace.record_budget_reservation(micro_bdt)

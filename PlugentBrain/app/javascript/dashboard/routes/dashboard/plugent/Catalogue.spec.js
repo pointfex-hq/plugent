@@ -172,3 +172,21 @@ it('updates only a changed title without sending coerced field values', async ()
     expect.objectContaining({ name: 'Sample', revision: 4, custom_fields: {} })
   );
 });
+
+it('translates an existing catalogue error when switching language', async () => {
+  listCatalogue.mockRejectedValueOnce({
+    response: {
+      data: { error: { code: 'invalid_csv', message: 'Server message' } },
+    },
+  });
+  const view = mountCatalogue();
+  await flushPromises();
+  const language = view.get('header select');
+  await language.setValue('bn');
+  await flushPromises();
+  expect(view.get('[role=alert]').text()).toContain('সঠিক UTF-8 CSV');
+  await language.setValue('en');
+  await flushPromises();
+  expect(view.get('[role=alert]').text()).toContain('Upload a valid UTF-8 CSV');
+  expect(listCatalogue).toHaveBeenCalledTimes(1);
+});

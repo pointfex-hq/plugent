@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
 <template>
   <main
     v-if="isAdmin"
-    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 mb-20 md:mb-0 md:px-10 md:py-9"
   >
     <div class="mx-auto w-full max-w-6xl space-y-6">
       <header class="flex flex-wrap items-end justify-between gap-4">

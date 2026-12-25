@@ -7,7 +7,10 @@ RSpec.describe Plugent::Assistant::ProviderAdapter do
     let(:http) { instance_double(Net::HTTP).as_null_object }
     let(:logs) { StringIO.new }
     let(:provider) { adapter.new(key: 'synthetic-credential-marker', model: adapter::RATES.keys.first, logger: Logger.new(logs)) }
-    let(:input) { { facts: { text: 'Fictional input to omit from logs' }, language: 'en', mode: :wording } }
+    let(:input) do
+      contract = Plugent::Assistant::ProviderContract
+      contract.request(messages: [contract.user_message('Fictional input to omit from logs')], tools: [])
+    end
 
     before do
       allow(Net::HTTP).to receive(:new).with(adapter::HOST, 443, nil).and_return(http)
@@ -18,18 +21,23 @@ RSpec.describe Plugent::Assistant::ProviderAdapter do
       allow(response).to receive(:body).and_return(JSON.generate(envelope))
       allow(http).to receive(:request).and_yield(response)
 
-      expect(provider.call(**input)).to include(output: '{"style":"warm"}', input: 21, output_tokens: 7, thinking: 4,
-                                                telemetry: include(http_status: 200, total_ms: be_a(Integer)))
+      result = provider.complete(input)
+      expect(result.content).to eq('{"style":"warm"}')
+      expect(result.usage).to include(input_tokens: 21, output_tokens: 7, thinking_tokens: 4)
+      expect(result.telemetry).to include(http_status: 200, total_ms: be_a(Integer))
       expect(logs.string).not_to include('synthetic-credential-marker', 'Fictional input', '{"style":"warm"}')
       expect(http).to have_received(:max_retries=).with(0)
     end
 
-    it 'returns usage separately for a truncated response and exposes no output' do
+    it 'returns usage separately for a truncated response and marks the result incomplete' do
       response = Net::HTTPOK.new('1.1', '200', 'OK')
       allow(response).to receive(:body).and_return(JSON.generate(truncated))
       allow(http).to receive(:request).and_yield(response)
 
-      expect(provider.call(**input)).to include(output: nil, input: 21, telemetry: include(error_class: 'InvalidOutput'))
+      result = provider.complete(input)
+      expect(result.finish_reason).to eq('length')
+      expect(result.usage).to include(input_tokens: 21)
+      expect(logs.string).not_to include('Fictional input', 'synthetic-credential-marker')
     end
 
     it 'classifies HTTP 429 and 503 as explicit rejections without logging response bodies' do
@@ -39,7 +47,7 @@ RSpec.describe Plugent::Assistant::ProviderAdapter do
       allow(unavailable).to receive(:body).and_return('synthetic-credential-marker')
       [[quota, 'provider_quota'], [unavailable, 'provider_unavailable']].each do |response, reason|
         allow(http).to receive(:request).and_yield(response)
-        expect { provider.call(**input) }.to raise_error(described_class::Error, reason) do |error|
+        expect { provider.complete(input) }.to raise_error(described_class::Error, reason) do |error|
           expect(error.telemetry).to include(http_status: response.code.to_i, total_ms: be_a(Integer))
         end
       end
@@ -48,7 +56,7 @@ RSpec.describe Plugent::Assistant::ProviderAdapter do
 
     it 'does not expose timeout exception contents' do
       allow(http).to receive(:request).and_raise(Net::ReadTimeout, 'synthetic-credential-marker')
-      expect { provider.call(**input) }.to raise_error(described_class::Error, 'provider_timeout') do |error|
+      expect { provider.complete(input) }.to raise_error(described_class::Error, 'provider_timeout') do |error|
         expect(error.cause).to be_nil
       end
       expect(logs.string).not_to include('synthetic-credential-marker')
@@ -58,7 +66,7 @@ RSpec.describe Plugent::Assistant::ProviderAdapter do
       response = Net::HTTPOK.new('1.1', '200', 'OK')
       allow(response).to receive(:body).and_return('!synthetic-credential-marker')
       allow(http).to receive(:request).and_yield(response)
-      expect { provider.call(**input) }.to raise_error(described_class::Error, 'invalid_output')
+      expect { provider.complete(input) }.to raise_error(described_class::Error, 'invalid_output')
       expect(logs.string).not_to include('synthetic-credential-marker')
     end
 
@@ -70,7 +78,7 @@ RSpec.describe Plugent::Assistant::ProviderAdapter do
       )
       allow(http).to receive(:request).and_yield(bad_request)
 
-      expect { provider.call(**input) }.to raise_error(described_class::Error, 'provider_unavailable') do |error|
+      expect { provider.complete(input) }.to raise_error(described_class::Error, 'provider_unavailable') do |error|
         expect(error.telemetry).to include(
           http_status: 400, stage: 'http_exchange', failure_class: 'bad_request', provider_error_code: 'tool_use_failed'
         )
@@ -81,7 +89,7 @@ RSpec.describe Plugent::Assistant::ProviderAdapter do
       allow(echoed).to receive(:body).and_return(JSON.generate(error: { code: marker, message: "#{marker} #{'x' * 6000}" }))
       allow(http).to receive(:request).and_yield(echoed)
 
-      expect { provider.call(**input) }.to raise_error(described_class::Error, 'provider_unavailable') do |error|
+      expect { provider.complete(input) }.to raise_error(described_class::Error, 'provider_unavailable') do |error|
         expect(error.telemetry).to include(
           http_status: 400, stage: 'http_exchange', failure_class: 'bad_request', provider_error_code: 'unknown'
         )

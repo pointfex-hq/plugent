@@ -69,17 +69,18 @@ async function local() {
       }
       try{
         const result=await fetch(url+'/health',{redirect:'manual',signal:AbortSignal.timeout(2500)});
-        if(result.status===200){
+        const publisher = run('docker',[...flags,'ps','-q','publisher'],true).trim();
+        if(result.status===200 && publisher && run('docker',['inspect','--format','{{if .State.Health}}{{.State.Health.Status}}{{end}}',publisher],true).trim()==='healthy'){
           console.log('Health check passed. Open http://localhost:'+settings.GATE1_WEB_PORT+' and Mailpit at http://localhost:'+settings.GATE1_MAIL_PORT);
           return;
         }
       }catch{}
       await new Promise(resolve=>setTimeout(resolve,2000));
     }
-    throw Error('Health check failed. Inspect local Rails and worker logs.');
+    throw Error('Health check failed. Check Rails, worker and publisher health.');
   };
   if (['live-init', 'live', 'offline'].includes(mode)) {
-    const privateFile = path.join(state, 'live.json');
+    const privateFile = require('./provider-slot.cjs').resolveSlot(state, mode === 'live' ? process.argv[3] : undefined);
     if (mode === 'live-init') {
       if (!fs.existsSync(privateFile)) {
         const config = {
@@ -96,6 +97,7 @@ async function local() {
       let profile;
       try {
         profile = JSON.parse(fs.readFileSync(privateFile, 'utf8').replace(/^\uFEFF/, ''));
+        require('./provider-slot.cjs').checkSlot(process.argv[3], profile);
         const endpoint = new URL(profile.baseUrl);
         const freeLaguna = profile.baseUrl === 'https://api.torveai.com/v1' &&
           profile.model === 'laguna-xs-2-1' && profile.inputUsdPerMillion === 0 && profile.outputUsdPerMillion === 0;
@@ -105,18 +107,13 @@ async function local() {
         const cachedRate = profile.cachedInputUsdPerMillion;
         const validCachedRate = cachedRate === undefined || cachedRate === null ||
           (Number.isFinite(cachedRate) && cachedRate >= 0 && cachedRate <= profile.inputUsdPerMillion);
-        // Optional local opt-in that shows unverified model wording instead of a fallback. Absent means off.
-        const validRelaxed = profile.relaxedReplies === undefined || typeof profile.relaxedReplies === 'boolean';
-        // Optional single-call retrieval mode and its product count. Absent means the verified agent.
-        const validMode = [undefined, 'agent', 'rag'].includes(profile.replyMode) &&
-          (profile.ragTopK === undefined || (Number.isInteger(profile.ragTopK) && profile.ragTopK >= 1 && profile.ragTopK <= 7));
-        if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !validRelaxed || !validMode ||
+        if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
             !/^[\w./:-]{1,100}$/.test(profile.model) || typeof profile.apiKey !== 'string' ||
             !/^\S+$/.test(profile.apiKey) || !validRates || !validCachedRate ||
             !Number.isFinite(profile.dailyBdt) || profile.dailyBdt > 100000 ||
             !Number.isSafeInteger(profile.dailyBdt * 1e6) || profile.dailyBdt * 1e6 < 1) throw Error();
       } catch {
-        throw Error('Run live-init and complete live.json with an HTTPS API root, model, key, valid USD rates ' +
+        throw Error('Remove any retired reply settings. Complete the selected private profile with an HTTPS API root, model, key, valid USD rates ' +
           '(cachedInputUsdPerMillion optional, at most the input rate) and daily BDT cap.');
       }
       env.PLUGENT_PROFILE_FILE = privateFile;
@@ -127,9 +124,6 @@ async function local() {
       env.PLUGENT_CACHED_INPUT_RATE = Number.isFinite(profile.cachedInputUsdPerMillion)
         ? String(profile.cachedInputUsdPerMillion) : '';
       env.PLUGENT_DAILY_CAP = String(profile.dailyBdt * 1e6);
-      env.PLUGENT_RELAXED_REPLIES = profile.relaxedReplies === true ? 'true' : 'false';
-      env.PLUGENT_REPLY_MODE = profile.replyMode === 'rag' ? 'rag' : 'agent';
-      env.PLUGENT_RAG_TOP_K = String(profile.ragTopK ?? 5);
       flags.push('-f', 'ops/local/live.yaml');
     }
     const assets = [path.join(root, 'PlugentBrain', 'public', 'vite'), path.join(state, 'showcase-vite')]
@@ -144,7 +138,14 @@ async function local() {
   }
   if(mode==='check')return health();
   if (mode === 'resume') {
-    // Start only the existing services. The setup profile runs migrations on a full start.
+    // Never restart an old worker with provider access or a legacy publisher.
+    const containers = run('docker', [...flags, 'ps', '-aq', 'sidekiq', 'publisher'], true).trim().split(/\s+/);
+    if (containers.length !== 2) throw Error('Missing containers. Run start first.');
+    const services = JSON.parse(run('docker', ['inspect', ...containers], true));
+    if (services.some(({Config}) => Config.Env.some(key => key.startsWith('PLUGENT_LIVE_PROFILE=')) ||
+        (Config.Labels['com.docker.compose.service'] === 'publisher' && !Config.Healthcheck))) {
+      throw Error('Run start to recreate the offline stack before resuming.');
+    }
     compose('start', 'postgres', 'redis', 'mailpit', 'rails', 'sidekiq', 'publisher', 'loopback', ...extraServices);
     return health();
   }

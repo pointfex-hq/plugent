@@ -10,6 +10,9 @@ import { useCommandBar } from '@chatwoot/jumpbar';
 import { useMapGetter } from 'dashboard/composables/store';
 import { useStore } from 'vuex';
 import { useI18n } from 'vue-i18n';
+import { selectedLanguage } from 'dashboard/routes/dashboard/plugent/usePlugentLocale';
+import plugentBn from 'dashboard/routes/dashboard/plugent/bn.json';
+import settingsBn from 'dashboard/i18n/locale/bn/settings.json';
 import { useSidebarKeyboardShortcuts } from './useSidebarKeyboardShortcuts';
 import { vOnClickOutside } from '@vueuse/components';
 import { FEATURE_FLAGS } from 'dashboard/featureFlags';
@@ -47,7 +50,10 @@ const emit = defineEmits([
   'closeMobileSidebar',
 ]);
 
-const { accountScopedRoute, isOnChatwootCloud } = useAccount();
+const { accountScopedRoute, isOnChatwootCloud, route } = useAccount();
+const bangla = computed(
+  () => selectedLanguage.value === 'bn' && route?.name?.startsWith('plugent_')
+);
 const { isEnterprise } = useConfig();
 const { isAdmin } = useAdmin();
 const store = useStore();
@@ -60,6 +66,9 @@ const isCallsAvailable = computed(
 const searchShortcut = useKbd([`$mod`, 'k']);
 const commandBar = useCommandBar();
 const { t } = useI18n();
+const searchLabel = computed(() =>
+  bangla.value ? 'খুঁজুন' : t('COMBOBOX.SEARCH_PLACEHOLDER')
+);
 
 const isACustomBrandedInstance = useMapGetter(
   'globalConfig/isACustomBrandedInstance'
@@ -375,7 +384,7 @@ const menuItems = computed(() => {
   return [
     {
       name: 'Inbox',
-      label: t('SIDEBAR.INBOX'),
+      label: bangla.value ? settingsBn.SIDEBAR.INBOX : t('SIDEBAR.INBOX'),
       icon: 'i-lucide-inbox',
       to: accountScopedRoute('inbox_view'),
       activeOn: ['inbox_view', 'inbox_view_conversation'],
@@ -385,7 +394,9 @@ const menuItems = computed(() => {
     },
     {
       name: 'Conversation',
-      label: t('SIDEBAR.CONVERSATIONS'),
+      label: bangla.value
+        ? settingsBn.SIDEBAR.CONVERSATIONS
+        : t('SIDEBAR.CONVERSATIONS'),
       icon: 'i-lucide-message-circle',
       children: [
         {
@@ -514,7 +525,7 @@ const menuItems = computed(() => {
     {
       name: 'Captain',
       icon: 'i-woot-captain',
-      label: t('SIDEBAR.CAPTAIN'),
+      label: bangla.value ? 'ক্যাপ্টেন' : t('SIDEBAR.CAPTAIN'),
       activeOn: ['captain_assistants_create_index'],
       children: [
         {
@@ -605,7 +616,7 @@ const menuItems = computed(() => {
       ? [
           {
             name: 'Calls',
-            label: t('SIDEBAR.CALLS'),
+            label: bangla.value ? 'কল' : t('SIDEBAR.CALLS'),
             icon: 'i-lucide-phone',
             to: accountScopedRoute('calls_dashboard_index'),
             activeOn: ['calls_dashboard_index'],
@@ -616,28 +627,36 @@ const menuItems = computed(() => {
       ? [
           {
             name: 'Plugent Setup',
-            label: t('PLUGENT_SETUP.title'),
+            label: bangla.value
+              ? plugentBn.PLUGENT_SETUP.title
+              : t('PLUGENT_SETUP.title'),
             icon: 'i-lucide-list-checks',
             to: accountScopedRoute('plugent_setup'),
             activeOn: ['plugent_setup'],
           },
           {
             name: 'Plugent Test Chat',
-            label: 'Test Chat',
+            label: bangla.value
+              ? plugentBn.PLUGENT_TEST_CHAT.title
+              : 'Test Chat',
             icon: 'i-lucide-message-square',
             to: accountScopedRoute('plugent_test_chat'),
             activeOn: ['plugent_test_chat'],
           },
           {
             name: 'Plugent Answer Preview',
-            label: t('PLUGENT_ANSWER_PREVIEW.title'),
+            label: bangla.value
+              ? plugentBn.PLUGENT_ANSWER_PREVIEW.title
+              : t('PLUGENT_ANSWER_PREVIEW.title'),
             icon: 'i-lucide-list-checks',
             to: accountScopedRoute('plugent_answer_preview'),
             activeOn: ['plugent_answer_preview'],
           },
           {
             name: 'Plugent Catalogue',
-            label: t('PLUGENT_CATALOGUE.title'),
+            label: bangla.value
+              ? plugentBn.PLUGENT_CATALOGUE.title
+              : t('PLUGENT_CATALOGUE.title'),
             icon: 'i-lucide-package',
             to: accountScopedRoute('plugent_catalogue'),
             activeOn: ['plugent_catalogue'],
@@ -646,7 +665,7 @@ const menuItems = computed(() => {
       : []),
     {
       name: 'Contacts',
-      label: t('SIDEBAR.CONTACTS'),
+      label: bangla.value ? settingsBn.SIDEBAR.CONTACTS : t('SIDEBAR.CONTACTS'),
       icon: 'i-lucide-contact',
       children: [
         {
@@ -713,7 +732,9 @@ const menuItems = computed(() => {
     },
     {
       name: 'Companies',
-      label: t('SIDEBAR.COMPANIES'),
+      label: bangla.value
+        ? settingsBn.SIDEBAR.COMPANIES
+        : t('SIDEBAR.COMPANIES'),
       icon: 'i-lucide-building-2',
       children: [
         {
@@ -730,7 +751,7 @@ const menuItems = computed(() => {
     },
     {
       name: 'Reports',
-      label: t('SIDEBAR.REPORTS'),
+      label: bangla.value ? settingsBn.SIDEBAR.REPORTS : t('SIDEBAR.REPORTS'),
       icon: 'i-lucide-chart-spline',
       children: [
         {
@@ -773,7 +794,9 @@ const menuItems = computed(() => {
     },
     {
       name: 'Campaigns',
-      label: t('SIDEBAR.CAMPAIGNS'),
+      label: bangla.value
+        ? settingsBn.SIDEBAR.CAMPAIGNS
+        : t('SIDEBAR.CAMPAIGNS'),
       icon: 'i-lucide-megaphone',
       children: [
         {
@@ -795,7 +818,9 @@ const menuItems = computed(() => {
     },
     {
       name: 'Portals',
-      label: t('SIDEBAR.HELP_CENTER.TITLE'),
+      label: bangla.value
+        ? settingsBn.SIDEBAR.HELP_CENTER.TITLE
+        : t('SIDEBAR.HELP_CENTER.TITLE'),
       icon: 'i-lucide-library-big',
       children: [
         {
@@ -842,7 +867,7 @@ const menuItems = computed(() => {
     },
     {
       name: 'Settings',
-      label: t('SIDEBAR.SETTINGS'),
+      label: bangla.value ? settingsBn.SIDEBAR.SETTINGS : t('SIDEBAR.SETTINGS'),
       icon: 'i-lucide-bolt',
       children: [
         {
@@ -1034,13 +1059,13 @@ const menuItems = computed(() => {
               class="flex-shrink-0 i-lucide-search size-4 text-n-slate-10"
             />
             <span class="flex-grow min-w-0 truncate text-start text-n-slate-10">
-              {{ t('COMBOBOX.SEARCH_PLACEHOLDER') }}
+              {{ searchLabel }}
             </span>
           </RouterLink>
           <button
             type="button"
             class="flex-shrink-0 px-2 h-full text-xs tracking-wide whitespace-nowrap rounded-e-lg text-n-slate-10 hover:text-n-slate-12 hover:bg-n-alpha-2 dark:hover:bg-n-slate-9/30"
-            :title="t('COMMAND_BAR.SEARCH_PLACEHOLDER')"
+            :title="bangla ? 'খুঁজুন' : t('COMMAND_BAR.SEARCH_PLACEHOLDER')"
             @click="commandBar.open()"
           >
             {{ searchShortcut }}
@@ -1053,7 +1078,7 @@ const menuItems = computed(() => {
         >
           <span class="flex-shrink-0 i-lucide-search size-4 text-n-slate-10" />
           <span class="flex-grow min-w-0 truncate text-start text-n-slate-10">
-            {{ t('COMBOBOX.SEARCH_PLACEHOLDER') }}
+            {{ searchLabel }}
           </span>
           <span
             class="hidden tracking-wide pointer-events-none select-none text-n-slate-10"
@@ -1065,7 +1090,7 @@ const menuItems = computed(() => {
           v-else
           :to="{ name: 'search' }"
           class="flex items-center justify-center size-8 rounded-lg outline outline-1 outline-n-weak bg-n-button-color transition-all duration-100 ease-out hover:bg-n-alpha-2 dark:hover:bg-n-slate-9/30"
-          :title="t('COMBOBOX.SEARCH_PLACEHOLDER')"
+          :title="searchLabel"
         >
           <span class="i-lucide-search size-4 text-n-slate-11" />
         </RouterLink>

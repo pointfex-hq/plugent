@@ -17,10 +17,11 @@ module Plugent::SearchIndex::PublicText
     finish([item.name, item.category, item.description, *field_parts(item), (aliases if aliases.is_a?(String)), options.join(', ')])
   end
 
-  # Template fields keep their name ("material: Cotton"). Owner-defined fields have opaque keys, so only the value.
   def field_parts(item)
-    Plugent::CatalogueFields.public_item_fields(item).map do |key, value|
-      dynamic?(key) ? value : "#{key.humanize.downcase}: #{value}"
+    definitions = Plugent::CatalogueFields.published_definitions(item, item.custom_fields.keys.select { |key| dynamic?(key) })
+    Plugent::CatalogueFields.public_item_fields(item, definitions: definitions).map do |key, value|
+      label = definitions[key]&.definition&.fetch('label') || key.humanize.downcase
+      "#{label}: #{value}"
     end
   end
 

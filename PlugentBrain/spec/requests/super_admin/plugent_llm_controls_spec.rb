@@ -106,6 +106,7 @@ RSpec.describe 'SuperAdmin::PlugentLlmControls', type: :request do
       end
       get '/super_admin/plugent_llm_controls'
       section = Nokogiri::HTML(response.body).at_css('[data-testid="prompt-cache-today"]').text.squish
+      expect(response.body).to include('preview-operations', 'Provider errors', 'BDT per verified unit')
       expect(section).to include('Prompt cache today', "Date: #{today} (Bangladesh time)",
                                  '70% of reported prompt tokens were reused from the provider cache (8,448 of 12,000).',
                                  'Spend is reserved at the full input rate.')
@@ -113,6 +114,7 @@ RSpec.describe 'SuperAdmin::PlugentLlmControls', type: :request do
       get '/super_admin/plugent_llm_controls', params: { locale: 'bn' }
       expect(response.body).to include('<html lang="bn">')
       section = Nokogiri::HTML(response.body).at_css('[data-testid="prompt-cache-today"]').text.squish
+      expect(response.body).to include('আজকের চ্যাট পরীক্ষা')
       expect(section).to include('আজকের প্রম্পট ক্যাশ', "তারিখ: #{today} (বাংলাদেশ সময়)", 'জানানো প্রম্পট টোকেনের 70%',
                                  '12,000টির মধ্যে 8,448টি')
 
@@ -126,7 +128,7 @@ RSpec.describe 'SuperAdmin::PlugentLlmControls', type: :request do
     it 'keeps the figure away from shop admins and signed-out visitors' do
       get '/super_admin/plugent_llm_controls', params: { locale: 'bn' }, headers: shop_admin.create_new_auth_token
       expect(response).to redirect_to(new_super_admin_session_path)
-      expect(response.body).not_to include('prompt-cache-today')
+      expect(response.body).not_to include('prompt-cache-today', 'preview-operations')
     end
   end
 end

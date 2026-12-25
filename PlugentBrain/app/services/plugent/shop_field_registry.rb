@@ -31,7 +31,7 @@ module Plugent::ShopFieldRegistry
   def self.merged_fields(item, previous, input)
     prior = previous.fetch('legacy', {}).merge(item.custom_fields_in_database || {}).merge(previous.fetch('values', {}))
     merged = prior.merge(input).compact
-    raise ArgumentError if merged.size > 20
+    raise ArgumentError if merged.size > Plugent::CatalogueFields::MAX_DETAILS
 
     merged
   end

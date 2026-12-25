@@ -19,8 +19,8 @@ class Plugent::Assistant::Tools::KnowledgeSearchQuery
     @variant_id = variant_id
     @account_id = account_id
     @item = item
-    @max_scan = max_scan
     @table = Plugent::Facts.source::KnowledgeEntry.arel_table
+    @max_scan = max_scan || applicable_scope.count
   end
 
   def fetch(query, vector: nil)

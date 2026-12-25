@@ -28,7 +28,10 @@ vi.mock('./workspaceApi', () => ({
   getWorkspace: mocks.get,
 }));
 vi.mock('./usePlugentLocale', () => ({
-  usePlugentLocale: () => ({ t: key => key }),
+  usePlugentLocale: () => ({
+    t: key => key,
+    tm: key => new Proxy({}, { get: (_, field) => key + '.' + field }),
+  }),
 }));
 
 const fields = {
@@ -120,7 +123,9 @@ describe('Catalogue CSV mapping', () => {
     expect(
       button(wrapper, 'PLUGENT_IMPORT.previewMapped').element.disabled
     ).toBe(true);
-    expect(wrapper.get('select[aria-label="Product"]').element.value).toBe('name');
+    expect(wrapper.get('select[aria-label="Product"]').element.value).toBe(
+      'name'
+    );
     await wrapper.get('select[aria-label="Mode"]').setValue('price_mode');
     await wrapper.get('select[aria-label="Amount"]').setValue('price_bdt');
     await wrapper
@@ -152,6 +157,95 @@ describe('Catalogue CSV mapping', () => {
     wrapper.unmount();
   });
 
+  it('requires explicit sharing for unfamiliar columns and keeps their server keys', async () => {
+    const meta = {
+      ...fields,
+      headers: ['Product', 'Amount', 'Finish', 'Ledger'],
+      suggestions: { Product: 'name', Amount: 'price_bdt' },
+      new_columns: [{ label: 'Finish' }, { label: 'Ledger' }],
+    };
+    mocks.create
+      .mockResolvedValueOnce({ data: { data: structuredClone(meta) } })
+      .mockResolvedValueOnce({
+        data: { data: [{ storage_key: 'f_one' }, { storage_key: 'f_two' }] },
+      })
+      .mockResolvedValueOnce({ data: { data: staged } });
+    const wrapper = renderImport();
+    await chooseFile(wrapper);
+    await mapColumns(wrapper);
+    expect(wrapper.get('select[aria-label="Finish"]').element.value).toBe(
+      'new:private:2'
+    );
+    await wrapper.get('select[aria-label="Finish"]').setValue('new:detail:2');
+    await wrapper
+      .get('form[aria-labelledby="catalogue-import-mapping"]')
+      .trigger('submit');
+    await flushPromises();
+    expect(mocks.create.mock.calls[1]).toEqual([
+      1,
+      'shop_fields',
+      {
+        columns: [
+          { label: 'Finish', kind: 'attribute', public: true },
+          { label: 'Ledger', kind: 'attribute', public: false },
+        ],
+      },
+    ]);
+    expect(
+      JSON.parse(mocks.create.mock.calls[2][2].get('mapping'))
+    ).toMatchObject({ f_one: 'Finish', f_two: 'Ledger' });
+    wrapper.unmount();
+  });
+
+  it('offers changed values only and requires selection for matching SKUs', async () => {
+    const meta = {
+      ...fields,
+      headers: ['SKU', 'Amount'],
+      suggestions: { SKU: 'sku', Amount: 'price_bdt' },
+      fields: ['sku', 'price_bdt'],
+    };
+    const row = {
+      row: 2,
+      name: 'Item',
+      sku: '009',
+      values: {
+        sku: '009',
+        price_bdt: '40',
+        stock: 8,
+        update: { before: { price_bdt: '30.0', stock: 8 }, changed_fields: [] },
+      },
+    };
+    mocks.create
+      .mockResolvedValueOnce({ data: { data: meta } })
+      .mockResolvedValueOnce({ data: { data: { ...staged, accepted: [row] } } })
+      .mockResolvedValueOnce({
+        data: { data: { created_count: 0, updated_count: 1 } },
+      });
+    const wrapper = renderImport();
+    await chooseFile(wrapper);
+    await mapColumns(wrapper);
+    await wrapper
+      .get('form[aria-labelledby] input[type=checkbox]')
+      .setValue(true);
+    await wrapper.get('form[aria-labelledby]').trigger('submit');
+    await flushPromises();
+    expect(mocks.create.mock.calls[1][2].get('update_existing')).toBe('true');
+    expect(wrapper.findAll('dt').map(node => node.text())).toEqual([
+      'PLUGENT_IMPORT.fields.price_bdt',
+    ]);
+    expect(button(wrapper, 'PLUGENT_IMPORT.confirm').element.disabled).toBe(
+      true
+    );
+    await wrapper.get('li input[type=checkbox]').setValue(true);
+    await button(wrapper, 'PLUGENT_IMPORT.confirm').trigger('click');
+    await flushPromises();
+    expect(mocks.create.mock.calls[2][2]).toMatchObject({
+      create_rows: [],
+      update_rows: [2],
+    });
+    wrapper.unmount();
+  });
+
   it('keeps manual decisions when the field editor finishes loading', async () => {
     mocks.create.mockResolvedValueOnce({
       data: { data: structuredClone(fields) },
@@ -169,7 +263,9 @@ describe('Catalogue CSV mapping', () => {
     editor.$emit('updated', [field]);
     editor.$emit('created', field);
     await flushPromises();
-    expect(wrapper.get('select[aria-label="Mode"]').element.value).toBe('f_example');
+    expect(wrapper.get('select[aria-label="Mode"]').element.value).toBe(
+      'f_example'
+    );
     await flushPromises();
     expect(wrapper.get('select[aria-label="Product"]').element.value).toBe(
       'name'
@@ -179,12 +275,21 @@ describe('Catalogue CSV mapping', () => {
 
   it('shows mapping errors without allowing confirmation', async () => {
     mocks.create.mockRejectedValueOnce({
-      response: { data: { error: { message: 'Duplicate headers' } } },
+      response: {
+        data: {
+          error: {
+            code: 'invalid_csv_mapping_headers',
+            message: 'Duplicate headers',
+          },
+        },
+      },
     });
     const wrapper = renderImport();
     await chooseFile(wrapper);
     await mapColumns(wrapper);
-    expect(wrapper.get('[role=alert]').text()).toBe('Duplicate headers');
+    expect(wrapper.get('[role=alert]').text()).toBe(
+      'PLUGENT_CATALOGUE.errors.invalid_csv_mapping_headers'
+    );
     expect(button(wrapper, 'PLUGENT_IMPORT.confirm')).toBeUndefined();
     wrapper.unmount();
   });

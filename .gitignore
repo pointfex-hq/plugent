@@ -1,3 +1,14 @@
 .env
 .env.*
 !.env.example
+
+# Local runs, credentials and database exports
+/.b09-check/
+.plugent/
+__pycache__/
+*.dump
+*.sql.gz
+/live.json
+/torve.json
+/groq.json
+/groq-backup.json

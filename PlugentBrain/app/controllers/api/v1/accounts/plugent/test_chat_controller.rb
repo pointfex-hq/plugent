@@ -8,9 +8,10 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
   def create
     store = preview_store
     body = request_body('request_id', 'preview_session_id', 'text', 'photo', 'replacement')
+    invalid!('photo') if body.key?('photo')
     policy = current_policy
     turn = store.create(request_id: body['request_id'], preview_session_id: body['preview_session_id'].presence,
-                        text: message_text(body), photo: photo_bytes(body['photo'], policy), policy_revision: policy.revision,
+                        text: message_text(body), policy_revision: policy.revision,
                         replacement: replacement(body)) do |id, server_id|
       ::Plugent::PreviewTurnJob.perform_later(params[:account_id].to_i, current_user.id, id, server_id)
     end
@@ -38,8 +39,7 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
     response.headers['Cache-Control'] = 'private, no-store'
     account_id = preview_account_id
     usage = ::Plugent::Assistant::ReplyBudget.new.usage(account_id)
-    enabled = ::Plugent::Assistant::PhotoEncoder.configured? && current_policy.photo_enabled?
-    render json: { data: usage.merge(photo_enabled: enabled) }
+    render json: { data: usage }
   end
 
   private
@@ -57,39 +57,25 @@ class Api::V1::Accounts::Plugent::TestChatController < Api::V1::Accounts::Plugen
     invalid!('text') unless text.is_a?(String) && text.valid_encoding?
 
     text = text.strip
-    invalid!('text') if text.length > 2000 || (!body['photo'] && text.empty?)
+    invalid!('text') if text.length > 2000 || text.empty?
 
     text
-  end
-
-  def photo_bytes(photo, policy)
-    return unless photo
-
-    unless policy.photo_enabled? && ::Plugent::Assistant::PhotoEncoder.configured?
-      raise ::Plugent::RequestError.new(:service_unavailable, 'photo_encoder_unavailable')
-    end
-
-    ::Plugent::CatalogueImageBytes.from_upload(photo)
   end
 
   def presented_turn(store, id)
     # Re-read completed turns to recheck policy revision, waiting state, and live PostgreSQL evidence revisions.
     # Residual cross-store gap between PG commit and Redis commit is closed on read for Owner Test Chat;
     # this does not authorize live external buyer delivery.
-    turn = store.show(id) do |row|
+    store.show(id) do |row|
       conversation_key = "preview:#{row.fetch(:session_key)}"
       presented = current_policy.present(row, account_id: params[:account_id].to_i, conversation_key: conversation_key,
                                               expected_revision: row[:policy_revision])
       recheck_presented_evidence(presented, conversation_key)
     end
-    return turn if turn[:cards].blank?
-
-    ::Plugent::Assistant::PhotoMatches.new(account_id: params[:account_id].to_i, actor: current_user).refresh(turn)
   end
 
   def recheck_presented_evidence(presented, conversation_key)
-    has_evidence = Array(presented[:sources]).any? || Array(presented[:evidence_dependencies]).any?
-    return presented unless presented[:outcome] == 'answer' && has_evidence
+    return presented unless ::Plugent::Assistant::TurnResult.evidence_required?(presented)
 
     account_id = params[:account_id].to_i
     context = ::Plugent::AssistantContext.for_owner_preview(account_id: account_id, actor: current_user)

@@ -19,7 +19,7 @@ import {
   updateWorkspace,
 } from './workspaceApi';
 
-const { t } = usePlugentLocale();
+const { t, tm } = usePlugentLocale();
 const { accountId, accountScopedRoute, route } = useAccount();
 const profile = ref(null);
 const settings = ref(null);
@@ -74,7 +74,8 @@ const selectedTemplate = key =>
 
 function showError(error) {
   errorMessage.value =
-    error.response?.data?.error?.message || t('PLUGENT_SETUP.requestFailed');
+    tm('PLUGENT_CATALOGUE.errors')[error.response?.data?.error?.code] ||
+    t('PLUGENT_SETUP.requestFailed');
 }
 
 function editEntry(item) {
@@ -180,13 +181,6 @@ const setPreviewModelOverride = event => {
   settings.value.assistant_channel_overrides.test_chat = overrides;
 };
 
-const setPreviewPhotoMatching = event => {
-  settings.value.assistant_channel_overrides.test_chat = {
-    ...settings.value.assistant_channel_overrides.test_chat,
-    photo_matching: event.target.checked,
-  };
-};
-
 const saveSettings = () =>
   save(async (shop, isCurrent) => {
     const {
@@ -245,7 +239,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main
-    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 pb-24 md:px-10 md:py-9"
+    class="min-w-0 flex-1 overflow-auto bg-n-background px-4 py-6 mb-20 md:mb-0 md:px-10 md:py-9"
   >
     <div class="mx-auto w-full max-w-4xl space-y-7">
       <header>
@@ -439,16 +433,6 @@ onBeforeUnmount(() => {
               />
               {{ t('PLUGENT_SETUP.shopAssistant') }}</label
             >
-            <label>
-              <input
-                type="checkbox"
-                class="h-4 w-4 shrink-0 accent-n-brand"
-                disabled
-                :checked="false"
-                @change="setPreviewPhotoMatching"
-              />
-              {{ t('PLUGENT_SETUP.previewPhotoMatching') }}
-            </label>
             <label
               class="flex min-h-11 items-center gap-3 text-sm text-n-slate-12"
               ><input

@@ -36,8 +36,8 @@ class OptionB::LegacyShop
 
     def quote_text(request)
       result = JSON.parse(request.messages.last.content)
-      claim = result.fetch('claims').find { |entry| entry['kind'] == 'order_quote' }
-      "GROUNDED: #{claim.fetch('ref')}"
+      quote = result.fetch('data')
+      JSON.generate(quote.slice('lines', 'subtotal_bdt', 'total_bdt', 'conditional_totals_bdt'))
     end
   end
 

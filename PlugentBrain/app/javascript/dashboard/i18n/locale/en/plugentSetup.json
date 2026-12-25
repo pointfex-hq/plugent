@@ -77,7 +77,6 @@
     "suggestionFallback": "Drafts prepared locally. Review before publishing.",
     "instructions": "Assistant instructions",
     "shopAssistant": "Enable the shop assistant",
-    "previewPhotoMatching": "Allow photo matching in Test Chat",
     "modelReplies": "Allow model-written replies",
     "previewModelOverride": "Model-written replies in Owner Test Chat",
     "inheritShop": "Use shop setting",

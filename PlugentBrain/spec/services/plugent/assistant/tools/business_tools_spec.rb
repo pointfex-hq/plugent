@@ -140,7 +140,7 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
   def cleanup_seeded_records!
     [[shop_a, owner_a], [shop_b, owner_b]].each do |account, owner|
       Plugent::ShopContext.with(account_id: account.id, actor: owner, write: true) do
-        [Plugent::KnowledgeEntry, Plugent::CatalogueVariant, Plugent::CatalogueItem, Plugent::BusinessSetting].each do |model|
+        [Plugent::KnowledgeEntry, Plugent::CatalogueVariant, Plugent::CatalogueItem, Plugent::ShopField, Plugent::BusinessSetting].each do |model|
           model.where(account_id: account.id).delete_all
         end
       end
@@ -587,14 +587,10 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
   end
 
   def run_bounded_details(args, context, byte_limit)
+    registry = described_class.default_registry(agentic: true)
     validation = registry.validate('get_product_details', args)
     expect(validation).to be_ok, "Validation failed: #{validation.error} (#{validation.message})"
     registry.execute(name: 'get_product_details', arguments: validation.arguments, context: context, max_result_bytes: byte_limit)
-  end
-
-  def attach_details_evidence(payload, question, byte_limit)
-    evidence = Plugent::Assistant::Agent::TurnEvidence.new(account_id: shop_a.id, language: 'en', question: question)
-    evidence.attach('get_product_details', payload, account_id: shop_a.id, byte_limit: byte_limit)
   end
 
   def seed_fifty_variant_item!
@@ -639,26 +635,18 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
 
-      pos21 = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Olive XS' }, context_a, byte_limit)
+      pos21 = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_options' => [{ 'field' => 'colour', 'value' => 'Olive' }, { 'field' => 'size', 'value' => 'XS' }] }, context_a, byte_limit)
       expect(pos21.dig(:data, :item, :variants).sole).to include(
         id: fixture[:v21].id, revision: fixture[:v21].revision, stock: 0, stock_state: 'out_of_stock', effective_price_bdt: '2010.00'
       )
       expect(pos21.to_json).not_to include('SecretVariantNote')
-      ev21 = attach_details_evidence(pos21, 'Price of Olive XS?', byte_limit)
-      expect(JSON.generate(ev21).bytesize).to be <= byte_limit
-      expect(ev21[:claims].select { |c| c['item_id'] == fixture[:item].id }.pluck('kind', 'id')).to contain_exactly(
-        ['availability', fixture[:v21].id], ['price', fixture[:v21].id]
-      )
+      expect(JSON.generate(pos21).bytesize).to be <= byte_limit
 
-      pos50 = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Yellow XL' }, context_a, byte_limit)
+      pos50 = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_options' => [{ 'field' => 'colour', 'value' => 'Yellow' }, { 'field' => 'size', 'value' => 'XL' }] }, context_a, byte_limit)
       expect(pos50.dig(:data, :item, :variants).sole).to include(
         id: fixture[:v50].id, revision: fixture[:v50].revision, stock: nil, stock_state: 'unknown', effective_price_bdt: '2850.00'
       )
-      ev50 = attach_details_evidence(pos50, 'Price of Yellow XL?', byte_limit)
-      expect(JSON.generate(ev50).bytesize).to be <= byte_limit
-      expect(ev50[:claims].select { |c| c['item_id'] == fixture[:item].id }.pluck('kind', 'id')).to contain_exactly(
-        ['availability', fixture[:v50].id], ['price', fixture[:v50].id]
-      )
+      expect(JSON.generate(pos50).bytesize).to be <= byte_limit
     end
   end
 
@@ -669,22 +657,19 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
     as_restricted_role do
       context_a = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
 
-      ambiguous = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'Yellow' }, context_a, byte_limit)
+      ambiguous = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_options' => [{ 'field' => 'colour', 'value' => 'Yellow' }] }, context_a, byte_limit)
       expect(ambiguous.dig(:data, :item)).to include(total_variants: 50, matched_variants: 5, variant_ambiguous: true)
-      ev_ambig = attach_details_evidence(ambiguous, 'Price of Yellow?', byte_limit)
-      expect(ev_ambig[:variant_clarification_required]).to be(true)
-      expect(ev_ambig.fetch(:claims, []).select { |c| c['item_id'] }).to be_empty
+      expect(ambiguous.dig(:data, :item, :variants).length).to eq(5)
 
       unfiltered = run_bounded_details({ 'sku' => 'PNJ-LONG-50V' }, context_a, byte_limit)
       expect(unfiltered.dig(:data, :item)).to include(total_variants: 50, variants_truncated: true)
-      ev_unfilt = attach_details_evidence(unfiltered, 'Tell me about PNJ-LONG-50V', byte_limit)
-      expect(ev_unfilt[:ok]).to be(true)
-      expect(JSON.generate(ev_unfilt).bytesize).to be <= byte_limit
+      expect(unfiltered[:ok]).to be(true)
+      expect(JSON.generate(unfiltered).bytesize).to be <= byte_limit
 
-      private_query = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_query' => 'SecretVariantNote50' }, context_a, byte_limit)
+      private_query = run_bounded_details({ 'sku' => 'PNJ-LONG-50V', 'variant_options' => [{ 'field' => 'colour', 'value' => 'SecretVariantNote50' }] }, context_a, byte_limit)
       expect(private_query.dig(:data, :item, :variants)).to be_empty
 
-      hidden_lookup = run_bounded_details({ 'item_id' => fixture[:hidden_item].id, 'variant_query' => 'Black L' }, context_a, byte_limit)
+      hidden_lookup = run_bounded_details({ 'item_id' => fixture[:hidden_item].id, 'variant_options' => [{ 'field' => 'colour', 'value' => 'Black' }, { 'field' => 'size', 'value' => 'L' }] }, context_a, byte_limit)
       expect(hidden_lookup[:data]).to eq(found: false, item: nil)
     end
   end
@@ -711,9 +696,8 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
       result = run_bounded_details({ 'sku' => 'PNJ-LONG-50V' }, context, limit)
       expect(result.dig(:data, :item, :variants_truncated)).to be(true)
       expect(result.dig(:data, :item, :variants).first[:options]).to include('colour' => 'Black', 'size' => 'XS')
-      enriched = attach_details_evidence(result, 'Price of Black XS?', limit)
-      expect(enriched[:variant_clarification_required]).to be(true)
-      expect(enriched.fetch(:claims, []).select { |claim| claim['item_id'] }).to be_empty
+      expect(result.dig(:data, :item, :total_variants)).to eq(50)
+      expect(result).not_to have_key(:claims)
     end
   end
 
@@ -771,4 +755,280 @@ RSpec.describe Plugent::Assistant::Tools::BusinessTools, type: :model do
       expect(run_tool('get_delivery_fee', { 'location' => 'Sylhet' }, ctx)[:data]).to include(fee_bdt: nil, policy_qualified: true)
     end
   end
+  it 'keeps scoped stock alternatives and a full five-line Agentic basket under the byte budget' do
+    rows = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      5.times.map do |i|
+        item = create_catalog_item("Ceramic planter number #{i}", "GARDEN-#{i}", price_bdt: 660, stock: 12)
+        [item, create_variant(item, 'Wide', "wide-#{i}", 740, 4), create_variant(item, 'Tall', "tall-#{i}", 790, 0)]
+      end
+    end
+    publish_fixture(shop_a, owner_a)
+    as_restricted_role do
+      registry = described_class.default_registry(agentic: true)
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      item, wide, tall = rows.first
+      args = { 'item_id' => item.id, 'variant_id' => tall.id }
+      result = registry.execute(name: 'get_product_details', arguments: args, context: context, max_result_bytes: 4096)
+      expect(result.dig(:data, :item)).to include(status: 'out_of_stock', available_stock: 0)
+      expect(result.dig(:data, :item, :in_stock_options).pluck(:id)).to eq([wide.id])
+      expect(result.to_json).not_to include('VariantSecretSupplier')
+      lines = rows.map { |product, variant, _| { 'item_id' => product.id, 'variant_id' => variant.id, 'quantity' => 2 } }
+      quote = registry.execute(name: 'calculate_quote', arguments: { 'lines' => lines }, context: context, max_result_bytes: 4096)
+      expect(quote).to include(ok: true)
+      expect(quote.dig(:data, :lines).pluck(:line_total_bdt)).to eq(['1480.00'] * 5)
+    end
+  end
+
+  it 'reports only known rejection codes and redacts invented tool names' do
+    event = { type: 'tool_call', tool: 'unknown_tool', error: 'unknown_tool', status: 'rejected' }
+    diagnostics = Plugent::Assistant::PreviewDiagnostics
+    expect(diagnostics.event(event)).to include(tool: 'unknown_tool', error: 'unknown_tool')
+    expect(diagnostics.event(event.merge(tool: 'private-name'))).not_to have_key(:tool)
+    expect(diagnostics.event(event.merge(tool: 'get_product_details', error: 'private-name'))).not_to have_key(:error)
+  end
+
+  it 'uses whole published option rows in Agentic and keeps the default registry isolated' do
+    publish_fixture(shop_a, owner_a)
+    tool = described_class.default_registry(agentic: true)
+    context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+    pairs = [{ 'field' => 'size', 'value' => 'XL' }, { 'field' => 'color', 'value' => 'black' }]
+    args = { 'item_id' => seeded[:variant_l].catalogue_item_id, 'variant_options' => pairs }
+    expect(tool.validate('get_product_details', args)).to be_ok
+    search = lambda do |filters|
+      tool.execute(name: 'search_catalogue', arguments: filters, context: context, max_result_bytes: 4096)
+    end
+    expect(search.call('variant_options' => [{ 'field' => 'invalid-axis', 'value' => 'black' }])).to include(error: 'unknown_option')
+    expect(search.call('variant_options' => []).dig(:data, :filters_applied)).not_to include('variant_options')
+    expect(search.call('attributes' => [])).to include(error: 'unknown_attribute')
+    expect(registry.validate('get_product_details', args)).not_to be_ok
+    result = tool.execute(name: 'get_product_details', arguments: args, context: context, max_result_bytes: 4096)
+    expect(result.dig(:data, :item, :variants).pluck(:id)).to eq([seeded[:variant_xl].id])
+    expect(result.dig(:data, :item)).not_to have_key(:available_stock)
+    pairs.first['value'] = 'XXS'
+    miss = tool.execute(name: 'get_product_details', arguments: args, context: context, max_result_bytes: 4096)
+    expect(miss.dig(:data, :item)).to include(status: 'no_matching_variant', available_stock: 0, variants: [])
+    expect(miss.dig(:data, :item, :in_stock_options).pluck(:id)).to eq([seeded[:variant_l].id])
+    expect(result.to_json).not_to include('VariantSecretSupplier')
+  end
+
+  it 'keeps partial quote arithmetic and unresolved destinations separate under the restricted role' do
+    as_restricted_role do
+      tool = described_class.default_registry(agentic: true)
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      lookup = lambda do |location|
+        tool.execute(name: 'get_delivery_fee', arguments: { 'location' => location }, context: context, max_result_bytes: 4096)
+      end
+      expect(lookup.call('Banani DNCC').fetch(:data)).to include(fee_bdt: '60.00', matched_zone: 'inside_dhaka')
+      expect(lookup.call('Banani DNCC অথবা চট্টগ্রাম').fetch(:data)).to include(ambiguous: true, fee_bdt: nil)
+      expect(lookup.call('Chattogram Heights').fetch(:data)).to include(needs_location: true, fee_bdt: nil)
+      first = { 'item_id' => seeded[:panjabi].id, 'variant_id' => seeded[:variant_l].id, 'quantity' => 2 }
+      bad = { 'item_id' => seeded[:out_of_stock].id, 'quantity' => 1 }
+      quote = lambda do |lines, location|
+        tool.execute(name: 'calculate_quote', arguments: { 'lines' => lines, 'location' => location }, context: context, max_result_bytes: 4096)
+      end
+      partial = quote.call([first, bad], 'চট্টগ্রাম')
+      expect(Plugent::Assistant::PreviewDiagnostics.read_status('calculate_quote', partial)).to eq(
+        calculation: 'partial', resolved_lines: [first.symbolize_keys]
+      )
+      expect(partial[:data]).to include(partial_subtotal_bdt: '3800.00')
+      expect(partial[:data][:lines].first).to include(item_name: seeded[:panjabi].name, quantity: 2,
+                                                     unit_price_bdt: '1900.00', line_total_bdt: '3800.00', variant_label: include('L'))
+      expect(partial[:data][:rejected_lines].first).to include(status: 'out_of_stock', available_stock: 0)
+      shortage = quote.call([first, first], 'চট্টগ্রাম')
+      expect(shortage[:data][:rejected_lines].first).to include(status: 'insufficient_stock', quantity: 4, available_stock: 3)
+      wrong = quote.call([first.merge('variant_id' => 999_999)], 'চট্টগ্রাম')
+      expect(wrong[:data][:rejected_lines].first).not_to have_key(:variant_id)
+      expect(wrong[:data][:rejected_lines].first[:in_stock_options].pluck(:id)).to eq([seeded[:variant_l].id])
+      expect(partial.dig(:data, :total_bdt)).to be_nil
+      expect(quote.call([first], 'চট্টগ্রাম')[:data]).to include(subtotal_bdt: '3800.00', total_bdt: '3930.00')
+      unknown = quote.call([first], 'Unknown place')[:data]
+      expect(unknown).to include(subtotal_bdt: '3800.00', total_bdt: nil, needs_zone_choice: true)
+      expect(unknown[:conditional_totals_bdt]).to eq('inside_dhaka' => '3860.00', 'outside_dhaka' => '3930.00')
+      expect(lookup.call('Unknown place')[:data]).to include(needs_zone_choice: true, matched_zone: nil)
+      expect(quote.call([first], 'Banani DNCC অথবা চট্টগ্রাম')[:data]).to include(total_bdt: nil, needs_zone_choice: true)
+      expect(quote.call([first], 'চট্টগ্রাম')[:data]).not_to have_key(:conditional_totals_bdt)
+    end
+  end
+
+  it 'retains a subtotal for an active non-executable offer and restores totals after expiry' do
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      Plugent::KnowledgeEntry.create!(account_id: shop_a.id, kind: 'policy', title: 'Season benefit',
+                                      body: 'সুবিধা পেতে দোকানে জিজ্ঞেস করুন।', active: true, private_entry: false,
+                                      timed_offer: true, expires_at: 2.hours.from_now)
+    end
+    as_restricted_role do
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      line = { 'item_id' => seeded[:panjabi].id, 'variant_id' => seeded[:variant_l].id, 'quantity' => 1 }
+      args = { 'lines' => [line], 'location' => 'Chattogram' }
+      tool = Plugent::Assistant::Tools::AgenticQuote.new
+      expect(tool.call(arguments: args, context: context)[:data]).to include(subtotal_bdt: '1900.00', total_bdt: nil, offer_unresolved: true)
+      travel 3.hours do
+        expect(tool.call(arguments: args, context: context)[:data]).to include(total_bdt: '2030.00', offer_unresolved: false)
+      end
+    end
+  end
+
+  it 'retries an empty category hint only for a substantive search and keeps numeric limits' do
+    as_restricted_role do
+      ctx = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      agent = described_class.default_registry(agentic: true)
+      search = lambda do |args|
+        agent.execute(name: 'search_catalogue', arguments: args, context: ctx, max_result_bytes: 4096).fetch(:data)
+      end
+      args = { 'query' => 'Midnight', 'category' => 'Woven goods', 'in_stock_only' => true }
+      expect(run_tool('search_catalogue', args, ctx).dig(:data, :items)).to be_empty
+      hit = search.call(args)
+      expect(hit[:items].pluck(:id)).to include(seeded[:panjabi].id)
+      expect(hit[:filters_relaxed]).to eq(['category'])
+      expect(hit[:filters_applied]).to include('in_stock_only')
+      expect(search.call(args.merge('max_price_bdt' => 1))[:items]).to be_empty
+      expect(search.call(args.except('query'))[:items]).to be_empty
+      expect(search.call(args.merge('category' => 'Panjabi'))[:filters_relaxed]).to be_blank
+    end
+  end
+
+
+  it 'shows public labels when an Agentic field selection misses, keeping explicit matches selective' do
+    as_restricted_role do
+      tool = described_class.default_registry(agentic: true)
+      context = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      read = lambda do |field|
+        args = { 'item_id' => seeded[:panjabi].id, 'fields' => [field] }
+        tool.execute(name: 'get_product_details', arguments: args, context: context, max_result_bytes: 4096).dig(:data, :item)
+      end
+      fallback = read.call('weave')
+      expect(fallback).to include(requested_fields_unmatched: true)
+      expect(fallback[:custom_fields]).to include('material' => '100% Cotton')
+      expect(fallback.to_json).not_to include('internal_notes')
+      expect(read.call('material')[:custom_fields].keys).to eq(['material'])
+    end
+  end
+
+
+  it 'pages broad matches beyond 200 and sorts the full filtered scope before limiting' do
+    seed_bulk_catalogue_items!
+    winner = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      create_catalog_item('Bulk Cotton Shirt 206', 'BULK-SHIRT-206', category: 'Shirts', stock: 1,
+                          price_bdt: 99, custom_fields: { 'material' => 'Cotton' })
+    end
+    as_restricted_role do
+      ctx = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      agent = described_class.default_registry(agentic: true)
+      read = lambda do |args, bytes = 4096|
+        expect(agent.validate('search_catalogue', args)).to be_ok
+        response = agent.execute(name: 'search_catalogue', arguments: args, context: ctx, max_result_bytes: bytes)
+        expect(response[:ok]).to be(true), response.inspect
+        response.fetch(:data)
+      end
+      args = { 'category' => 'Shirts', 'limit' => 10 }
+      skus = []
+      loop do
+        data = read.call(args.merge('offset' => skus.size))
+        expect(data).to include(coverage_complete: true, total_matches: 206)
+        skus.concat(data[:items].pluck(:sku))
+        break unless data[:next_offset]
+
+        expect(data[:next_offset]).to eq(skus.size)
+      end
+      expect(skus).to eq((1..206).map { |i| "BULK-SHIRT-#{i}" })
+      expect(read.call(args.merge('query' => 'Cotton', 'offset' => 200))[:items].pluck(:sku)).to eq(skus.last(6))
+      expect(read.call(args.merge('query' => 'BULK-SHIRT-206'))[:items].first[:id]).to eq(winner.id)
+      filters = args.merge('sort' => 'price_asc', 'attributes' => [{ 'field' => 'material', 'value' => 'cotton' }])
+      expect(read.call(filters)[:items].first[:id]).to eq(winner.id)
+      expect(read.call(filters.merge('sort' => 'price_desc'))[:items].first[:sku]).to eq(skus.first)
+      short = read.call(args, 800)
+      expect(short[:next_offset]).to be_between(1, 9)
+      expect(read.call(args.merge('offset' => short[:next_offset]))[:items].first[:sku]).to eq(skus[short[:next_offset]])
+      expect(agent.execute(name: 'search_catalogue', arguments: { 'attributes' => [{ 'field' => 'internal_notes', 'value' => 'secret' }] },
+                           context: ctx, max_result_bytes: 4096)[:error]).to eq('unknown_attribute')
+    end
+  end
+
+  it 'compares eligible option prices and continues published policy pages beyond 100' do
+    Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      seed_eligible_ambiguity_fixtures!
+      item = create_catalog_item('Travel case', 'CASE', category: 'Gear', stock: 1, price_bdt: 1)
+      create_variant(item, 'S', 'case-s', 5, 0)
+      create_variant(item, 'L', 'case-l', 95, 2)
+      create_catalog_item('Travel pouch', 'POUCH', category: 'Gear', stock: 2, price_bdt: 35)
+    end
+    as_restricted_role do
+      ctx = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      agent = described_class.default_registry(agentic: true)
+      search = lambda do |args|
+        agent.execute(name: 'search_catalogue', arguments: args, context: ctx, max_result_bytes: 4096).fetch(:data)[:items].pluck(:sku)
+      end
+      args = { 'category' => 'Gear', 'sort' => 'price_asc' }
+      expect(search.call(args)).to eq(%w[CASE POUCH])
+      sorted = agent.execute(name: 'search_catalogue', arguments: args.merge('in_stock_only' => true), context: ctx, max_result_bytes: 4096)
+      hints = Plugent::Assistant::Agent::ToolProjection.discovery(sorted).dig(:data, :items)
+      expect(hints.pluck(:sort_price_bdt)).to eq(%w[35.00 95.00])
+      expect(search.call(args.merge('in_stock_only' => true))).to eq(%w[POUCH CASE])
+      expect(search.call(args.merge('in_stock_only' => true, 'max_price_bdt' => 40))).to eq(['POUCH'])
+      data = agent.execute(name: 'search_shop_knowledge', arguments: { 'query' => 'BulkNoiseTerm', 'offset' => 100 },
+                           context: ctx, max_result_bytes: 4096).fetch(:data)
+      expect(data[:entries].size).to eq(2)
+      expect(data).to include(total_matches: 102, scan_complete: true, coverage_complete: false)
+      chunks = lambda do |start|
+        args = { 'query' => 'VerboseWarranty', 'body_offset' => start }
+        expect(agent.validate('search_shop_knowledge', args)).to be_ok
+        agent.execute(name: 'search_shop_knowledge', arguments: args, context: ctx, max_result_bytes: 4096).dig(:data, :entries).first
+      end
+      first = chunks.call(0)
+      expect(first[:body] + chunks.call(first.fetch(:next_body_offset))[:body]).to eq('Warranty clause. ' * 60)
+      expect(search.call('attributes' => [{ 'field' => 'unit', 'operator' => 'contains', 'value' => '507' }])).to be_empty
+    end
+  end
+
+
+  it 'round trips a published measurement through search and selective reads' do
+    field = Plugent::ShopContext.with(account_id: shop_a.id, actor: owner_a, write: true) do
+      definition = Plugent::ShopFieldRegistry.define!(shop_a, label: 'Dry mass', type: 'integer', unit: 'kg', meaning: 'Empty mass')
+      definition.update!(publication: 'published')
+      create_catalog_item('Tidal drum', 'DRUM', price_bdt: 41, stock: 2,
+                          custom_fields: { definition.storage_key => 27, 'material' => 'Clay', 'supplier_cost' => 'private' })
+      definition
+    end
+    as_restricted_role do
+      ctx = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      agent = described_class.default_registry(agentic: true)
+      overview = agent.execute(name: 'list_catalogue_overview', arguments: {}, context: ctx, max_result_bytes: 4096)
+      expect(overview.dig(:data, :fields)).to include(hash_including(key: field.storage_key, filter_as: 'attributes'))
+      sorted = agent.execute(name: 'search_catalogue', arguments: { 'sort' => 'price_asc' }, context: ctx, max_result_bytes: 4096)
+      row = Plugent::Assistant::Agent::ToolProjection.discovery(sorted).dig(:data, :items).find { |item| item[:sku] == 'DRUM' }
+      expect(row[:attribute_hints]).to include('Dry mass · kg' => 27)
+      expect(row).not_to have_key(:custom_fields)
+      expect(row.to_json).not_to include('supplier_cost', 'private')
+      plain = agent.execute(name: 'search_catalogue', arguments: { 'query' => 'DRUM' }, context: ctx, max_result_bytes: 4096)
+      expect(plain.dig(:data, :items).first.keys).not_to include(:sort_price_bdt, :attribute_hints)
+      [field.storage_key, 'Dry mass', 'Dry mass · kg'].each do |label|
+        filters = { 'attributes' => [{ 'field' => label, 'value' => '27' }] }
+        rows = agent.execute(name: 'search_catalogue', arguments: filters, context: ctx, max_result_bytes: 4096)
+        expect(rows.dig(:data, :items).pluck(:sku)).to eq(['DRUM'])
+        detail = agent.execute(name: 'get_product_details', arguments: { 'sku' => 'DRUM', 'fields' => [label, 'Other'] },
+                               context: ctx, max_result_bytes: 4096).dig(:data, :item)
+        expect(detail[:custom_fields].keys).to eq([field.storage_key])
+        expect(detail[:requested_fields_unmatched]).to be(true)
+      end
+    end
+  end
+
+  it 'returns shop and matching item rules together on a focused Agentic read' do
+    notes = seed_slot_and_ambiguity_knowledge!
+    as_restricted_role do
+      ctx = Plugent::AssistantContext.for_owner_preview(account_id: shop_a.id, actor: owner_a)
+      agent = described_class.default_registry(agentic: true)
+      lookup = lambda do |scope|
+        agent.execute(name: 'search_shop_knowledge', arguments: { 'query' => 'CompetingReturn' }.merge(scope),
+                      context: ctx, max_result_bytes: 4096).fetch(:data)
+      end
+      shop = lookup.call({})
+      expect(shop[:scope]).to eq({})
+      expect(shop[:entries].pluck(:id)).to eq([notes[:shop_return].id])
+      item = lookup.call('item_id' => seeded[:panjabi].id)
+      expect(item[:scope]).to eq(item_id: seeded[:panjabi].id)
+      expect(item[:entries].pluck(:id)).to contain_exactly(notes[:item_return].id, notes[:shop_return].id)
+    end
+  end
+
 end

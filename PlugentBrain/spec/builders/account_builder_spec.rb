@@ -3,6 +3,9 @@
 require 'rails_helper'
 
 RSpec.describe AccountBuilder do
+  # The builder sets Current.account. A rolled-back account cannot be deserialized by later mail jobs.
+  after { Current.reset }
+
   let(:email) { 'user@example.com' }
   let(:user_password) { 'Password123!' }
   let(:account_name) { 'Test Account' }

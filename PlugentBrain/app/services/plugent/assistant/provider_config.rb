@@ -98,6 +98,10 @@ class Plugent::Assistant::ProviderConfig
     DEFAULT_TIMEOUT_SECONDS
   end
 
+  def self.agentic_output_tokens
+    ENV['PLUGENT_LLM_MAX_OUTPUT_TOKENS'].present? ? configured_max_output_tokens : 1024
+  end
+
   def self.configured_max_output_tokens
     raw = ENV['PLUGENT_LLM_MAX_OUTPUT_TOKENS'].presence
     return DEFAULT_MAX_OUTPUT_TOKENS unless raw

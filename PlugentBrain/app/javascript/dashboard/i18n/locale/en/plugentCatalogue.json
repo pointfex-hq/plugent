@@ -33,6 +33,21 @@
       "invalid_cursor": "Refresh the catalogue to load the first page.",
       "invalid_fields": "Check the item fields and try again.",
       "duplicate_sku": "This shop already has an item with that SKU.",
+      "invalid_csv": "Upload a valid UTF-8 CSV file.",
+      "invalid_csv_headers": "Check the column headings against your CSV template.",
+      "csv_limit": "Use a CSV up to 1 MiB and 500 rows.",
+      "invalid_csv_mapping_headers": "Use up to 100 unique, nonblank column headings.",
+      "invalid_csv_mapping": "Check required columns and remove duplicate mappings.",
+      "select_template": "Save your business setup first.",
+      "import_conflict": "The catalogue changed. Preview the file again.",
+      "preview_expired": "Preview expired. Upload the file again.",
+      "no_valid_rows": "Correct the file before importing.",
+      "stale_revision": "Changes were saved elsewhere. Refresh and try again.",
+      "record_not_found": "This record is unavailable.",
+      "knowledge_conflict": "An answer already exists for this title and scope. Edit it or change the dates.",
+      "knowledge_validity": "Check the end date of the temporary answer or offer.",
+      "variant_limit": "This item has reached its option limit.",
+      "duplicate_options": "These options already exist for this item.",
       "unavailable": "The catalogue request failed. Try again."
     }
   }

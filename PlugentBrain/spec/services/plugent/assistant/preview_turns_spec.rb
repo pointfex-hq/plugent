@@ -23,6 +23,19 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
     redis.del(store.send(:key, id))
   end
 
+  it 'removes expired and suppressed proposal details on replay' do
+    payload = { outcome: 'answer', sources: [{ kind: 'catalogue_item', id: 19 }],
+                evidence_dependencies: [{ kind: 'publication_version', version: 7 }],
+                quote_preview: { state: 'ready', expires_at: 2.minutes.from_now.to_i, total_bdt: '204.00' } }
+    store.complete(id, row, payload)
+    expect(store.show(id)).to include(publication_version: 7, quote_preview: payload[:quote_preview])
+    hidden = store.show(id) { |record| record.merge(Plugent::Assistant::PreviewPolicy::SUPPRESSED) }
+    expect(hidden.keys).not_to include(:quote_preview, :publication_version)
+    travel 3.minutes do
+      expect(store.show(id)[:quote_preview]).to eq(state: 'expired')
+    end
+  end
+
   it 'pins the admission generation privately across queueing and replay' do
     control = Plugent::Assistant::LlmControlStore.new.current
     store.create(request_id: id, preview_session_id: nil, text: 'hello')
@@ -46,9 +59,6 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
     expect(store.complete(id, old, { outcome: 'answer', reply_text: 'Old L price' })).to be_falsey
     expect(store.show(id)).to include(status: 'superseded', reason_code: 'superseded')
     expect(newest[:text]).to eq("Nila black\nL er dam?\nna XL\nSylhet e kal pabo?")
-    matcher = Plugent::Assistant::Agent::VariantMatcher.new(newest[:text])
-    expect(matcher.matches_saved_options?({ 'size' => 'L', 'color' => 'black' })).to be(false)
-    expect(matcher.matches_saved_options?({ 'size' => 'XL', 'color' => 'black' })).to be(true)
     expect(other_worker.complete(replacement_id, newest, { outcome: 'answer', reply_text: 'Current XL reply' })).to be_truthy
   ensure
     redis.del(store.send(:key, replacement_id)) if replacement_id
@@ -93,9 +103,8 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
     expect(state.waiting_reason(90, session)).to be_nil
   end
 
-  it 'defers photo handoffs until the turn is accepted' do
-    photo_state = Plugent::Assistant::PreviewConversationState.new(redis: redis)
-    photo_state.apply(90, session, 'safety_emergency')
+  it 'defers human ownership until the turn is accepted' do
+    row
     expect(state.waiting_reason(90, session)).to be_nil
     accept('safety_emergency')
     expect(state.waiting_reason(90, session)).to eq('safety_emergency')
@@ -112,16 +121,9 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
       end
     end
 
-    it 'bounds queued photos and never exposes expired bytes' do
-      photos = instance_double(Plugent::Assistant::PreviewPhotoPayloads, set: true)
-      photo_store = described_class.new(account_id: 90, actor_id: 91, redis: redis, photos: photos)
-      photo_store.create(request_id: id, text: 'Caption', preview_session_id: nil, photo: 'image')
-      redis.expire(key, 230)
-      expect(photo_store.show(id)).to include(status: 'failed', reason_code: 'preview_queue_timeout')
-      expect(photo_store.claim(id)).to be_nil
-      expect(redis.get(key)).not_to include('Caption', 'image')
-      redis.del(key)
-      expect { photo_store.show(id) }.to raise_error(Plugent::RequestError)
+    it 'rejects photo payloads before Redis admission' do
+      expect { store.create(request_id: id, text: 'Caption', preview_session_id: nil, photo: 'image') }.to raise_error(Plugent::RequestError)
+      expect(redis.get(key)).to be_nil
     end
 
     it 'fails a lost enqueue without executing the late delivery' do
@@ -226,4 +228,50 @@ RSpec.describe Plugent::Assistant::PreviewTurns do
       end
     end
   end
+  it 'uses only the adjacent completed preview in the same session and discards cancelled references' do
+    payload = { outcome: 'answer', reason_code: 'agentic_model_text', reply_text: 'Second then first',
+                sources: [], evidence_dependencies: [{ kind: 'publication_version', version: 7 }] }
+    expect(store.complete(id, row, payload)).to be_truthy
+    upcoming = row.merge(sequence: row[:sequence] + 1)
+    expect(store.previous_preview(upcoming)).to eq(version: 7, exchanges: [{ user: 'Staff please', assistant: 'Second then first' }])
+    expect(store.previous_preview(upcoming.merge(sequence: row[:sequence] + 2))).to be_nil
+    expect(store.previous_preview(upcoming.merge(policy_revision: 8))).to be_nil
+    expect(store.previous_preview(upcoming.merge(session_key: SecureRandom.uuid))).to be_nil
+    expect(store.previous_preview(upcoming.merge(expected_generation: -1))).to be_nil
+    expect(memory.read_snapshot(account_id: 90, session_key: session, policy_revision: 3)[:history]).to be_empty
+    store.cancel(id)
+    expect(store.previous_preview(upcoming)).to be_nil
+  end
+
+
+  it 'retains bounded, sanitized whole exchanges across extra dependencies without accepting memory' do
+    current = row
+    before_snapshot = memory.read_snapshot(account_id: 90, session_key: session, policy_revision: 3)
+    8.times do |index|
+      payload = { outcome: 'answer', reason_code: 'agentic_model_text', reply_text: "Choice #{index} person@example.invalid",
+                  sources: [], evidence_dependencies: [{ kind: 'publication_version', version: 7 }, { kind: 'delivery_policy_absent' }] }
+      expect(store.complete(current[:turn_id], current, payload)).to be_truthy
+      expect(store.show(current[:turn_id])).not_to have_key(:preview_text)
+      next_id = SecureRandom.uuid
+      store.create(request_id: next_id, preview_session_id: current[:preview_session_id], text: "Preference #{index}", policy_revision: 3)
+      current = store.claim(next_id)
+    end
+    history = store.previous_preview(current).fetch(:exchanges)
+    expect(history.size).to eq(6)
+    expect(history.first).to eq(user: 'Preference 1', assistant: 'Choice 2 [omitted]')
+    expect(history.last).to eq(user: 'Preference 6', assistant: 'Choice 7 [omitted]')
+    expect(memory.read_snapshot(account_id: 90, session_key: session, policy_revision: 3)).to eq(before_snapshot)
+  end
+
+
+  it 'retains only buyer context across an interrupted generation and breaks continuity at cancellation' do
+    failed = { outcome: 'safe_fallback', reason_code: 'output_truncated', reply_text: 'Never include this fallback', trace: { rounds: 2 } }
+    expect(store.complete(id, row, failed)).to be_truthy
+    next_row = row.merge(sequence: row[:sequence] + 1)
+    expect(store.previous_preview(next_row)).to eq(version: nil, exchanges: [{ user: 'Staff please' }])
+    expect(store.show(id).to_json).not_to include('Staff please')
+    store.cancel(id)
+    expect(store.previous_preview(next_row)).to be_nil
+  end
+
 end

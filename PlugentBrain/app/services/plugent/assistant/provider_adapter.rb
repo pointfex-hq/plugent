@@ -7,7 +7,6 @@ require 'uri'
 class Plugent::Assistant::ProviderAdapter
   include Plugent::Assistant::OfflineToolReplay
 
-  include Plugent::Assistant::ProviderPrompts
 
   DEADLINE_SECONDS = 5
   DEFAULT_BASE_URL = nil
@@ -55,16 +54,6 @@ class Plugent::Assistant::ProviderAdapter
 
   def rates
     @profile_rates || self.class::RATES[model]
-  end
-
-  def call(facts:, language:, mode: :wording, deadline: nil)
-    raise Error, 'provider_unconfigured' unless configured?
-
-    started = monotonic
-    trace = { provider: provider_name, model: model, thinking_level: self.class::THINKING_LEVEL }
-    generate(facts, language, mode, deadline || (started + DEADLINE_SECONDS), trace)
-  ensure
-    log_trace("plugent_#{provider_name}_call", started, trace) if trace
   end
 
   def complete(request, &)
@@ -117,14 +106,6 @@ class Plugent::Assistant::ProviderAdapter
     @endpoint_uri.path.to_s.delete_suffix('/')
   end
 
-  def generate(facts, language, mode, deadline, trace)
-    with_deadline(deadline, trace) do |remaining|
-      request = build_request(facts, language, mode)
-      Plugent::Assistant::ProviderErrorClassifier.record_request_size(request, trace)
-      validate_output(parse(exchange(request, remaining, trace), trace, mode), trace)
-    end
-  end
-
   def execute_completion(request, deadline, trace, &)
     with_deadline(deadline, trace) do |remaining|
       http_request = build_completion_request(request)
@@ -158,13 +139,6 @@ class Plugent::Assistant::ProviderAdapter
     fail_call('invalid_output', e, trace)
   rescue Error => e
     fail_call(e.message, e, trace)
-  end
-
-  def validate_output(result, trace)
-    output = result[:output]
-    result[:output] = nil unless output.is_a?(String) && JSON.parse(output).is_a?(Hash)
-    trace[:error_class] = 'InvalidOutput' unless result[:output]
-    result.merge(telemetry: trace)
   end
 
   def exchange(request, remaining, trace)

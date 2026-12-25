@@ -87,15 +87,14 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
     previous.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
   end
 
-  def extract_grounded_directive(claims)
-    quote = Array(claims).find { |claim| claim['kind'] == 'order_quote' }
-    return "SUMMARY: #{quote.fetch('ref')} | delivery_eta" if quote
+  def scripted_answer(payload)
+    data = payload.fetch('data')
+    return data.fetch('total_bdt') if data['total_bdt']
+    if data['conditional_totals_bdt']
+      return "Conditional outside Dhaka: #{data.dig('conditional_totals_bdt', 'outside_dhaka')}"
+    end
 
-    kinds = %w[price material]
-    refs = Array(claims).select { |c| kinds.include?(c['kind']) }.pluck('ref')
-    return 'UNAVAILABLE' if refs.empty?
-
-    "GROUNDED: #{refs.join(', ')}"
+    data.fetch('item').slice('price_bdt', 'custom_fields').to_json
   end
 
   def stub_scripted_providers!
@@ -113,8 +112,8 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
 
   def groq_response_payload(parsed, round)
     if parsed.fetch('messages').last.fetch('role') == 'tool'
-      claims = JSON.parse(parsed.fetch('messages').last.fetch('content')).fetch('claims')
-      return { choices: [{ finish_reason: 'stop', message: { content: extract_grounded_directive(claims) } }],
+      claims = JSON.parse(parsed.fetch('messages').last.fetch('content'))
+      return { choices: [{ finish_reason: 'stop', message: { content: scripted_answer(claims) } }],
                usage: { prompt_tokens: 90, completion_tokens: 25 } }
     end
 
@@ -133,9 +132,9 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
   def gemini_response_payload(parsed)
     last_part = parsed.fetch('contents').last.fetch('parts').first
     if last_part.key?('functionResponse')
-      claims = last_part.dig('functionResponse', 'response', 'result', 'claims') ||
-               last_part.dig('functionResponse', 'response', 'claims')
-      return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: extract_grounded_directive(claims) }] } }],
+      claims = last_part.dig('functionResponse', 'response', 'result') ||
+               last_part.dig('functionResponse', 'response')
+      return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: scripted_answer(claims) }] } }],
                usageMetadata: { promptTokenCount: 90, candidatesTokenCount: 25 } }
     end
 
@@ -183,8 +182,8 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
     response.parsed_body.fetch('data')
   end
 
-  def corrected_quote_turn
-    previous = "Heritage Silk Panjabi black\nL er dam?"
+  def corrected_quote_turn(quantity: true)
+    previous = "#{quantity ? '1 ta ' : ''}Heritage Silk Panjabi black\nL er dam?"
     first_id = SecureRandom.uuid
     next_id = SecureRandom.uuid
     first = post_quote_fragment(first_id, previous)
@@ -231,19 +230,26 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
       %w[economy balanced].each do |key|
         control.verify_profile!(profile_key: key, actor_id: 1) { |_, router| router.replay_tool_contract? }
         control.activate!(profile_key: key, actor_id: 1, expected_lock_version: control.state.lock_version)
+        if key == 'economy'
+          _, ambiguous = corrected_quote_turn(quantity: false)
+          expect(ambiguous).not_to have_key('quote_preview')
+          expect(ambiguous.fetch('sources', [])).to be_empty
+        end
         id, turn = corrected_quote_turn
-        report_quote_evidence(turn)
-        expect(turn).to include('outcome' => 'answer', 'reply_text' => include('1670.00', 'confirm korte parchi na'))
-        expect(turn.dig('trace', 'tool_calls')).to eq(1)
+        expect(turn).not_to have_key('quote_preview')
+        expect(turn).to include('outcome' => 'answer', 'reason_code' => 'agentic_model_text', 'reply_text' => include('1670.00'))
+        expect(turn.dig('trace', 'tool_calls')).to be_between(1, 10)
         expect(turn.dig('trace', 'rounds')).to eq(2)
         sid = Rails.application.message_verifier('plugent_test_chat').verify(turn.fetch('preview_session_id')).last
         saved_state = Plugent::Assistant::ConversationMemory.new(redis: redis).read_snapshot(
           account_id: shop.id, session_key: "preview:#{sid}"
         )[:state]
-        expect(saved_state.dig('selected_variant', 'id')).to eq(variant.id)
+        expect(saved_state).to be_empty
 
         change_stock(variant, 0)
-        expect(poll_quote_turn(id)).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')
+        stale = poll_quote_turn(id)
+        expect(stale).to include('outcome' => 'suppressed', 'reason_code' => 'stale_evidence')
+        expect(stale.keys).not_to include('quote_preview', 'publication_version')
         change_stock(variant, 3)
         publish_fixture(shop, owner)
       end
@@ -279,7 +285,7 @@ RSpec.describe 'Integrated Owner Test Chat multi-profile rehearsal (#68 and #79)
 
       control.pause!(actor_id: 1, expected_lock_version: control.state.lock_version)
       offline_turn = run_preview_turn(text: 'Price of REH-101?')
-      expect(offline_turn).to include('outcome' => 'answer', 'reason_code' => 'offline_verified_answer')
+      expect(offline_turn).to include('outcome' => 'safe_fallback', 'reason_code' => 'provider_paused')
       expect(offline_turn.dig('trace', 'rounds')).to eq(0)
 
       bargain_turn = run_preview_turn(text: 'last price?')

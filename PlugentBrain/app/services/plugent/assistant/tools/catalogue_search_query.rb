@@ -123,12 +123,28 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
     SearchText.similar_candidates(@base_scope, @items_table, similarity, collected: collected, max_scan: @max_scan)
   end
 
-  # Name, category and owner aliases only. Descriptions are long and would add near misses.
+  # Correlate only projected values with their published definitions before limiting candidates.
+  # Both table names come from the current Facts snapshot, never from tool arguments.
+  def dynamic_text(model, column)
+    table = model.quoted_table_name
+    definitions = Plugent::Facts.source::ShopField.quoted_table_name
+    Arel.sql(<<~SQL.squish)
+      (SELECT string_agg(concat_ws(' ', f.definition->>'label', pair.value), ' ')
+       FROM jsonb_each_text(#{table}.#{column}) AS pair
+       JOIN #{definitions} f ON f.account_id = #{table}.account_id AND f.storage_key = pair.key
+       WHERE f.publication = 'published' AND f.definition->'uses' ? 'display')
+    SQL
+  end
+
+  def dynamic_item_text
+    @dynamic_item_text ||= dynamic_text(Plugent::Facts.source::CatalogueItem, 'custom_fields')
+  end
+
   def similarity_text
     column = @items_table[:custom_fields]
     text = Arel::Nodes::InfixOperation.new('->>', column, Arel::Nodes.build_quoted('assistant_aliases'))
     aliases = Arel::Nodes::Case.new.when(jsonb_type_check(column, 'assistant_aliases', %w[string])).then(text)
-    parts = [Arel::Nodes.build_quoted(' '), @items_table[:name], @items_table[:category], aliases]
+    parts = [Arel::Nodes.build_quoted(' '), @items_table[:name], @items_table[:category], aliases, dynamic_item_text]
     SearchText.normalized(Arel::Nodes::NamedFunction.new('concat_ws', parts))
   end
 
@@ -143,6 +159,7 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
   def match_term(needle)
     pattern = "%#{ActiveRecord::Base.sanitize_sql_like(needle)}%"
     predicates = text_column_predicates(pattern) + custom_field_predicates(needle, pattern)
+    predicates << SearchText.normalized(dynamic_item_text).matches(pattern)
     predicates << variant_exists_predicate(pattern)
     predicates.reduce(:or)
   end
@@ -172,6 +189,8 @@ class Plugent::Assistant::Tools::CatalogueSearchQuery
       jsonb_text_match(@variants_table[:options], key, pattern, %w[string])
     end.reduce(:or)
 
+    dynamic = dynamic_text(Plugent::Facts.source::CatalogueVariant, 'options')
+    option_match = option_match.or(SearchText.normalized(dynamic).matches(pattern))
     subquery = @variants_table
                .project(Arel::Nodes.build_quoted(1))
                .where(@variants_table[:account_id].eq(@items_table[:account_id]))
