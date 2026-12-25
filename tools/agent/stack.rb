@@ -3,7 +3,6 @@
 abort 'Disposable diagnostics only' unless ENV['RAILS_ENV'] == 'test' &&
                                            ENV['PLUGENT_DISPOSABLE_STACK'] == '1' && ENV['POSTGRES_DATABASE'] == 'plugent_diag' &&
                                            ENV['POSTGRES_USERNAME'] == 'plugent_diag_runtime' && ENV['REDIS_URL'].end_with?('/1') &&
-                                           ENV['PLUGENT_PHOTO_MATCHING_DISABLED'] == 'true' &&
                                            %w[GROQ_API_KEY GEMINI_API_KEY PLUGENT_OPENAI_COMPATIBLE_API_KEY PLUGENT_LLM_PROFILES_JSON].all? { |key|
                                              ENV[key].to_s.empty?
                                            }

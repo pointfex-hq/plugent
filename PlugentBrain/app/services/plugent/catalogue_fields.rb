@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 module Plugent::CatalogueFields
+  MAX_DETAILS = 100
   ITEM = %w[kind name sku price_mode price_bdt stock status description category custom_fields].freeze
   VARIANT = %w[options price_bdt stock].freeze
   PUBLIC_CUSTOM_FIELDS = Plugent::Templates::DEFINITIONS.values.flat_map { |template| template.fetch(:fields) }.uniq.freeze
-  # The reply interpreter also accepts the US spelling for the catalogue colour option.
+  # The catalogue also accepts the US spelling for the catalogue colour option.
   PUBLIC_VARIANT_OPTIONS = (PUBLIC_CUSTOM_FIELDS + %w[color]).freeze
 
   def self.public_custom_fields(fields)
@@ -13,15 +14,30 @@ module Plugent::CatalogueFields
     fields.slice(*PUBLIC_CUSTOM_FIELDS).select { |_key, value| valid_custom_value?(value) && value.present? }
   end
 
-  def self.public_item_fields(item)
+  def self.published_definitions(item, keys)
+    return {} if keys.empty?
+
+    Plugent::Facts.source::ShopField.where(account_id: item.account_id, storage_key: keys, publication: 'published')
+                            .index_by(&:storage_key)
+  end
+
+  DISPLAY_LABEL_LIMIT = 323
+
+  def self.display_label(field)
+    field.definition.values_at('label', 'unit').compact_blank.join(' · ')
+  end
+
+  def self.public_item_fields(item, definitions: nil)
     fields = public_custom_fields(item.custom_fields)
     dynamic = item.custom_fields.keys.grep(/\Af_[a-f0-9]{32}\z/)
     return fields if dynamic.empty?
 
-    Plugent::Facts.source::ShopField.where(account_id: item.account_id, storage_key: dynamic, publication: 'published').find_each do |field|
-      next unless Plugent::ShopFieldRegistry.applies?(field, item)
+    definitions ||= published_definitions(item, dynamic)
+    dynamic.each do |key|
+      field = definitions[key]
+      next unless field && Plugent::ShopFieldRegistry.displayable?(field, item, item.custom_fields[key])
 
-      fields[field.storage_key] = field.decode(item.custom_fields[field.storage_key])
+      fields[key] = field.decode(item.custom_fields[key])
     end
     fields
   end
@@ -50,7 +66,7 @@ module Plugent::CatalogueFields
     return true unless body.key?('custom_fields')
 
     fields = body['custom_fields']
-    fields.is_a?(Hash) && fields.size <= 20 && fields.all? { |key, value| valid_custom_field?(key, value) }
+    fields.is_a?(Hash) && fields.size <= MAX_DETAILS && fields.all? { |key, value| valid_custom_field?(key, value) }
   end
 
   def self.valid_custom_field?(key, value)

@@ -2,7 +2,6 @@
 
 module Plugent::Assistant::PreviewTurnAdmission
   TTL = 30.minutes
-  PHOTO_TTL = 5.minutes
   QUEUE_LIMIT = 60.seconds
   Coordinator = Plugent::Assistant::PreviewSessionCoordinator
 
@@ -57,24 +56,14 @@ module Plugent::Assistant::PreviewTurnAdmission
       session_key: session_key, preview_session_id: token, policy_revision: revision }
   end
 
-  def insert_turn(row, photo, prior: nil)
-    ttl = photo ? PHOTO_TTL : TTL
-    row[:minimum_ttl] = (ttl - QUEUE_LIMIT).in_milliseconds
-    if photo
-      row[:photo] = true
-      @photos.set(photo_key(row), row.fetch(:text), photo, PHOTO_TTL)
-      row[:text] = ''
-    end
-    id = row.fetch(:turn_id)
-    outcome = admit(row, ttl, prior)
-    reject_admission!(outcome, row, photo) if %w[retired busy stale_replacement].include?(outcome)
-    return read(id) if outcome == 'inserted' || !photo
-
-    read_photo_replay(row)
+  def insert_turn(row, prior: nil)
+    row[:minimum_ttl] = (TTL - QUEUE_LIMIT).in_milliseconds
+    outcome = admit(row, TTL, prior)
+    reject_admission!(outcome) if %w[retired busy stale_replacement].include?(outcome)
+    read(row.fetch(:turn_id))
   end
 
-  def reject_admission!(outcome, row, photo)
-    @photos.delete(photo_key(row)) if photo
+  def reject_admission!(outcome)
     raise Plugent::RequestError.new(:conflict, 'request_conflict', ['request_id']) if outcome == 'retired'
 
     raise Plugent::RequestError.new(:conflict, 'preview_turn_busy', ['preview_session_id'])
@@ -92,18 +81,9 @@ module Plugent::Assistant::PreviewTurnAdmission
     end
   end
 
-  def replacement_arguments(input, photo, session)
-    Plugent::Assistant::PreviewReplacement.parse(input, allowed: session.present? && photo.nil?) do |id|
+  def replacement_arguments(input, session)
+    Plugent::Assistant::PreviewReplacement.parse(input, allowed: session.present?) do |id|
       valid_id(id, 'replacement.turn_id')
     end
-  end
-
-  def read_photo_replay(row)
-    stored = read(row.fetch(:turn_id))
-    @photos.delete(photo_key(row)) unless stored[:status] == 'queued' && stored[:digest] == row[:digest]
-    stored
-  rescue Plugent::RequestError
-    @photos.delete(photo_key(row))
-    raise
   end
 end

@@ -3,10 +3,10 @@
 class Plugent::Assistant::Agent::Limits
   DEFAULTS = {
     max_model_rounds: [4, 1..8, 'PLUGENT_AGENT_MAX_ROUNDS', :int],
-    max_tool_calls: [6, 1..12, 'PLUGENT_AGENT_MAX_TOOL_CALLS', :int],
+    max_tool_calls: [10, 1..12, 'PLUGENT_AGENT_MAX_TOOL_CALLS', :int],
     max_input_chars: [2_000, 100..4_000, 'PLUGENT_AGENT_MAX_INPUT_CHARS', :int],
     max_history_messages: [12, 0..30, 'PLUGENT_AGENT_MAX_HISTORY_MESSAGES', :int],
-    max_output_chars: [1_500, 100..4_000, 'PLUGENT_AGENT_MAX_OUTPUT_CHARS', :int],
+    max_output_chars: [4_000, 100..4_000, 'PLUGENT_AGENT_MAX_OUTPUT_CHARS', :int],
     max_tool_result_bytes: [4_096, 256..16_384, 'PLUGENT_AGENT_MAX_TOOL_RESULT_BYTES', :int],
     per_call_timeout_seconds: [20.0, 1.0..60.0, 'PLUGENT_AGENT_CALL_TIMEOUT_SECONDS', :float],
     total_turn_timeout_seconds: [60.0, 2.0..120.0, 'PLUGENT_AGENT_TURN_TIMEOUT_SECONDS', :float],

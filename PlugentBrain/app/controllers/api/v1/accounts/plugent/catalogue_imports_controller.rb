@@ -17,10 +17,12 @@ class Api::V1::Accounts::Plugent::CatalogueImportsController < Api::V1::Accounts
   end
 
   def preview
-    body = request_body('file', 'mapping')
+    body = request_body('file', 'mapping', 'update_existing')
+    updates = body.fetch('update_existing', 'false')
+    invalid!('update_existing') unless %w[true false].include?(updates)
     upload = csv_upload(body['file'])
     mapping = parse_mapping(body['mapping']) if body.key?('mapping')
-    data = with_shop(write: true) { |account| importer(account).preview(upload.read, mapping: mapping) }
+    data = with_shop(write: true) { |account| importer(account).preview(upload.read, mapping: mapping, update_existing: updates == 'true') }
     render json: { data: data }, status: :created
   end
 
@@ -31,13 +33,17 @@ class Api::V1::Accounts::Plugent::CatalogueImportsController < Api::V1::Accounts
   end
 
   def confirm
-    body = request_body('preview_id', 'confirmed', 'visible_rows')
+    body = request_body('preview_id', 'confirmed', 'visible_rows', 'update_rows', 'create_rows')
     id = checked_id(body['preview_id'])
     invalid!('confirmed') unless body['confirmed'] == true
 
+    updates = body.fetch('update_rows', [])
+    invalid!('update_rows') unless updates.is_a?(Array) && updates.all?(Integer) && updates.uniq == updates
+    creates = body['create_rows']
+    invalid!('create_rows') if body.key?('create_rows') && !(creates.is_a?(Array) && creates.all?(Integer) && creates.uniq == creates)
     rows = body.fetch('visible_rows', [])
     invalid!('visible_rows') unless rows.is_a?(Array) && rows.all?(Integer) && rows.uniq == rows
-    data = with_shop(write: true) { |account| importer(account).confirm(id, visible_rows: rows) }
+    data = with_shop(write: true) { |account| importer(account).confirm(id, visible_rows: rows, update_rows: updates, create_rows: creates) }
     render json: { data: data }
   end
 

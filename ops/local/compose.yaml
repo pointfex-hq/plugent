@@ -10,7 +10,6 @@ x-runtime: &runtime
     ENABLE_ACCOUNT_SIGNUP: "true"
     DISABLE_TELEMETRY: "true"
     ENABLE_PUSH_RELAY_SERVER: "false"
-    PLUGENT_PHOTO_MATCHING_DISABLED: "true"
     PLUGENT_DISABLE_HOSTED_SERVICES: "true"
     DISABLE_ENTERPRISE: "true"
     SENTRY_DSN: ""
@@ -66,7 +65,14 @@ services:
     entrypoint: ["sh", "-ec", "exec psql -X -q -v ON_ERROR_STOP=1 -f /watch.sql >/dev/null"]
     volumes:
       - ./watch.sql:/watch.sql:ro
-    restart: on-failure
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "on-failure:3"
+    healthcheck:
+      test: ["CMD-SHELL", "psql -XAtqc \"SELECT has_function_privilege(current_user, 'plugent.consume_publication()', 'EXECUTE')\" | grep -qx t"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
 
   redis:
     image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe

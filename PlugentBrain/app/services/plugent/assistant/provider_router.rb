@@ -42,34 +42,6 @@ class Plugent::Assistant::ProviderRouter
     @providers.first&.model
   end
 
-  def reservation_microusd(input_tokens)
-    estimates = @providers.filter_map do |provider|
-      usd(provider.rates, input_tokens, provider.class::MAX_OUTPUT_TOKENS) if provider.rates
-    end
-    estimates.max || BigDecimal(0)
-  end
-
-  def call(facts:, language:, mode: :wording)
-    raise Error, 'provider_unconfigured' unless configured?
-
-    started = @clock.call
-    deadline = started + Plugent::Assistant::ProviderAdapter::DEADLINE_SECONDS
-    attempts = []
-    failure = 'provider_circuit_open'
-    @providers.each do |provider|
-      result, error, telemetry = attempt_if_available(provider, facts: facts, language: language, mode: mode, deadline: deadline)
-      next unless telemetry
-
-      attempts << telemetry
-      return success(provider, result, attempts) unless error
-
-      failure = error.message
-      break unless fast_rejection?(error, started)
-    end
-
-    raise Error.new(failure, attempts.last.to_h.merge(attempts: attempts)), cause: nil
-  end
-
   def complete(request, &)
     raise Error, 'provider_unconfigured' unless configured?
 
@@ -111,16 +83,6 @@ class Plugent::Assistant::ProviderRouter
     @allow_fallback && FAILOVER_STATUSES.include?(error.telemetry[:http_status]) && (@clock.call - started) <= FAST_REJECTION_SECONDS
   end
 
-  def attempt_if_available(provider, **)
-    key = [provider_label(provider), provider.model]
-    permit = @circuit.admit(key, @clock.call)
-    return unless permit
-
-    result, error = attempt(provider, **)
-    @circuit.record(key, permit: permit, healthy: result&.dig(:output).present?, now: @clock.call)
-    [result, error, attempt_trace(provider, result, error)]
-  end
-
   def attempt_completion_if_available(provider, request, &)
     key = [provider_label(provider), provider.model]
     permit = @circuit.admit(key, @clock.call)
@@ -135,27 +97,10 @@ class Plugent::Assistant::ProviderRouter
     raise
   end
 
-  def attempt(provider, **)
-    [provider.call(**), nil]
-  rescue Error => e
-    [nil, e]
-  end
-
   def attempt_completion(provider, request, &)
     [provider.complete(request, &), nil]
   rescue Error => e
     [nil, e]
-  end
-
-  def success(provider, result, attempts)
-    usage = result.values_at(:input, :output_tokens, :thinking)
-    cost = usd(provider.rates, usage[0], usage[1] + usage[2]) / 1_000_000 if provider.rates && usage.all?
-    result.merge(model: provider.model, cost_usd: cost, telemetry: attempts.last.merge(attempts: attempts))
-  end
-
-  def attempt_trace(provider, result, error)
-    telemetry = error ? error.telemetry : result.fetch(:telemetry)
-    telemetry.merge(provider: provider_label(provider), model: provider.model, failure: error&.message).compact
   end
 
   def completion_attempt_trace(provider, response, error)
@@ -165,10 +110,5 @@ class Plugent::Assistant::ProviderRouter
 
   def provider_label(provider)
     provider.respond_to?(:provider_name) ? provider.provider_name : provider.class::NAME
-  end
-
-  def usd(rates, input_tokens, output_tokens)
-    input_rate, output_rate = rates
-    (input_rate * input_tokens) + (output_rate * output_tokens)
   end
 end

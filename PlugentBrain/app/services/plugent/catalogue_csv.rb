@@ -36,7 +36,8 @@ class Plugent::CatalogueCsv
     end
   end
 
-  def preview(bytes, mapping: nil)
+  def preview(bytes, mapping: nil, update_existing: false)
+    @updates = Plugent::ImportUpdates.new(@account) if update_existing
     parsed = read_csv(bytes) { |csv| parse(csv, mapping) }
     grouped = Plugent::ImportVariantRows.group(parsed, @bad_groups) { |number| note(number, 'parent_ref', 'group_conflict') }
     eligible = skip_conflicting_skus(grouped)
@@ -59,7 +60,7 @@ class Plugent::CatalogueCsv
 
   def parse(csv, mapping)
     source = csv.shift
-    columns = mapping ? @mapping.resolve(mapping_headers(source), mapping) : template_columns(source)
+    columns = mapping ? @mapping.resolve(mapping_headers(source), mapping, updates: !!@updates) : template_columns(source)
 
     csv.each.with_index(2).filter_map do |values, number|
       raise Plugent::RequestError.new(:content_too_large, 'csv_limit') if number > MAX_ROWS + 1
@@ -100,7 +101,9 @@ class Plugent::CatalogueCsv
     end
 
     fields = @mapping.extract(values, columns)
+    existing = @updates&.resolve(fields, columns)
     errors, attributes = validate_row(fields)
+    @updates.prepare(existing, attributes) if existing && errors.empty?
     errors.each { |field, code| note(number, field, code) }
     if errors.any?
       @bad_groups << fields['parent_ref']
@@ -124,7 +127,7 @@ class Plugent::CatalogueCsv
   end
 
   def validate_row(fields)
-    money = Plugent::ImportFieldMapping.decimal(fields.fetch('price_bdt'))
+    money = Plugent::ImportFieldMapping.price(fields.fetch('price_bdt'))
     stock = numeric_text(fields.fetch('stock'))
     info = template_fields(fields)
     item = build_item(fields, info, money, stock)
@@ -156,7 +159,7 @@ class Plugent::CatalogueCsv
   def variant_attributes(fields, options)
     raise ArgumentError if fields['parent_ref'].blank?
 
-    price = Plugent::ImportFieldMapping.decimal(fields['variant_price_bdt'].to_s)
+    price = Plugent::ImportFieldMapping.price(fields['variant_price_bdt'].to_s)
     stock = numeric_text(fields['variant_stock'].to_s)
     raise ArgumentError if numeric_errors(price, stock).any? || stock.to_i > 2_147_483_647
 
@@ -198,9 +201,22 @@ class Plugent::CatalogueCsv
   end
 
   def skip_conflicting_skus(parsed)
-    proposed = parsed.filter_map { |_number, attrs| attrs['normalized_sku'] }
+    proposed = parsed.filter_map { |_number, attrs| attrs['normalized_sku'] unless attrs['update'] }
     check = Plugent::ImportSkuCheck.new(@account, proposed)
     parsed.filter_map do |number, attrs|
+      if attrs['update']
+        if @updates.duplicate?(attrs)
+          note(number, 'sku', 'duplicate_sku')
+          next
+        end
+        if @updates.unchanged?(attrs)
+          note(number, 'sku', 'unchanged', item_id: attrs.dig('update', 'id'))
+          next
+        end
+        @updates.variants!(attrs)
+        attrs.delete('normalized_sku')
+        next [number, attrs]
+      end
       code, item_id = check.classify(attrs)
       if code
         attrs.fetch('source_rows', [number]).each do |source|

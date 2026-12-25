@@ -75,7 +75,8 @@ class Plugent::Assistant::Tools::CalculateQuote
               lines: rows.pluck(:line), subtotal_bdt: Plugent::Money.format(subtotal), delivery_fee_bdt: fee,
               total_bdt: (Plugent::Money.format(total) if total), needs_location: delivery.dig(:data, :needs_location) == true },
       sources: (rows.flat_map { |row| row.fetch(:sources) } + delivery.fetch(:sources) + Array.wrap(offer[:source])).uniq,
-      internal_meta: quote_internal_meta(account_id, rows).merge(location: location, offer: offer[:source]&.fetch(:id))
+      internal_meta: quote_internal_meta(account_id, rows).merge(location: location, offer: offer[:source]&.fetch(:id),
+                                                                offer_expires_at: offer[:expires_at])
     }
   end
 
@@ -151,11 +152,13 @@ class Plugent::Assistant::Tools::CalculateQuote
 
   def delivery_for(account_id, rows, location)
     setting = Plugent::Facts.source::BusinessSetting.find_by(account_id: account_id)
-    fee = Plugent::Assistant::Tools::GetDeliveryFee.new.read_setting(setting, location)
+    fee = delivery_reader.read_setting(setting, location)
     items = rows.map { |row| row.dig(:line, :item_id) }
     # A published delivery policy may qualify the configured fee.
     Plugent::Assistant::DeliveryPolicyEligibility.qualifying_policies?(account_id: account_id, item_ids: items) ? fee.merge(data: {}) : fee
   end
+
+  def delivery_reader = Plugent::Assistant::Tools::GetDeliveryFee.new
 
   def failure(code) = { ok: false, error: code, sources: [] }
 end

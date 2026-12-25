@@ -38,7 +38,7 @@ if defined?(shops)
   profile.validate_eligibility!
   result = { runtime_role: Account.connection.select_value('SELECT current_user'),
              database: Account.connection.current_database, fixtures: fixture_digest(shops),
-             profile: profile.fingerprint, disabled: ENV['PLUGENT_PHOTO_MATCHING_DISABLED'] == 'true' && ENV['PLUGENT_PHOTO_ENCODER_URL'].blank?,
+             profile: profile.fingerprint, disabled: Plugent::Assistant::PreviewPolicy::TEXT_ONLY,
              isolated: check_isolation(*shops.first) }
   puts "PREFLIGHT=#{result.to_json}"
 end

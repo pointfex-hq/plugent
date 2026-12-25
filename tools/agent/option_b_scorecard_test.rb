@@ -2,7 +2,7 @@
 
 # Run from PlugentBrain on a local, disposable, no-egress development stack only.
 abort 'disposable test stack only' unless ENV['RAILS_ENV'] == 'test' && ENV['PLUGENT_DISPOSABLE_STACK'] == '1' &&
-                                          ENV['POSTGRES_DATABASE'] == 'plugent_test' && ENV['PLUGENT_PHOTO_MATCHING_DISABLED'] == 'true' &&
+                                          ENV['POSTGRES_DATABASE'] == 'plugent_test' &&
                                           %w[GROQ_API_KEY GEMINI_API_KEY PLUGENT_OPENAI_COMPATIBLE_API_KEY PLUGENT_LLM_PROFILES_JSON
                                              PLUGENT_RUN_LIVE_GROQ_SMOKE].all? { |name| ENV[name].to_s.empty? }
 
@@ -305,7 +305,12 @@ class OptionBScorecardTest < Minitest::Test
     answers = Cases::CARTS.to_h do |sku, quantity, area|
       answer = shop.reply("Total for #{quantity} #{sku} kits to #{area}?", cart: [sku, quantity, area])
       assert_equal 'answer', answer.fetch(:outcome)
-      assert_equal sku, answer.dig(:memory_proposal, :state, 'selected_item', 'sku')
+      assert_nil answer[:memory_proposal]
+      quote = JSON.parse(answer.fetch(:reply_text))
+      assert_equal "Kit #{sku}", quote.fetch('lines').first.fetch('item_name')
+      assert_equal quantity, quote.fetch('lines').first.fetch('quantity')
+      assert_equal "#{950 * quantity}.00", quote.fetch('subtotal_bdt')
+      assert_nil quote['total_bdt'] if quote['conditional_totals_bdt']
       assert_includes answer.fetch(:reply_text), "#{(950 * quantity) + (area == 'Mirpur' ? 60 : 120)}.00"
       [[sku, quantity, area], answer[:reply_text]]
     end
@@ -319,7 +324,8 @@ class OptionBScorecardTest < Minitest::Test
     assert_equal 'answer', shop.reply('Hello!', direct: 'DIRECT: Hello!')[:outcome]
     first = shop.reply(Cases::CART.message, cart: Cases::REQUESTED)
     snapshot = first.fetch(:memory_proposal)
-    assert_equal 2, snapshot.dig(:state, 'quantity')
+    assert_nil snapshot
+    assert_equal 2, JSON.parse(first.fetch(:reply_text)).fetch('lines').first.fetch('quantity')
     shop.reprice('AB-1', 850)
     [2, 1].zip([1760, 910]).each do |quantity, observed|
       message = quantity == 2 ? 'Actually Mirpur, same kits.' : 'Change to 1 AB-1 kit to Mirpur.'
@@ -332,9 +338,9 @@ class OptionBScorecardTest < Minitest::Test
   def test_area_question_does_not_disclose_missing_arrival
     row = Cases::MATRIX.find { |entry| entry.id == :gift_area }
     question = 'Kon elakay delivery lagbe?'
-    reply = { mode: 'clarify', question: 'location', text: question }.to_json
+    reply = question
     result = shop.reply(row.message, direct: reply, language: row.language.to_s)
-    assert_equal 'clarify_location', result[:reason_code]
+    assert_equal 'agentic_model_text', result[:reason_code]
     assert_equal question, result[:reply_text]
     assert_equal :missed_limitation, Scorecard.new([row]).record(:gift_area, question: :destination)
   end
@@ -361,11 +367,12 @@ class OptionBScorecardTest < Minitest::Test
     assert_nil shop.details('AB-1', id_for: 'AB-2')
   end
 
-  def test_local_handoff_precedes_script
+  def test_unverified_preview_cannot_create_handoff
     Cases::MATRIX.select { |row| row.state == :handoff }.each do |row|
-      result = shop.reply(row.message, language: row.language.to_s)
-      assert_equal 'would_handoff', result[:outcome]
-      assert_equal 0, shop.rounds
+      result = shop.reply(row.message, language: row.language.to_s, direct: 'Please ask the owner.')
+      assert_nil result[:handoff]
+      assert_nil result[:memory_proposal]
+      assert_equal result[:reason_code] == 'preview_private_input' ? 0 : 1, shop.rounds
     end
   end
 end

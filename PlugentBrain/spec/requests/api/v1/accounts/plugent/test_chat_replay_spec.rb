@@ -69,12 +69,12 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
     expect(response.body).not_to include('583491')
   end
 
-  it 'keeps payment proof out of the queue and creates only a local preview handoff' do
+  it 'keeps payment proof out of the queue and asks for public details without a handoff' do
     expect(Plugent::Assistant::AgentRuntime).not_to receive(:new)
     perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
-      post path, params: params.merge(text: 'Paid via bKash, trx id FICTIONALZZ'), headers: owner.create_new_auth_token, as: :json
+      post path, params: params.merge(text: 'Payment receipt FICTIONALZZ'), headers: owner.create_new_auth_token, as: :json
     end
-    expect(poll).to include('outcome' => 'would_handoff', 'reason_code' => 'payment_proof')
+    expect(poll).to include('outcome' => 'clarify', 'reason_code' => 'preview_private_input')
     expect(response.body).not_to include('FICTIONALZZ')
     expect(redis.get(store.send(:key, id))).not_to include('FICTIONALZZ')
   end
@@ -156,6 +156,7 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
   def update_settings(revision, fields)
     patch "#{base}/settings", params: fields.merge(revision: revision), headers: owner.create_new_auth_token, as: :json
     expect(response).to have_http_status(:ok)
+    expect(response.parsed_body.dig('meta', 'preview_mode')).to eq('Agentic')
     response.parsed_body.dig('meta', 'test_chat')
   end
 
@@ -199,17 +200,12 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
       store.show(body[:request_id])
     end
 
-    it 'commits a local complaint handoff once and preserves waiting until resume', :aggregate_failures do
+    it 'keeps complaints capped without routing or waiting' do
       exhaust_preview_rate
       first = capped_turn('SMK-1750 er dam koto? ager order ta chera ashche!')
-      expect(first).to include(outcome: 'would_handoff', reason_code: 'human_needed')
+      expect(first).to include(outcome: 'safe_fallback', reason_code: 'customer_rate_limited', handoff: nil)
       expect(poll.fetch('reply_text')).not_to include('1750')
-      session = first.fetch(:preview_session_id)
-      expect(capped_turn('Order arrived damaged', session)).to include(reason_code: 'waiting_for_human')
-      post "#{base}/test_chat/resume", params: { preview_session_id: session, handoff_turn_id: id },
-                                       headers: owner.create_new_auth_token, as: :json
-      expect(response).to have_http_status(:no_content)
-      expect(capped_turn('Price?', session)).to include(reason_code: 'customer_rate_limited', handoff: nil)
+      expect(capped_turn('Order arrived damaged', first.fetch(:preview_session_id))).to include(reason_code: 'customer_rate_limited')
     end
 
     it 'keeps routine payment questions capped' do
@@ -217,17 +213,20 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
       expect(capped_turn('Can I pay by card?')).to include(outcome: 'safe_fallback', reason_code: 'customer_rate_limited', handoff: nil)
     end
 
-    it 'routes an explicit request for a human without model work' do
+    it 'caps an explicit request for a human without model work' do
       exhaust_preview_rate
-      expect(capped_turn('I want to talk to a human')).to include(outcome: 'would_handoff', reason_code: 'human_requested')
+      expect(capped_turn('I want to talk to a human')).to include(outcome: 'safe_fallback', reason_code: 'customer_rate_limited', handoff: nil)
     end
   end
 
-  it 'suppresses replies after a complaint until the owner resumes the current handoff', :aggregate_failures do
-    perform_enqueued_jobs(only: Plugent::PreviewTurnJob) do
-      post path, params: { request_id: id, text: 'Price? Ager order ta chera ashche.' }, headers: owner.create_new_auth_token, as: :json
-    end
-    expect(response).to have_http_status(:accepted)
+  it 'respects an existing human-owned session until its Owner resumes it', :aggregate_failures do
+    store.create(request_id: id, text: 'Help', preview_session_id: nil, policy_revision: 0)
+    row = store.claim(id)
+    memory = Plugent::Assistant::ConversationMemory.new(redis: redis)
+    snapshot = memory.read_snapshot(account_id: shop.id, session_key: "preview:#{row[:session_key]}", policy_revision: 0)
+    proposal = Plugent::Assistant::ConversationMemory.handoff_proposal(snapshot, 0)
+    payload = { outcome: 'would_handoff', reason_code: 'human_needed', reply_text: 'Owner review', sources: [], cards: [] }
+    store.complete_with_memory(id, row, payload, memory: memory, memory_proposal: proposal)
     handoff = poll
     expect(handoff).to include('outcome' => 'would_handoff', 'reason_code' => 'human_needed')
     expect(handoff.fetch('reply_text')).not_to match(/notified|will connect/i)
@@ -335,21 +334,17 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
   end
 
   context 'with text-only acceptance enabled' do
-    around { |example| ClimateControl.modify(PLUGENT_PHOTO_MATCHING_DISABLED: 'true') { example.run } }
-
-    before { allow(Plugent::Assistant::PhotoEncoder).to receive(:configured?).and_return(true) }
-
     def image_upload
       Rack::Test::UploadedFile.new(Rails.root.join('spec/assets/sample.png').to_s, 'image/png')
     end
 
     it 'rejects preview photos before and after setup but still queues text', :aggregate_failures do
       post path, params: params.merge(photo: image_upload), headers: owner.create_new_auth_token
-      expect(response).to have_http_status(:service_unavailable)
-      expect(response.body).to include('photo_encoder_unavailable')
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include('invalid_fields')
       update_settings(0, assistant_enabled: true)
       post path, params: params.merge(photo: image_upload), headers: owner.create_new_auth_token
-      expect(response).to have_http_status(:service_unavailable)
+      expect(response).to have_http_status(:unprocessable_entity)
       expect(replay.fetch('status')).to eq('queued')
     end
 
@@ -365,33 +360,16 @@ RSpec.describe 'Owner Test Chat replay', type: :request do
         Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Shirt', status: 'visible', price_mode: 'fixed', price_bdt: 100)
       end
       media = "#{base}/catalogue/#{item.id}/media"
+      jobs_before = enqueued_jobs.size
       post media, params: { file: image_upload }, headers: owner.create_new_auth_token
       expect(response).to have_http_status(:created)
-      expect(enqueued_jobs.pluck(:job)).not_to include(Plugent::IndexCataloguePhotoJob)
-      delete "#{media}/#{response.parsed_body.dig('data', 'id')}", headers: owner.create_new_auth_token
+      expect(enqueued_jobs.size).to eq(jobs_before)
+      image_path = "#{media}/#{response.parsed_body.dig('data', 'id')}"
+      get image_path, headers: owner.create_new_auth_token
+      expect(response.media_type).to eq('image/webp')
+      delete image_path, headers: owner.create_new_auth_token
       expect(response).to have_http_status(:no_content)
     end
-  end
-
-  it 'refreshes a hidden photo match on both replay and poll' do
-    allow(Plugent::Assistant::PreviewPolicy).to receive(:photo_matching_disabled?).and_return(false)
-    item = Plugent::ShopContext.with(account_id: shop.id, actor: owner, write: true) do
-      Plugent::CatalogueItem.create!(account_id: shop.id, kind: 'product', name: 'Hidden', status: 'hidden', price_mode: 'fixed', price_bdt: 100)
-    end
-    allow(Plugent::Assistant::PhotoEncoder).to receive(:configured?).and_return(true)
-    allow(Plugent::Assistant::PreviewPhotoPayloads).to receive(:new).and_return(instance_double(Plugent::Assistant::PreviewPhotoPayloads,
-                                                                                                set: true, take: nil, delete: true))
-    file = Rails.root.join('spec/assets/sample.png')
-    upload = Rack::Test::UploadedFile.new(file.to_s, 'image/png')
-    post path, params: params.merge(photo: upload), headers: owner.create_new_auth_token
-    expect(response).to have_http_status(:accepted)
-    complete_turn(cards: [{ id: item.id }])
-    upload = Rack::Test::UploadedFile.new(file.to_s, 'image/png')
-    post path, params: params.merge(photo: upload), headers: owner.create_new_auth_token
-    expect(response).to have_http_status(:accepted)
-    data = response.parsed_body.fetch('data')
-    expect(data).to eq(poll)
-    expect(data).to include('reason_code' => 'photo_no_match', 'cards' => [], 'sources' => [])
   end
 
   it 'rejects a distinct concurrent submission in the same session with 409 preview_turn_busy without enqueuing a duplicate job' do
