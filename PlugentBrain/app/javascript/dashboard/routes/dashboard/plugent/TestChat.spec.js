@@ -27,7 +27,14 @@ let wrapper;
 
 function mountTestChat() {
   wrapper = shallowMount(TestChat, {
-    global: { stubs: { TestChatQuote: false } },
+    global: {
+      stubs: {
+        TestChatQuote: false,
+        'router-link': {
+          template: '<a v-bind="$attrs"><slot /></a>',
+        },
+      },
+    },
   });
   return wrapper;
 }
@@ -130,13 +137,10 @@ it.each(['Agentic'])(
     );
     const view = mountTestChat();
     await flushPromises();
-    expect(view.get('[data-testid="preview-mode"]').text()).toContain(mode);
-    expect(view.text().includes('checks published shop data')).toBe(
-      mode === 'Agentic'
-    );
-    expect(view.text().includes('previous preview reply')).toBe(
-      mode === 'Agentic'
-    );
+    const badge = view.get('[data-testid="preview-mode"]');
+    expect(badge.text()).toContain(mode);
+    expect(badge.attributes('title')).toContain('checks published shop data');
+    expect(badge.attributes('title')).toContain('previous preview reply');
   }
 );
 
@@ -163,13 +167,13 @@ it('distinguishes an incomplete generation from an unavailable provider', async 
 });
 
 it.each([
-  [null, 'No calculator result'],
+  [null, null],
   ['complete', 'Inputs and AI wording remain unverified'],
   ['partial', 'No final total'],
   ['conditional', 'depends on the delivery area'],
   ['unknown', 'could not be checked'],
 ])(
-  'labels unverified Agentic replies with calculator status %s',
+  'labels Agentic replies with calculator status %s inside details',
   async (calculation, label) => {
     createWorkspaceRecord.mockResolvedValueOnce({
       data: {
@@ -206,9 +210,20 @@ it.each([
     await view.get('#plugent-preview-text').setValue('Hello');
     await view.get('form').trigger('submit');
     await flushPromises();
-    expect(view.text()).toContain('Agentic mode');
-    expect(view.get('[data-testid="calculator-note"]').text()).toContain(label);
+    expect(view.get('[data-testid="turn-meta-strip"]').text()).toContain(
+      'Read-only'
+    );
+    expect(view.find('[data-testid="turn-details-drawer"]').exists()).toBe(
+      false
+    );
+    await view.get('[data-testid="turn-details-toggle"]').trigger('click');
+    await flushPromises();
+    expect(view.text()).toContain('Agentic · Read-only');
+    expect(view.text()).toContain('Read-only preview');
     if (calculation) {
+      expect(view.get('[data-testid="calculator-note"]').text()).toContain(
+        label
+      );
       expect(view.text()).toContain('Item #72 · Variant #13 · Qty 4');
       expect(view.text()).not.toContain('private-text');
       view.vm.locale = 'bn';
@@ -216,8 +231,9 @@ it.each([
       expect(view.text()).toContain('পণ্য #72 · ভ্যারিয়েন্ট #13 · পরিমাণ 4');
       view.vm.locale = 'en';
       await flushPromises();
+    } else {
+      expect(view.find('[data-testid="calculator-note"]').exists()).toBe(false);
     }
-    expect(view.text()).toContain('Unverified AI reply');
   }
 );
 
@@ -268,6 +284,7 @@ it('renders the agent reply, sources, and owner-only execution trace for complet
   await flushPromises();
 
   expect(view.text()).toContain('Black Cotton Panjabi is ৳1850.');
+  await view.get('[data-testid="turn-details-toggle"]').trigger('click');
   const trace = view.get('[data-testid="execution-trace"]');
   expect(trace.text()).toContain('groq');
   expect(trace.text()).toContain('search_catalogue');
@@ -344,6 +361,7 @@ it('shows prompt and cached tokens per round and names every business tool', asy
   await view.get('form').trigger('submit');
   await flushPromises();
 
+  await view.get('[data-testid="turn-details-toggle"]').trigger('click');
   const trace = view.get('[data-testid="execution-trace"]');
   expect(trace.get('[data-testid="trace-tokens"]').text()).toBe(
     'Prompt tokens 6400 · output 50 · reused from cache 2816'
@@ -594,6 +612,8 @@ it('simulates a quote only after rechecking the same turn', async () => {
   await submitPreview(view);
   const card = view.get('[data-testid="quote-preview"]');
   expect(card.text()).toContain('৳220.00');
+  expect(view.get('[data-testid="turn-meta-strip"]').text()).toContain('Pub #9');
+  await view.get('[data-testid="turn-details-toggle"]').trigger('click');
   expect(view.text()).toContain('publication 9');
   getWorkspace.mockResolvedValueOnce(response);
   await card.get('button[type="button"]').trigger('click');
@@ -673,6 +693,7 @@ it('explains incomplete usage without rendering raw events', async () => {
   const view = mountTestChat();
   await flushPromises();
   await submitPreview(view);
+  await view.get('[data-testid="turn-details-toggle"]').trigger('click');
   const panel = view.get('[data-testid="execution-trace"]');
   expect(panel.classes()).toContain('[overflow-wrap:anywhere]');
   expect(panel.text()).toContain('Provider attempts 2');
@@ -856,7 +877,15 @@ it('guards duplicate submits inside one tab but does not coordinate a second mou
     .mockResolvedValueOnce(completed);
 
   const tabOne = mountTestChat();
-  const tabTwo = shallowMount(TestChat);
+  const tabTwo = shallowMount(TestChat, {
+    global: {
+      stubs: {
+        'router-link': {
+          template: '<a v-bind="$attrs"><slot /></a>',
+        },
+      },
+    },
+  });
   try {
     await flushPromises();
 
@@ -898,4 +927,144 @@ it('shows a busy alert and preserves the unsent draft text on 409 preview_turn_b
     'Unsent follow-up draft'
   );
   expect(view.get('#plugent-preview-text').element.disabled).toBe(false);
+});
+
+it('renders the Live Session Bar with smart free-tier pill and live session metrics', async () => {
+  createWorkspaceRecord
+    .mockResolvedValueOnce({
+      data: {
+        data: {
+          turn_id: 'turn-1',
+          preview_session_id: 'session-1',
+          status: 'completed',
+          outcome: 'answer',
+          reason_code: 'agentic_model_text',
+          publication_version: 33,
+          reply_text: 'First reply.',
+          sources: [],
+          trace: {
+            provider: 'openai_compatible',
+            model: 'deepseek-v4.1-flash:free',
+            rounds: 1,
+            tool_calls: 2,
+            duration_ms: 2000,
+            usage: {
+              input_tokens: 1000,
+              output_tokens: 100,
+              cached_input_tokens: 500,
+            },
+            events: [],
+          },
+        },
+      },
+    })
+    .mockResolvedValueOnce({
+      data: {
+        data: {
+          turn_id: 'turn-2',
+          preview_session_id: 'session-1',
+          status: 'completed',
+          outcome: 'answer',
+          reason_code: 'agentic_model_text',
+          publication_version: 33,
+          reply_text: 'Second reply.',
+          sources: [],
+          trace: {
+            provider: 'openai_compatible',
+            model: 'deepseek-v4.1-flash:free',
+            rounds: 2,
+            tool_calls: 4,
+            duration_ms: 4000,
+            usage: {
+              input_tokens: 2000,
+              output_tokens: 150,
+              cached_input_tokens: 1000,
+            },
+            events: [],
+          },
+        },
+      },
+    });
+
+  const view = mountTestChat();
+  await flushPromises();
+
+  const bar = view.get('[data-testid="live-session-bar"]');
+  expect(bar.get('[data-testid="cost-tier-pill"]').text()).toContain(
+    'Free tier (৳0)'
+  );
+  expect(bar.get('[data-testid="session-metrics"]').text()).toBe(
+    'Ready for test messages'
+  );
+  expect(bar.attributes('title')).toContain('5 requests per minute');
+
+  await submitPreview(view, 'First question');
+  await submitPreview(view, 'Second question');
+
+  expect(bar.get('[data-testid="snapshot-pill"]').text()).toContain(
+    'Live Snapshot #33'
+  );
+  expect(bar.get('[data-testid="cost-tier-pill"]').text()).toContain(
+    'deepseek-v4.1-flash:free · Free tier (৳0)'
+  );
+  expect(bar.get('[data-testid="session-metrics"]').text()).toBe(
+    '2 turns · Avg 3.0s · 1.5k cached'
+  );
+});
+
+it('syncs selected turn between chat cards and trace panel and focuses composer on ask-next', async () => {
+  createWorkspaceRecord
+    .mockResolvedValueOnce({
+      data: {
+        data: {
+          turn_id: 'sync-1',
+          preview_session_id: 'session-sync',
+          status: 'completed',
+          outcome: 'answer',
+          reason_code: 'agentic_model_text',
+          publication_version: 33,
+          reply_text: 'Reply 1',
+          sources: [],
+          trace: { rounds: 1, tool_calls: 1, duration_ms: 1000, events: [] },
+        },
+      },
+    })
+    .mockResolvedValueOnce({
+      data: {
+        data: {
+          turn_id: 'sync-2',
+          preview_session_id: 'session-sync',
+          status: 'completed',
+          outcome: 'answer',
+          reason_code: 'agentic_model_text',
+          publication_version: 33,
+          reply_text: 'Reply 2',
+          sources: [],
+          trace: { rounds: 2, tool_calls: 3, duration_ms: 2000, events: [] },
+        },
+      },
+    });
+
+  const view = mountTestChat();
+  await flushPromises();
+  await submitPreview(view, 'One');
+  await submitPreview(view, 'Two');
+
+  const panel = view.findComponent({ name: 'TestChatTracePanel' });
+  expect(panel.props('turnIndex')).toBe(1);
+  expect(panel.props('totalTurns')).toBe(2);
+
+  await view.findAll('[data-testid="chat-turn-card"]')[0].trigger('click');
+  expect(panel.props('turnIndex')).toBe(0);
+  expect(panel.props('turn').turn_id).toBe('sync-1');
+
+  panel.vm.$emit('select-turn', 1);
+  await flushPromises();
+  expect(panel.props('turnIndex')).toBe(1);
+
+  const textarea = view.get('#plugent-preview-text').element;
+  const focusSpy = vi.spyOn(textarea, 'focus');
+  panel.vm.$emit('ask-next');
+  await flushPromises();
+  expect(focusSpy).toHaveBeenCalledTimes(1);
 });

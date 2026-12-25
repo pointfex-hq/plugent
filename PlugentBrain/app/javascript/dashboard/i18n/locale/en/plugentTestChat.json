@@ -2,7 +2,7 @@
   "PLUGENT_TEST_CHAT": {
     "modeLabel": "Test mode ·",
     "verifyHint": "· Check shop facts",
-    "modelNotice": "Unverified AI reply. Shop facts in this text were not checked.",
+    "modelNotice": "Read-only preview · Grounded in published shop tools",
     "calcNone": "No calculator result recorded.",
     "calcFailed": "Last calculation failed or could not be checked.",
     "calcComplete": "Last calculation returned a total. Inputs and AI wording remain unverified.",
@@ -16,7 +16,7 @@
     "calcPartial": "Last calculation was incomplete. No final total.",
     "tracePartial": "At least one read returned only part of the data.",
     "traceScoped": "A policy search included a product or option.",
-    "agenticModeNote": "(Agentic mode · read-only)",
+    "agenticModeNote": "Agentic · Read-only",
     "fallbackLabel": "Safe fallback",
     "localLabel": "Local reply",
     "providerLimited": "The AI provider reached its request limit. Try again later.",
