@@ -12,10 +12,19 @@ export function parseInlineBold(text) {
   );
 }
 
+// Ensures intro lines ending with ":" / "：" followed immediately by a bullet or text
+// stay on their own paragraph line cleanly.
+function normalizeColonBreaks(source) {
+  return source
+    .replace(/\r\n/g, '\n')
+    .replace(/([:：])[ \t]+(?=[-*•][ \t]+)/g, '$1\n')
+    .replace(/([:：])([^\s\n\d/])/g, '$1\n$2');
+}
+
 export function parseReplyBlocks(text) {
-  const source = String(text ?? '').replace(/\r\n/g, '\n');
-  if (!source.trim()) return [];
-  const lines = source.split('\n');
+  const normalized = normalizeColonBreaks(String(text ?? ''));
+  if (!normalized.trim()) return [];
+  const lines = normalized.split('\n');
   const blocks = [];
   let listItems = null;
 
@@ -40,7 +49,7 @@ export function parseReplyBlocks(text) {
       }
       continue;
     }
-    blocks.push({ type: 'paragraph', spans: parseInlineBold(rawLine) });
+    blocks.push({ type: 'paragraph', spans: parseInlineBold(rawLine.trimEnd()) });
   }
   flushList();
 

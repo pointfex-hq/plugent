@@ -65,4 +65,46 @@ describe('TestChatTracePanel', () => {
     expect(wrapper.text()).toContain('নিরাপদ বিকল্প উত্তর');
     expect(wrapper.text()).toContain('অফলাইন');
   });
+
+  it('displays token usage row from trace.usage and emits select-turn and ask-next', async () => {
+    const wrapper = mount(TestChatTracePanel, {
+      props: {
+        locale: 'en',
+        turnIndex: 1,
+        totalTurns: 3,
+        turn: {
+          outcome: 'answer',
+          publication_version: 33,
+          trace: {
+            rounds: 2,
+            tool_calls: 4,
+            duration_ms: 3250,
+            provider: 'openai_compatible',
+            model: 'deepseek-v4.1-flash:free',
+            usage: {
+              input_tokens: 4200,
+              output_tokens: 180,
+              cached_input_tokens: 2048,
+            },
+            events: [],
+          },
+        },
+      },
+    });
+
+    expect(wrapper.get('[data-testid="turn-switcher"]').text()).toContain(
+      'Turn 2 / 3'
+    );
+    expect(wrapper.get('[data-testid="trace-tokens-row"]').text()).toBe(
+      '4200 in · 180 out · 2048 cached'
+    );
+
+    await wrapper.get('[data-testid="trace-prev-turn"]').trigger('click');
+    await wrapper.get('[data-testid="trace-next-turn"]').trigger('click');
+    await wrapper.get('[data-testid="trace-turn-pill-1"]').trigger('click');
+    await wrapper.get('[data-testid="trace-ask-next"]').trigger('click');
+
+    expect(wrapper.emitted('select-turn')).toEqual([[0], [2], [0]]);
+    expect(wrapper.emitted('ask-next')).toHaveLength(1);
+  });
 });
