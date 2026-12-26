@@ -52,6 +52,20 @@ describe('testChatFormat', () => {
     expect(parseReplyBlocks(null)).toEqual([]);
   });
 
+  it('splits intro lines ending in a colon before bullet items', () => {
+    const blocks = parseReplyBlocks(
+      'হিসাবটা এভাবে দাঁড়াচ্ছে:- Hawa scarf × ২\n- Rong tee × ১'
+    );
+    expect(blocks.map(b => b.type)).toEqual(['paragraph', 'list']);
+    expect(blocks[0].spans).toEqual([
+      { text: 'হিসাবটা এভাবে দাঁড়াচ্ছে:', bold: false },
+    ]);
+    expect(blocks[1].items).toHaveLength(2);
+    expect(blocks[1].items[0]).toEqual([
+      { text: 'Hawa scarf × ২', bold: false },
+    ]);
+  });
+
   it('exposes four bilingual quick-prompt chips for live demos', () => {
     expect(SHOWCASE_QUICK_PROMPTS).toHaveLength(4);
     for (const prompt of SHOWCASE_QUICK_PROMPTS) {

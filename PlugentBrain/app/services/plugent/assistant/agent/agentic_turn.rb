@@ -3,6 +3,7 @@
 # Owner-only experiment. No terminal grammar, claim selection or persistent proposals.
 class Plugent::Assistant::Agent::AgenticTurn
   Contract = Plugent::Assistant::ProviderContract
+  DSML_TOOL_TAG = /<\s*[|｜]{1,2}\s*DSML\s*[|｜]{1,2}/i
   INSTRUCTIONS = <<~TEXT.freeze
     You are a read-only shopping assistant. Explain published facts and policies, compare options, check stock and delivery, and prepare quotes.
     Only the owner handles orders, invoices, refunds, approvals and payment checks. Refer these requests to the owner.
@@ -134,11 +135,13 @@ class Plugent::Assistant::Agent::AgenticTurn
 
   def answer(response)
     text = response.content.to_s.strip
+    dsml_index = text.index(DSML_TOOL_TAG)
+    clean_text = dsml_index ? text[0...dsml_index].strip : text
     reason = if response.finish_reason != 'stop'
                :unfinished
-             elsif text.empty?
-               :empty
-             elsif text.size > @limit
+             elsif clean_text.empty?
+               dsml_index ? :unrecognized_format : :empty
+             elsif clean_text.size > @limit
                :oversized
              end
     if reason
@@ -146,7 +149,7 @@ class Plugent::Assistant::Agent::AgenticTurn
       return
     end
 
-    payload = { outcome: 'answer', reason_code: 'agentic_model_text', language: @language, reply_text: text, sources: [], observed: {} }
+    payload = { outcome: 'answer', reason_code: 'agentic_model_text', language: @language, reply_text: clean_text, sources: [], observed: {} }
     payload[:evidence_dependencies] = @dependencies.uniq if @dependencies.any?
     payload
   end

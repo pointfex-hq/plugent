@@ -64,9 +64,9 @@ RSpec.describe Plugent::Assistant::PreviewDiagnostics do
     allow(ENV).to receive(:[]).with('PLUGENT_AGENT_MAX_TOOL_CALLS').and_return(nil)
     allow(ENV).to receive(:[]).with('PLUGENT_AGENT_MAX_ROUNDS').and_return(nil)
     limits = Plugent::Assistant::Agent::Limits
-    expect(limits.from_env).to have_attributes(max_model_rounds: 4, max_tool_calls: 10)
+    expect(limits.from_env).to have_attributes(max_model_rounds: 4, max_tool_calls: 14)
     expect(limits.from_env(max_tool_calls: 2).max_tool_calls).to eq(2)
-    expect(limits.from_env.max_tool_calls).to eq(10)
+    expect(limits.from_env.max_tool_calls).to eq(14)
   end
 
   it 'keeps the shop locale secondary in Agentic only' do

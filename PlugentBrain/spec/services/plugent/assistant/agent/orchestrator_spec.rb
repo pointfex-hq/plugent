@@ -763,4 +763,61 @@ RSpec.describe Plugent::Assistant::Agent::Orchestrator do
     end
     expect(provider.requests).to be_empty
   end
+
+  describe 'DSML tool-call markup leak guard' do
+    let(:fullwidth_dsml) do
+      <<~TEXT
+        <｜｜DSML｜｜ calls>
+        <｜｜DSML｜｜ invoke name="get_product_details">
+        <｜｜DSML｜｜ parameter name="item_id" string="false">77</｜｜DSML｜｜ parameter>
+        <｜｜DSML｜｜ parameter name="fields" string="false">["name", "price_bdt", "stock_status"]</｜｜DSML｜｜ parameter>
+        </｜｜DSML｜｜ invoke>
+        </｜｜DSML｜｜ calls>
+      TEXT
+    end
+
+    let(:ascii_dsml) do
+      '<|DSML|function_calls><|DSML|invoke name="search_catalogue"><|DSML|parameter name="query">gift</|DSML|parameter></|DSML|invoke></|DSML|function_calls>'
+    end
+
+    it 'falls back safely when the entire reply is fullwidth DSML markup' do
+      provider = fake_provider(responses: [text_response(fullwidth_dsml)])
+      runner = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+      result = runner.call(context: context, message: 'Apnar dokan theke kisu gift suggest koren to!')
+      expect(result[:outcome]).to eq('safe_fallback')
+      expect(result[:reason_code]).to eq('invalid_output')
+      expect(result[:reply_text]).not_to include('DSML')
+      rejection = result.dig(:trace, :events)&.find { |event| event[:type] == 'output_rejected' }
+      expect(rejection&.dig(:reason)).to eq('unrecognized_format')
+      expect(rejection&.dig(:validation_stage)).to eq('agentic_answer')
+    end
+
+    it 'falls back safely when the entire reply is ASCII DSML markup' do
+      provider = fake_provider(responses: [text_response(ascii_dsml)])
+      runner = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+      result = runner.call(context: context, message: 'Gift idea?')
+      expect(result[:outcome]).to eq('safe_fallback')
+      expect(result[:reason_code]).to eq('invalid_output')
+      expect(result[:reply_text]).not_to include('DSML')
+    end
+
+    it 'keeps clean buyer-facing text and strips trailing DSML markup' do
+      mixed = "Hawa scarf টি দারুণ উপহার হতে পারে।\n\n<｜DSML｜ invoke name=\"get_product_details\">77</｜DSML｜ invoke>"
+      provider = fake_provider(responses: [text_response(mixed)])
+      runner = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+      result = runner.call(context: context, message: 'কোনো গিফট সাজেস্ট করুন')
+      expect(result[:outcome]).to eq('answer')
+      expect(result[:reply_text]).to eq('Hawa scarf টি দারুণ উপহার হতে পারে।')
+      expect(result[:reply_text]).not_to include('DSML')
+    end
+
+    it 'leaves normal Bangla and English replies untouched' do
+      normal = 'Hawa scarf (৳310) ও Rong tee (৳540) দুটিই স্টকে আছে।'
+      provider = fake_provider(responses: [text_response(normal)])
+      runner = described_class.new(provider: provider, tools: tools, budget: budget, logger: Logger.new(logs), clock: clock)
+      result = runner.call(context: context, message: 'What do you have?')
+      expect(result[:outcome]).to eq('answer')
+      expect(result[:reply_text]).to eq(normal)
+    end
+  end
 end

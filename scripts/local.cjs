@@ -11,6 +11,8 @@ async function local() {
   const project=testing?'plugent_test_'+crypto.randomBytes(6).toString('hex'):'plugent_local_'+id;
   const env={...process.env};
   for(const key of Object.keys(env))if(/^(GATE1_|COMPOSE_|PLUGENT_)/i.test(key))delete env[key];
+const frontendUrl = process.env.PLUGENT_FRONTEND_URL?.trim().replace(/\/+$/, '');
+if (frontendUrl && /^https?:\/\/[^\s/]+$/i.test(frontendUrl)) env.PLUGENT_FRONTEND_URL = frontendUrl;
   const run=(file,args,quiet=false)=>execFileSync(file,args,{cwd:root,env,encoding:'utf8',stdio:quiet?['ignore','pipe','inherit']:'inherit'});
   // Separate checkouts and test runs also need networks on hosts with exhausted default pools.
   const subnet=crypto.createHash('sha256').update(project).digest();
