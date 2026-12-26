@@ -6,7 +6,7 @@ x-runtime: &runtime
     RAILS_ENV: production
     INSTALLATION_ENV: docker
     SECRET_KEY_BASE: ${GATE1_SECRET_KEY_BASE:?generate a local secret}
-    FRONTEND_URL: http://localhost:${GATE1_WEB_PORT:-3310}
+    FRONTEND_URL: ${PLUGENT_FRONTEND_URL:-http://localhost:${GATE1_WEB_PORT:-3310}}
     ENABLE_ACCOUNT_SIGNUP: "true"
     DISABLE_TELEMETRY: "true"
     ENABLE_PUSH_RELAY_SERVER: "false"
