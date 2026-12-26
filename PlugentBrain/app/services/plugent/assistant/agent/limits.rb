@@ -3,7 +3,7 @@
 class Plugent::Assistant::Agent::Limits
   DEFAULTS = {
     max_model_rounds: [4, 1..8, 'PLUGENT_AGENT_MAX_ROUNDS', :int],
-    max_tool_calls: [10, 1..12, 'PLUGENT_AGENT_MAX_TOOL_CALLS', :int],
+    max_tool_calls: [14, 1..16, 'PLUGENT_AGENT_MAX_TOOL_CALLS', :int],
     max_input_chars: [2_000, 100..4_000, 'PLUGENT_AGENT_MAX_INPUT_CHARS', :int],
     max_history_messages: [12, 0..30, 'PLUGENT_AGENT_MAX_HISTORY_MESSAGES', :int],
     max_output_chars: [4_000, 100..4_000, 'PLUGENT_AGENT_MAX_OUTPUT_CHARS', :int],
